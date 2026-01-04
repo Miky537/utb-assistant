@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""
+Analytický skript pro Elasticsearch JSON export z webu FAI UTB.
+OPRAVENÁ VERZE - správně parsuje pouze ES dokumenty (ignoruje vnořené objekty).
+
+Použití:
+    python analyze_fai_data_v2.py cesta/k/souboru.json
+
+Výstup:
+    - Statistiky v konzoli
+    - pdf_urls.txt - seznam unikátních PDF URL ke stažení
+    - content_samples.txt - ukázky obsahu jednotlivých typů
+    - usable_content.json - záznamy s použitelným obsahem pro RAG
+"""
+
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+def load_elasticsearch_records(filepath: str) -> list[dict]:
+    """
+    Načte pouze validní Elasticsearch dokumenty (mají _index a _source).
+    Používá regex-based metodu pro robustní parsování.
+    """
+    records = []
+    content = Path(filepath).read_text(encoding='utf-8')
+    
+    # Hledáme začátky ES dokumentů pomocí regex
+    pattern = r'\{\s*"_index"\s*:\s*"[^"]+"\s*,\s*"_type"\s*:\s*"[^"]+"\s*,\s*"_id"\s*:\s*"[^"]+"'
+    
+    for match in re.finditer(pattern, content):
+        start = match.start()
+        
+        # Najdi odpovídající uzavírací závorku
+        depth = 0
+        for i in range(start, len(content)):
+            if content[i] == '{':
+                depth += 1
+            elif content[i] == '}':
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(content[start:i+1])
+                        if '_index' in obj and '_source' in obj:
+                            records.append(obj)
+                    except json.JSONDecodeError:
+                        pass
+                    break
+    
+    return records
+
+
+def extract_pdf_urls(record: dict) -> set[str]:
+    """Extrahuje všechny PDF URL z jednoho záznamu."""
+    urls = set()
+    
+    def search_value(value):
+        if isinstance(value, str):
+            pdf_pattern = r'https?://[^\s<>"\']+\.pdf'
+            found = re.findall(pdf_pattern, value, re.IGNORECASE)
+            urls.update(found)
+        elif isinstance(value, dict):
+            for v in value.values():
+                search_value(v)
+        elif isinstance(value, list):
+            for item in value:
+                search_value(item)
+    
+    search_value(record)
+    return urls
+
+
+def clean_html(text: str) -> str:
+    """Odstraní HTML tagy a vyčistí text."""
+    if not text:
+        return ""
+    clean = re.sub(r'<[^>]+>', ' ', text)
+    clean = re.sub(r'\s+', ' ', clean).strip()
+    return clean
+
+
+def extract_usable_content(record: dict) -> dict | None:
+    """
+    Extrahuje použitelný obsah ze záznamu pro RAG.
+    Vrací strukturovaný objekt nebo None pokud není co použít.
+    """
+    source = record.get('_source', {})
+    
+    post_type = source.get('post_type', '')
+    post_status = source.get('post_status', '')
+    
+    # Základní info
+    result = {
+        'id': source.get('ID', record.get('_id')),
+        'post_type': post_type,
+        'title': source.get('post_title', ''),
+        'url': source.get('permalink', ''),
+        'date': source.get('post_date', ''),
+        'content_parts': [],
+        'pdf_urls': list(extract_pdf_urls(record)),
+        'tags': [],
+        'language': 'cs',
+    }
+    
+    # Extrahuj tagy
+    terms = source.get('terms', {})
+    if isinstance(terms, dict):
+        for tag in terms.get('post_tag', []):
+            if isinstance(tag, dict):
+                result['tags'].append(tag.get('name', ''))
+        
+        # Jazyk
+        for lang in terms.get('language', []):
+            if isinstance(lang, dict) and lang.get('slug') == 'en':
+                result['language'] = 'en'
+    
+    # Extrahuj textový obsah
+    
+    # 1. Titulek (vždy užitečný)
+    if result['title']:
+        # Dekóduj název souboru do čitelné podoby
+        readable_title = result['title'].replace('_', ' ').replace('-', ' ')
+        result['content_parts'].append(('title', readable_title))
+    
+    # 2. Post content (pokud není shortcode)
+    content = source.get('post_content', '')
+    if content and not content.strip().startswith('['):
+        clean = clean_html(content)
+        if clean and len(clean) > 20:
+            result['content_parts'].append(('content', clean))
+    
+    # 3. Filtrovaný obsah
+    filtered = source.get('post_content_filtered', '')
+    if filtered:
+        clean = clean_html(filtered)
+        if clean and len(clean) > 20:
+            result['content_parts'].append(('filtered_content', clean))
+    
+    # 4. Excerpt
+    excerpt = source.get('post_excerpt', '')
+    if excerpt:
+        clean = clean_html(excerpt)
+        if clean:
+            result['content_parts'].append(('excerpt', clean))
+    
+    # Má nějaký užitečný obsah?
+    has_text = any(len(part[1]) > 50 for part in result['content_parts'])
+    has_pdf = len(result['pdf_urls']) > 0
+    
+    if has_text or has_pdf:
+        return result
+    
+    return None
+
+
+def analyze_records(records: list[dict]) -> dict:
+    """Hlavní analýza všech záznamů."""
+    stats = {
+        'total_records': len(records),
+        'post_types': Counter(),
+        'post_status': Counter(),
+        'mime_types': Counter(),
+        'languages': Counter(),
+        'tags': Counter(),
+        'years': Counter(),
+        'pdf_urls': set(),
+        'records_with_text': 0,
+        'records_with_pdf': 0,
+        'usable_records': [],
+        'samples_by_type': defaultdict(list),
+    }
+    
+    for record in records:
+        source = record.get('_source', {})
+        
+        # Typ postu
+        post_type = source.get('post_type', 'unknown')
+        stats['post_types'][post_type] += 1
+        
+        # Status
+        post_status = source.get('post_status', 'unknown')
+        stats['post_status'][post_status] += 1
+        
+        # MIME type
+        mime = source.get('post_mime_type', '')
+        if mime:
+            stats['mime_types'][mime] += 1
+        
+        # Jazyk
+        terms = source.get('terms', {})
+        if isinstance(terms, dict):
+            for lang in terms.get('language', []):
+                if isinstance(lang, dict):
+                    stats['languages'][lang.get('name', 'unknown')] += 1
+            
+            for tag in terms.get('post_tag', []):
+                if isinstance(tag, dict):
+                    stats['tags'][tag.get('name', 'unknown')] += 1
+        
+        # Rok
+        date_terms = source.get('date_terms', {})
+        if isinstance(date_terms, dict):
+            year = date_terms.get('year')
+            if year:
+                stats['years'][year] += 1
+        
+        # PDF URL
+        pdf_urls = extract_pdf_urls(record)
+        stats['pdf_urls'].update(pdf_urls)
+        if pdf_urls:
+            stats['records_with_pdf'] += 1
+        
+        # Extrahuj použitelný obsah
+        usable = extract_usable_content(record)
+        if usable:
+            stats['usable_records'].append(usable)
+            if any(len(p[1]) > 50 for p in usable['content_parts']):
+                stats['records_with_text'] += 1
+        
+        # Ukázky
+        if len(stats['samples_by_type'][post_type]) < 2:
+            stats['samples_by_type'][post_type].append({
+                'id': source.get('ID', 'N/A'),
+                'title': source.get('post_title', 'N/A')[:100],
+                'url': source.get('permalink', 'N/A'),
+                'has_content': bool(source.get('post_content', '').strip() and 
+                                   not source.get('post_content', '').startswith('[')),
+                'pdf_count': len(pdf_urls),
+            })
+    
+    return stats
+
+
+def print_report(stats: dict):
+    """Vypíše přehlednou zprávu."""
+    print("=" * 70)
+    print("ANALÝZA ELASTICSEARCH EXPORTU - FAI UTB (v2)")
+    print("=" * 70)
+    
+    print(f"\n📊 CELKOVÝ POČET ZÁZNAMŮ: {stats['total_records']:,}")
+    
+    print(f"\n📄 TYPY POSTŮ:")
+    for post_type, count in stats['post_types'].most_common():
+        print(f"   {post_type}: {count:,}")
+    
+    print(f"\n📌 STATUSY:")
+    for status, count in stats['post_status'].most_common():
+        print(f"   {status}: {count:,}")
+    
+    if stats['mime_types']:
+        print(f"\n📎 MIME TYPY (přílohy):")
+        for mime, count in stats['mime_types'].most_common(10):
+            print(f"   {mime}: {count:,}")
+    
+    if stats['languages']:
+        print(f"\n🌐 JAZYKY:")
+        for lang, count in stats['languages'].most_common():
+            print(f"   {lang}: {count:,}")
+    
+    if stats['years']:
+        print(f"\n📅 ROKY (top 5):")
+        for year, count in stats['years'].most_common(5):
+            print(f"   {year}: {count:,}")
+    
+    if stats['tags']:
+        print(f"\n🏷️  TAGY (top 10):")
+        for tag, count in stats['tags'].most_common(10):
+            print(f"   {tag}: {count:,}")
+    
+    print(f"\n📝 POUŽITELNOST PRO RAG:")
+    print(f"   Záznamy s textovým obsahem: {stats['records_with_text']:,}")
+    print(f"   Záznamy s odkazy na PDF: {stats['records_with_pdf']:,}")
+    print(f"   Celkem použitelných záznamů: {len(stats['usable_records']):,}")
+    
+    print(f"\n📚 PDF SOUBORY:")
+    print(f"   Unikátních PDF URL: {len(stats['pdf_urls']):,}")
+    
+    # Ukázky
+    print(f"\n📋 UKÁZKY PODLE TYPU:")
+    for post_type, samples in stats['samples_by_type'].items():
+        print(f"\n   [{post_type}]")
+        for s in samples:
+            content_status = "✓ má obsah" if s['has_content'] else "✗ bez obsahu"
+            pdf_status = f"📎 {s['pdf_count']} PDF" if s['pdf_count'] else ""
+            print(f"      • {s['title'][:60]}...")
+            print(f"        {content_status} {pdf_status}")
+
+
+def save_outputs(stats: dict, output_dir: Path):
+    """Uloží výstupní soubory."""
+    output_dir.mkdir(exist_ok=True)
+    
+    # PDF URL seznam
+    pdf_file = output_dir / 'pdf_urls.txt'
+    with open(pdf_file, 'w', encoding='utf-8') as f:
+        for url in sorted(stats['pdf_urls']):
+            f.write(url + '\n')
+    print(f"\n✅ Seznam PDF URL ({len(stats['pdf_urls'])}): {pdf_file}")
+    
+    # Použitelný obsah pro RAG
+    usable_file = output_dir / 'usable_content.json'
+    with open(usable_file, 'w', encoding='utf-8') as f:
+        json.dump(stats['usable_records'], f, indent=2, ensure_ascii=False)
+    print(f"✅ Použitelný obsah ({len(stats['usable_records'])} záznamů): {usable_file}")
+    
+    # Statistiky
+    stats_file = output_dir / 'stats.json'
+    stats_export = {
+        'total_records': stats['total_records'],
+        'post_types': dict(stats['post_types']),
+        'post_status': dict(stats['post_status']),
+        'mime_types': dict(stats['mime_types']),
+        'languages': dict(stats['languages']),
+        'years': dict(stats['years']),
+        'tags': dict(stats['tags']),
+        'pdf_count': len(stats['pdf_urls']),
+        'records_with_text': stats['records_with_text'],
+        'records_with_pdf': stats['records_with_pdf'],
+        'usable_records_count': len(stats['usable_records']),
+    }
+    with open(stats_file, 'w', encoding='utf-8') as f:
+        json.dump(stats_export, f, indent=2, ensure_ascii=False)
+    print(f"✅ Statistiky: {stats_file}")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Použití: python analyze_fai_data_v2.py cesta/k/elasticsearch_export.json")
+        sys.exit(1)
+    
+    input_file = Path(sys.argv[1])
+    if not input_file.exists():
+        print(f"❌ Soubor neexistuje: {input_file}")
+        sys.exit(1)
+    
+    print(f"📂 Načítám soubor: {input_file}")
+    print(f"   Velikost: {input_file.stat().st_size / 1024 / 1024:.1f} MB")
+    
+    records = load_elasticsearch_records(str(input_file))
+    print(f"   Načteno ES dokumentů: {len(records):,}")
+    
+    if not records:
+        print("❌ Nepodařilo se načíst žádné ES dokumenty.")
+        sys.exit(1)
+    
+    print("\n⏳ Analyzuji data...")
+    stats = analyze_records(records)
+    
+    print_report(stats)
+    
+    output_dir = input_file.parent / 'fai_analysis_output'
+    save_outputs(stats, output_dir)
+    
+if __name__ == '__main__':
+    main()

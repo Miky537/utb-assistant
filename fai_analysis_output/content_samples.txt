@@ -1,0 +1,171 @@
+
+======================================================================
+POST TYPE: attachment
+======================================================================
+
+--- ID: 29860 ---
+Titulek: Mgr_BTSM_vol_Ochrana_informacnich_systemu-2023_2024
+URL: https://fai.utb.cz/mdocs-posts/mgr_btsm_vol_ochrana_informacnich_systemu-2023_2024/attachment/mgr_btsm_vol_ochrana_informacnich_systemu-2023_2024-2/
+Obsah:
+Titulek: Mgr_BTSM_vol_Ochrana_informacnich_systemu-2023_2024
+Filtrovaný obsah: Mgr_BTSM_vol_Ochrana_informacnich_systemu-2023_2024
+
+--- ID: 29856 ---
+Titulek: Mgr_BTSM_povBM_Management_bezpecnostniho_inzenyrstvi-2023_2024
+URL: https://fai.utb.cz/mdocs-posts/mgr_btsm_povbm_management_bezpecnostniho_inzenyrstvi-2023_2024/attachment/mgr_btsm_povbm_management_bezpecnostniho_inzenyrstvi-2023_2024-2/
+Obsah:
+Titulek: Mgr_BTSM_povBM_Management_bezpecnostniho_inzenyrstvi-2023_2024
+Filtrovaný obsah: Mgr_BTSM_povBM_Management_bezpecnostniho_inzenyrstvi-2023_2024
+
+--- ID: 29838 ---
+Titulek: Bc_II_SWI_pov_Informacni_a_komunikacni_systemy_2023_2024
+URL: https://fai.utb.cz/mdocs-posts/bc_ii_swi_pov_informacni_a_komunikacni_systemy_2023_2024/attachment/bc_ii_swi_pov_informacni_a_komunikacni_systemy_2023_2024-2/
+Obsah:
+Titulek: Bc_II_SWI_pov_Informacni_a_komunikacni_systemy_2023_2024
+Filtrovaný obsah: Bc_II_SWI_pov_Informacni_a_komunikacni_systemy_2023_2024
+
+======================================================================
+POST TYPE: mdocs-posts
+======================================================================
+
+--- ID: 29842 ---
+Titulek: Mgr_ARIP4_pov_Technicke_prostredky_automatizace_2023-2024
+URL: https://fai.utb.cz/mdocs-posts/mgr_arip4_pov_technicke_prostredky_automatizace_2023-2024/
+Obsah:
+Titulek: Mgr_ARIP4_pov_Technicke_prostredky_automatizace_2023-2024
+Filtrovaný obsah: Back to Document Library --> Verze: 1.0 Naposledy aktualizováno: 14. 2. 2024 15:13
+
+--- ID: 29839 ---
+Titulek: Bc_II_SWI_pov_Programovaci_techniky_a_navrh_software_2023_2024
+URL: https://fai.utb.cz/mdocs-posts/bc_ii_swi_pov_programovaci_techniky_a_navrh_software_2023_2024/
+Obsah:
+Titulek: Bc_II_SWI_pov_Programovaci_techniky_a_navrh_software_2023_2024
+Filtrovaný obsah: Back to Document Library --> Verze: 1.0 Naposledy aktualizováno: 14. 2. 2024 15:13
+
+--- ID: 29832 ---
+Titulek: Bc_II_ISR_Automaticke_rizeni-2024
+URL: https://fai.utb.cz/mdocs-posts/bc_ii_isr_automaticke_rizeni-2024/
+Obsah:
+Titulek: Bc_II_ISR_Automaticke_rizeni-2024
+Filtrovaný obsah: Back to Document Library --> Verze: 1.0 Naposledy aktualizováno: 14. 2. 2024 15:13
+
+======================================================================
+POST TYPE: post
+======================================================================
+
+--- ID: 29568 ---
+Titulek: Univerzita Tomáše Bati ve Zlíně se připojila k mezinárodnímu projektu SOCCER pro posílení kybernetické bezpečnosti
+URL: https://fai.utb.cz/aktuality-akce/univerzita-tomase-bati-ve-zline-se-pripojila-k-mezinarodnimu-projektu-soccer-pro-posileni-kyberneticke-bezpecnosti/
+Obsah:
+Titulek: Univerzita Tomáše Bati ve Zlíně se připojila k mezinárodnímu projektu SOCCER pro posílení kybernetické bezpečnosti
+Obsah: Zlín, 1.2.2024 - Univerzita Tomáše Bati ve Zlíně oznámila své zapojení do významného mezinárodního projektu zaměřeného na zlepšení kybernetické bezpečnosti. Projekt, nazvaný SOCCER (Security Operation Center in the Central Europe Region), byl nedávno spuštěn a UTB se stala aktivním členem jeho konsorcia. Kybernetická bezpečnost byla vždy prioritou UTB, a proto se univerzita rozhodla aktivně přispět k projektu SOCCER. Projekt je financován partnerskými organizacemi a získal spolufinancování z pro
+Filtrovaný obsah: Zlín, 1.2.2024 &#8211; Univerzita Tomáše Bati ve Zlíně oznámila své zapojení do významného mezinárodního projektu zaměřeného na zlepšení kybernetické bezpečnosti. Projekt, nazvaný SOCCER (Security Operation Center in the Central Europe Region), byl nedávno spuštěn a UTB se stala aktivním členem jeho konsorcia. Kybernetická bezpečnost byla vždy prio
+
+--- ID: 30402 ---
+Titulek: Spuštění přihlášek do magisterského programu Učitelství informatiky pro základní a střední školy
+URL: https://fai.utb.cz/aktuality-akce/spusteni-prihlasek-do-magisterskeho-programu-ucitelstvi-informatiky-pro-zakladni-a-stredni-skoly/
+Obsah:
+Titulek: Spuštění přihlášek do magisterského programu Učitelství informatiky pro základní a střední školy
+Obsah: Fakulta aplikované informatiky znovu otevírá studijní program zaměřený na vzdělávání informatiky na středních školách, tentokrát s rozšířeným záběrem na základní školy a zdůrazněním potřeby kvalifikovaných pedagogů v oblasti digitální gramotnosti. Spuštěním přihlášek na magisterský studijní program Učitelství informatiky pro základní a střední školy se nabízí studentům jedinečná příležitost stát se nositeli moderních vzdělávacích metod v digitálním světě. Do 31. května 2024 mají zájemci možnost 
+Filtrovaný obsah: Fakulta aplikované informatiky znovu otevírá studijní program zaměřený na vzdělávání informatiky na středních školách, tentokrát s rozšířeným záběrem na základní školy a zdůrazněním potřeby kvalifikovaných pedagogů v oblasti digitální gramotnosti. Spuštěním přihlášek na magisterský studijní program Učitelství informatiky pro základní a střední školy se nabízí studen
+
+--- ID: 30177 ---
+Titulek: 1. kolo přijímacího řízení do bakalářského studia se zavírá už 31.3.2024, magisterské a doktorské studium pak 31. května 2024
+URL: https://fai.utb.cz/aktuality-akce/do-nabidky-studijnich-programu-se-vraci-program-ucitelstvi-informatiky-pro-zs-a-ss-1-kolo-prijimaciho-rizeni-do-magisterskeho-a-doktorskeho-studia-konci-31-kvetna-2024/
+Obsah:
+Titulek: 1. kolo přijímacího řízení do bakalářského studia se zavírá už 31.3.2024, magisterské a doktorské studium pak 31. května 2024
+Obsah: Přijímací řízení do bakalářského studia První kolo přijímacího řízení pro akademický rok 2024/25 je otevřeno pro studijní programy: Aplikovaná informatika v průmyslové automatizaci (AIPA) se specializacemi Inteligentní systémy s roboty (ISR) a Průmyslová automatizace (PA) – v prezenční i kombinované formě ve Zlíně Bezpečnostní technologie, systémy a management (BTSM) – v prezenční i kombinované formě ve Zlíně Informační technologie v administrativě (ITA) – v prezenční formě ve Zlíně. Softwarové 
+Filtrovaný obsah: Přijímací řízení do bakalářského studia První kolo přijímacího řízení pro akademický rok 2024/25 je otevřeno pro studijní programy: Aplikovaná informatika v průmyslové automatizaci (AIPA) se specializacemi Inteligentní systémy s roboty (ISR) a Průmyslová automatizace (PA) – v prezenční i kombinované formě ve Zlíně Bezpečnostní technologi
+
+======================================================================
+POST TYPE: page
+======================================================================
+
+--- ID: 33588 ---
+Titulek: Podklady pro habilitační řízení  Ing. Filipa Beneše, Ph.D.
+URL: https://fai.utb.cz/podklady-pro-habilitacni-rizeni-ing-filipa-benese-ph-d/
+Obsah:
+Titulek: Podklady pro habilitační řízení  Ing. Filipa Beneše, Ph.D.
+
+--- ID: 33431 ---
+Titulek: Bachelor’s and Master’s theses (BT/MT)
+URL: https://fai.utb.cz/en/student-2/fai-students/final-state-exams/bachelors-and-masters-theses-bt-mt/
+Obsah:
+Titulek: Bachelor’s and Master’s theses (BT/MT)
+Obsah: Information for Bachelor’s and Master’s theses (BT/MT) Timetable and procedure of the agenda associated with BT/MT - for the ac. year 2025/2026 Topics of BT/MT - preparation of the assignment Templates for BT/MT and Forms for SFE - oficial templates for ac. year 2024/2025 Timetable of Control days of subject BT/MT - in the ac. year 2024/2025 Preparation of BT/MT for submission Making BT/MT publicly accessible: According to the Higher Education Act, "The University shall make available to the pub
+Filtrovaný obsah: Information for Bachelor’s and Master’s theses (BT/MT) Timetable and procedure of the agenda associated with BT/MT &#8211; for the ac. year 2025/2026 Topics of BT/MT &#8211; preparation of the assignment Templates for BT/MT and Forms for SFE &#8211; oficial templates for ac. year 2024/2025 Timetable of Control days of subject BT/MT &#8211; in the ac. year 2024/2025 Preparation of BT/MT for submission Making BT/MT publicly 
+
+--- ID: 33298 ---
+Titulek: Actions and events
+URL: https://fai.utb.cz/en/faculty/promotion/actions-and-events/
+Obsah:
+Titulek: Actions and events
+
+======================================================================
+POST TYPE: contacts
+======================================================================
+
+--- ID: 31803 ---
+Titulek: doc. Ing. Oldřich Trenz, Ph.D.
+URL: https://fai.utb.cz/contacts/doc-ing-oldrich-trenz-ph-d/
+Obsah:
+Titulek: doc. Ing. Oldřich Trenz, Ph.D.
+
+--- ID: 31797 ---
+Titulek: Ing. Michal Kelnar
+URL: https://fai.utb.cz/contacts/ing-michal-kelnar/
+Obsah:
+Titulek: Ing. Michal Kelnar
+
+--- ID: 31584 ---
+Titulek: Ing. Petr Brzobohatý
+URL: https://fai.utb.cz/contacts/ing-petr-brzobohaty/
+Obsah:
+Titulek: Ing. Petr Brzobohatý
+
+======================================================================
+POST TYPE: utb_main_slider
+======================================================================
+
+--- ID: 31665 ---
+Titulek: Cancellation of Teaching
+URL: https://fai.utb.cz/en/?post_type=utb_main_slider&p=31665
+Obsah:
+Titulek: Cancellation of Teaching
+
+--- ID: 29032 ---
+Titulek: Hodnocení studijních programů
+URL: https://fai.utb.cz/?post_type=utb_main_slider&p=29032
+Obsah:
+Titulek: Hodnocení studijních programů
+Obsah: Dejte nám vědět, jaké je studium na UTB. Na vašem názoru záleží! &nbsp; &nbsp;
+Filtrovaný obsah: Dejte nám vědět, jaké je studium na UTB. Na vašem názoru záleží! &nbsp; &nbsp;
+
+--- ID: 16528 ---
+Titulek: Extraordinary Measure
+URL: https://fai.utb.cz/en/?post_type=utb_main_slider&p=16528
+Obsah:
+Titulek: Extraordinary Measure
+Obsah: In the context of the increasing risks of spread of COVID-19, classes at TBU in Zlín shall be suspended with effect from 11 March 2020 until further notice.
+Filtrovaný obsah: In the context of the increasing risks of spread of COVID-19, classes at TBU in Zlín shall be suspended with effect from 11 March 2020 until further notice.
+
+======================================================================
+POST TYPE: utb_top3banner
+======================================================================
+
+--- ID: 12236 ---
+Titulek: HR Award
+URL: https://fai.utb.cz/en/utb-top3banner/hr-award-2/
+Obsah:
+Titulek: HR Award
+Excerpt: We implement the Human Resources Strategy for Researchers in compliance with HR Award
+
+--- ID: 16394 ---
+Titulek: UTB utebe
+URL: https://fai.utb.cz/utb_top3banner/utb-utebe/
+Obsah:
+Titulek: UTB utebe
+
+======================================================================
+POST TYPE: unknown
+======================================================================
