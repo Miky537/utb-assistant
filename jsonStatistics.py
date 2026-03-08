@@ -13,6 +13,7 @@ Výstup:
     - usable_content.json - záznamy s použitelným obsahem pro RAG
 """
 
+import html
 import json
 import re
 import sys
@@ -56,28 +57,68 @@ def load_elasticsearch_records(filepath: str) -> list[dict]:
 def extract_pdf_urls(record: dict) -> set[str]:
     """Extrahuje všechny PDF URL z jednoho záznamu."""
     urls = set()
-    
+
     def search_value(value):
         if isinstance(value, str):
-            pdf_pattern = r'https?://[^\s<>"\']+\.pdf'
-            found = re.findall(pdf_pattern, value, re.IGNORECASE)
+            # Standard absolute URLs without spaces
+            found = re.findall(r'https?://[^\s<>"\']+\.pdf', value, re.IGNORECASE)
             urls.update(found)
+
+            # href attributes — URL may contain literal spaces (e.g. malformed uploads)
+            for url in re.findall(r"""href=['"]([^'"]+\.pdf)['"]""", value, re.IGNORECASE):
+                if url.startswith('http'):
+                    urls.add(url.replace(' ', '%20'))
+                elif url.startswith('/'):
+                    urls.add('https://fai.utb.cz' + url.replace(' ', '%20'))
+
+            # mdocs plugin download URLs: href="/?mdocs-file=12345" or "?mdocs-file=12345"
+            for url in re.findall(r"""href=['"]([^'"]*[?&]mdocs-file=\d+[^'"]*)['"]""", value, re.IGNORECASE):
+                if url.startswith('http'):
+                    urls.add(url)
+                else:
+                    urls.add('https://fai.utb.cz/' + url.lstrip('/'))
+
         elif isinstance(value, dict):
             for v in value.values():
                 search_value(v)
         elif isinstance(value, list):
             for item in value:
                 search_value(item)
-    
+
     search_value(record)
     return urls
+
+
+_META_LABELS = {
+    '_tel_meta':    'Telefon:',
+    '_mobile_meta': 'Mobil:',
+    '_office_meta': 'Kancelář:',
+    '_email_meta':  'E-mail:',
+}
+
+
+def normalize_meta_fields(text: str) -> str:
+    """Nahradí WordPress meta klíče čitelnými českými popisky."""
+    for key, label in _META_LABELS.items():
+        # Matches e.g. "_tel_meta:" or "_tel_meta " (with or without colon)
+        text = re.sub(re.escape(key) + r':?\s*', label + ' ', text)
+    return text
 
 
 def clean_html(text: str) -> str:
     """Odstraní HTML tagy a vyčistí text."""
     if not text:
         return ""
-    clean = re.sub(r'<[^>]+>', ' ', text)
+    # Remove script and style blocks including their content
+    clean = re.sub(r'<script[^>]*>.*?</script>', ' ', text, flags=re.IGNORECASE | re.DOTALL)
+    clean = re.sub(r'<style[^>]*>.*?</style>', ' ', clean, flags=re.IGNORECASE | re.DOTALL)
+    # Remove HTML comments
+    clean = re.sub(r'<!--.*?-->', ' ', clean, flags=re.DOTALL)
+    clean = re.sub(r'<[^>]+>', ' ', clean)
+    clean = html.unescape(clean)
+    clean = normalize_meta_fields(clean)
+    # Remove WordPress shortcodes e.g. [gallery ids="1,2"] or [/gallery]
+    clean = re.sub(r'\[/?[\w-]+[^\]]*\]', ' ', clean)
     clean = re.sub(r'\s+', ' ', clean).strip()
     return clean
 
@@ -88,10 +129,14 @@ def extract_usable_content(record: dict) -> dict | None:
     Vrací strukturovaný objekt nebo None pokud není co použít.
     """
     source = record.get('_source', {})
-    
+
     post_type = source.get('post_type', '')
     post_status = source.get('post_status', '')
-    
+
+    # Only index published content
+    if post_status not in ('publish', 'inherit'):
+        return None
+
     # Základní info
     result = {
         'id': source.get('ID', record.get('_id')),
@@ -125,19 +170,22 @@ def extract_usable_content(record: dict) -> dict | None:
         readable_title = result['title'].replace('_', ' ').replace('-', ' ')
         result['content_parts'].append(('title', readable_title))
     
-    # 2. Post content (pokud není shortcode)
+    # 2. Post content
     content = source.get('post_content', '')
-    if content and not content.strip().startswith('['):
-        clean = clean_html(content)
-        if clean and len(clean) > 20:
-            result['content_parts'].append(('content', clean))
-    
-    # 3. Filtrovaný obsah
+    content_clean = ''
+    if content:
+        content_clean = clean_html(content)
+        if content_clean and len(content_clean) > 20:
+            result['content_parts'].append(('content', content_clean))
+
+    # 3. Filtrovaný obsah — přidej pouze pokud přináší nový obsah (není duplikát)
     filtered = source.get('post_content_filtered', '')
     if filtered:
-        clean = clean_html(filtered)
-        if clean and len(clean) > 20:
-            result['content_parts'].append(('filtered_content', clean))
+        filtered_clean = clean_html(filtered)
+        if filtered_clean and len(filtered_clean) > 20:
+            # Skip if it's essentially the same as post_content
+            if not content_clean or len(filtered_clean) > len(content_clean) * 1.1:
+                result['content_parts'].append(('filtered_content', filtered_clean))
     
     # 4. Excerpt
     excerpt = source.get('post_excerpt', '')
