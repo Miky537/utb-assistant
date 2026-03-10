@@ -11,6 +11,7 @@ Požadavky:
     + běžící Ollama (ollama serve)
 """
 
+import os
 import requests
 import json
 from qdrant_client import QdrantClient
@@ -22,7 +23,8 @@ from sentence_transformers import SentenceTransformer
 # KONFIGURACE
 # =============================================================================
 
-QDRANT_DB_PATH = "qdrant_database"   # Složka s Qdrant databází
+QDRANT_DB_PATH = "qdrant_database"   # Složka s Qdrant databází (local mode)
+QDRANT_URL = os.getenv("QDRANT_URL")  # If set, connect to Qdrant server (Docker mode)
 COLLECTION_NAME = "fai_utb"
 EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
 SPARSE_MODEL = "Qdrant/bm25"
@@ -43,7 +45,12 @@ print("🔄 Načítám sparse model (BM25)...")
 sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
 print("🔄 Připojuji se k Qdrant...")
-client = QdrantClient(path=QDRANT_DB_PATH)
+if QDRANT_URL:
+    client = QdrantClient(url=QDRANT_URL)
+    print(f"   Režim: server ({QDRANT_URL})")
+else:
+    client = QdrantClient(path=QDRANT_DB_PATH)
+    print(f"   Režim: lokální soubor ({QDRANT_DB_PATH})")
 total_docs = client.count(collection_name=COLLECTION_NAME).count
 print(f"✅ Načteno {total_docs} dokumentů z databáze\n")
 

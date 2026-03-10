@@ -17,7 +17,9 @@ Požadavky:
 import argparse
 import hashlib
 import json
+import os
 import re
+from multiprocessing import Pool, cpu_count
 import sys
 import uuid
 from collections import Counter
@@ -264,6 +266,168 @@ def load_web_content(content_file: Path) -> list[dict]:
     return documents
 
 
+def _table_to_text(table_data: list) -> str:
+    """Convert a pdfplumber table (list of rows of cells) to pipe-separated readable text."""
+    rows = []
+    for row in table_data:
+        cells = [str(c).strip().replace('\n', ' ') if c is not None else '' for c in row]
+        if any(c for c in cells):          # skip all-empty rows
+            rows.append(' | '.join(cells))
+    return '\n'.join(rows)
+
+
+def _extract_page_content(page) -> str:
+    """
+    Extract text from a pdfplumber page, preserving table structure.
+    - Pages with tables: extract non-table text separately, format tables as pipe-separated rows.
+    - Pages without tables: plain extract_text() fallback.
+    """
+    try:
+        table_objects = page.find_tables()
+    except Exception:
+        return page.extract_text() or ''
+
+    if not table_objects:
+        return page.extract_text() or ''
+
+    parts = []
+    table_bboxes = [t.bbox for t in table_objects]   # each bbox = (x0, top, x1, bottom)
+
+    # Extract characters that fall OUTSIDE any table bounding box
+    try:
+        non_table = page.filter(
+            lambda obj: obj.get('object_type') == 'char' and not any(
+                bbox[0] - 2 <= obj['x0'] and obj['x1'] <= bbox[2] + 2 and
+                bbox[1] - 2 <= obj['top'] and obj['bottom'] <= bbox[3] + 2
+                for bbox in table_bboxes
+            )
+        )
+        non_table_text = non_table.extract_text()
+        if non_table_text and non_table_text.strip():
+            parts.append(non_table_text.strip())
+    except Exception:
+        pass
+
+    # Format each table as structured text rows
+    for t in table_objects:
+        try:
+            table_text = _table_to_text(t.extract())
+            if table_text:
+                parts.append(table_text)
+        except Exception:
+            pass
+
+    return '\n'.join(parts) if parts else (page.extract_text() or '')
+
+
+def _pdf_title_from_text(text: str, fallback: str) -> str:
+    """
+    Extract a meaningful, program-specific title from PDF text.
+
+    For study plan PDFs the first matching line is often shared across multiple
+    files (e.g. "Studijní program: Informační technologie" appears for Bc./Ing.,
+    prezenční/kombinovaná). We therefore append up to 2 following non-empty lines
+    so the title becomes e.g.:
+      "Studijní program: Informační technologie | Bakalářský | Prezenční forma"
+
+    Priority:
+      1. Line containing 'studijní program' or 'studijní plán'
+      2. Line containing 'program' or 'obor' (>15 chars)
+      3. First line longer than 15 chars
+    """
+    lines = [ln.strip() for ln in text.split('\n') if ln.strip()]
+
+    def _extend(idx: int) -> str:
+        """Append up to 2 following lines to make the title more specific."""
+        parts = [lines[idx]]
+        added = 0
+        for ln in lines[idx + 1:]:
+            if added >= 2:
+                break
+            if len(ln) < 4 or ln.isdigit():
+                continue
+            parts.append(ln)
+            added += 1
+        return ' | '.join(parts)[:200]
+
+    # 1. Prefer lines that name the specific study program
+    for i, ln in enumerate(lines):
+        ll = ln.lower()
+        if 'studijní program' in ll or 'studijní plán' in ll:
+            return _extend(i)
+
+    # 2. Broader program/obor hint
+    for i, ln in enumerate(lines):
+        ll = ln.lower()
+        if ('program' in ll or 'obor' in ll) and len(ln) > 15:
+            return _extend(i)
+
+    # 3. First substantive line (no extension — likely a generic header)
+    for ln in lines:
+        if len(ln) > 15:
+            return ln[:200]
+
+    return fallback
+
+
+_PAGE_SEP = '\f'  # form-feed as page separator in cache files
+
+
+def _extract_pdf_pages(pdf_path: Path) -> list[str]:
+    """
+    Extract text per page from a PDF, using a sidecar cache file.
+
+    Cache stores pages joined by form-feed (\\f). On read, split on \\f to
+    recover individual pages. Old single-string caches (no \\f) are automatically
+    regenerated.
+    """
+    cache_path = pdf_path.with_suffix('.cache.txt')
+
+    if cache_path.exists() and cache_path.stat().st_mtime >= pdf_path.stat().st_mtime:
+        content = cache_path.read_text(encoding='utf-8', errors='ignore')
+        if _PAGE_SEP in content:
+            return content.split(_PAGE_SEP)
+        # Old format (no page separators) — fall through to re-extract
+
+    pages = []
+    with pdfplumber.open(pdf_path) as pdf:
+        for page in pdf.pages:
+            page_text = _extract_page_content(page)
+            if page_text:
+                pages.append(page_text)
+
+    try:
+        cache_path.write_text(_PAGE_SEP.join(pages), encoding='utf-8')
+    except Exception:
+        pass
+
+    return pages
+
+
+def _process_one_pdf(pdf_path: Path) -> list[dict]:
+    """Worker: extract one PDF and return one document dict per page."""
+    try:
+        pages = _extract_pdf_pages(pdf_path)
+    except Exception:
+        return []
+
+    fallback = pdf_path.stem.replace('_', ' ').replace('-', ' ')
+    docs = []
+    for i, page_text in enumerate(pages):
+        if not page_text or len(page_text) < 100:
+            continue
+        docs.append({
+            'id': f"pdf_{pdf_path.stem}_p{i + 1}",
+            'source': f"{pdf_path.name}#p{i + 1}",   # unique per page → MAX_PER_SOURCE applies per page
+            'source_type': 'pdf',
+            'title': _pdf_title_from_text(page_text, fallback),
+            'text': page_text,
+            'url': '',
+            'language': 'cs'
+        })
+    return docs
+
+
 def load_pdfs(pdf_dir: Path) -> list[dict]:
     if not HAS_PDFPLUMBER:
         return []
@@ -273,36 +437,20 @@ def load_pdfs(pdf_dir: Path) -> list[dict]:
         return []
 
     pdf_files = list(pdf_dir.glob('*.pdf'))
-    print(f"📄 Nalezeno {len(pdf_files)} PDF souborů")
+    workers = max(1, cpu_count() - 1)
+    print(f"📄 Nalezeno {len(pdf_files)} PDF souborů (paralelní extrakce, {workers} jader)")
 
-    documents = []
-    iterator = tqdm(pdf_files, desc="Extrakce PDF") if HAS_TQDM else pdf_files
+    with Pool(processes=workers) as pool:
+        if HAS_TQDM:
+            results = list(tqdm(
+                pool.imap_unordered(_process_one_pdf, pdf_files),
+                total=len(pdf_files), desc="Extrakce PDF"
+            ))
+        else:
+            results = pool.map(_process_one_pdf, pdf_files)
 
-    for pdf_path in iterator:
-        try:
-            text_parts = []
-            with pdfplumber.open(pdf_path) as pdf:
-                for page in pdf.pages:
-                    page_text = page.extract_text()
-                    if page_text:
-                        text_parts.append(page_text)
-            text = '\n'.join(text_parts)
-        except Exception as e:
-            print(f"  ⚠️  Chyba {pdf_path.name}: {e}")
-            continue
-
-        if text and len(text) > 100:
-            documents.append({
-                'id': f"pdf_{pdf_path.stem}",
-                'source': pdf_path.name,
-                'source_type': 'pdf',
-                'title': pdf_path.stem.replace('_', ' ').replace('-', ' '),
-                'text': text,
-                'url': '',
-                'language': 'cs'
-            })
-
-    print(f"✅ {len(documents)} PDF dokumentů")
+    documents = [doc for page_docs in results for doc in page_docs]  # flatten
+    print(f"✅ {len(documents)} PDF stránek (dokumentů)")
     return documents
 
 
@@ -569,8 +717,13 @@ def main():
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
     # Připojení k Qdrant
-    print(f"\n💾 Připojuji se k Qdrant: {args.output}")
-    client = QdrantClient(path=args.output)
+    qdrant_url = os.getenv("QDRANT_URL")
+    if qdrant_url:
+        print(f"\n💾 Připojuji se k Qdrant serveru: {qdrant_url}")
+        client = QdrantClient(url=qdrant_url)
+    else:
+        print(f"\n💾 Připojuji se k Qdrant (lokální soubor): {args.output}")
+        client = QdrantClient(path=args.output)
 
     if args.reset:
         print("⚠️  Reset: mažu existující kolekci...")
