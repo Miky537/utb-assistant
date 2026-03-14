@@ -17,5 +17,9 @@ rag_database/
 rag_database_clean/
 qdrant_database/
 
+# Velký Elasticsearch export (>50 MB, generovaný ze zdroje)
+utb-fai-*.json
+fai_analysis_output/
+
 # Claude Code nastavení
 .claude/
