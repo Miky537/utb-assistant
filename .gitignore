@@ -6,7 +6,11 @@ newDownloaded_pdfs/
 __pycache__/
 *.pyc
 *.cache.txt
+*.cache.json
 pdf_error_info.txt
+
+# Konfigurace prostředí (může obsahovat hesla/tokeny)
+.env
 
 # Databáze (generované, velké binární soubory)
 rag_database/
