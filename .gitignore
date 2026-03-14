@@ -1,3 +1,17 @@
-downloaded_pdfs
-newDownloaded_pdfs
+# Stažené PDF soubory
+downloaded_pdfs/
+newDownloaded_pdfs/
+
+# Generované cache a logy
+__pycache__/
+*.pyc
 *.cache.txt
+pdf_error_info.txt
+
+# Databáze (generované, velké binární soubory)
+rag_database/
+rag_database_clean/
+qdrant_database/
+
+# Claude Code nastavení
+.claude/

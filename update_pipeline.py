@@ -24,6 +24,7 @@ import sys
 import uuid
 from collections import Counter
 from pathlib import Path
+from urllib.parse import urlparse, unquote
 
 try:
     from qdrant_client import QdrantClient
@@ -53,6 +54,11 @@ except ImportError:
     sys.exit(1)
 
 try:
+    import torch
+except ImportError:
+    torch = None
+
+try:
     from tqdm import tqdm
     HAS_TQDM = True
 except ImportError:
@@ -65,6 +71,10 @@ except ImportError:
     HAS_PDFPLUMBER = False
     print("⚠️  pdfplumber není nainstalován, PDF nebudou zpracována")
     print("   pip install pdfplumber")
+
+# Suppress noisy pdfminer color-space warnings (non-fatal rendering artefacts)
+import logging
+logging.getLogger("pdfminer").setLevel(logging.ERROR)
 
 
 # =============================================================================
@@ -79,17 +89,55 @@ SPARSE_MODEL = "Qdrant/bm25"
 
 CHUNK_SIZE = 200
 CHUNK_OVERLAP = 20
-BATCH_SIZE = 100
+BATCH_SIZE = 256
 
 MIN_CONTENT_LENGTH = 100
+CHUNK_SCHEMA_VERSION = 2
+PDF_CACHE_VERSION = 2
+
+INDEXABLE_WEB_POST_TYPES = {
+    "page",
+    "post",
+    "contacts",
+    "mdocs-posts",
+}
 
 
 # =============================================================================
 # POMOCNÉ FUNKCE
 # =============================================================================
 
+def select_embedding_device() -> tuple[str, str]:
+    """Prefer CUDA when PyTorch supports it; otherwise fall back to CPU."""
+    forced_device = os.getenv("EMBEDDING_DEVICE", "").strip().lower()
+    torch_cuda_version = getattr(getattr(torch, "version", None), "cuda", None) if torch else None
+
+    if forced_device in {"cuda", "cpu"}:
+        if forced_device == "cuda":
+            if torch and torch.cuda.is_available():
+                return "cuda", f"vynuceno přes EMBEDDING_DEVICE=cuda ({torch.cuda.get_device_name(0)})"
+            if not torch or not torch_cuda_version:
+                return "cpu", "EMBEDDING_DEVICE=cuda nelze použít: PyTorch build bez CUDA podpory"
+            return "cpu", "EMBEDDING_DEVICE=cuda nelze použít: CUDA není na zařízení dostupná"
+        return "cpu", "vynuceno přes EMBEDDING_DEVICE=cpu"
+
+    if torch and torch.cuda.is_available():
+        return "cuda", torch.cuda.get_device_name(0)
+    if not torch or not torch_cuda_version:
+        return "cpu", "PyTorch build bez CUDA podpory"
+    return "cpu", "CUDA není na zařízení dostupná"
+
+
+EMBEDDING_DEVICE, EMBEDDING_DEVICE_REASON = select_embedding_device()
+
+
 def hash_text(text: str) -> str:
     return hashlib.md5(text.encode()).hexdigest()
+
+
+def hash_payload(value) -> str:
+    serialized = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.md5(serialized.encode('utf-8')).hexdigest()
 
 
 def stable_uuid(string_id: str) -> str:
@@ -101,19 +149,33 @@ def stable_uuid(string_id: str) -> str:
 # ČIŠTĚNÍ TEXTU
 # =============================================================================
 
-def clean_html(text: str) -> str:
+def clean_html(text: str, preserve_lines: bool = False) -> str:
     if not text:
         return ""
+    text = re.sub(r'(?i)<br\s*/?>', '\n', text)
+    text = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n', text)
     text = re.sub(r'<[^>]+>', ' ', text)
     text = re.sub(r'&[a-zA-Z]+;', ' ', text)
-    text = re.sub(r'\s+', ' ', text)
+    if preserve_lines:
+        text = text.replace('\r', '\n')
+        text = re.sub(r'[ \t\f\v]+', ' ', text)
+        text = re.sub(r'\n\s*\n+', '\n\n', text)
+    else:
+        text = re.sub(r'\s+', ' ', text)
     return text.strip()
 
 
-def clean_text(text: str) -> str:
-    text = clean_html(text)
-    text = re.sub(r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]', ' ', text)
-    text = re.sub(r'\s+', ' ', text)
+def clean_text(text: str, preserve_lines: bool = False, keep_pipes: bool = False) -> str:
+    text = clean_html(text, preserve_lines=preserve_lines)
+    allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
+    if keep_pipes:
+        allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\|\/#%áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
+    text = re.sub(allowed, ' ', text)
+    if preserve_lines:
+        text = re.sub(r'[ \t]+', ' ', text)
+        text = re.sub(r'\n\s*\n+', '\n\n', text)
+    else:
+        text = re.sub(r'\s+', ' ', text)
     return text.strip()
 
 
@@ -147,6 +209,41 @@ def is_meaningful(text: str, title: str = "") -> bool:
     return True
 
 
+def _normalize_tags(tags: list[str]) -> list[str]:
+    return sorted({tag.strip() for tag in tags if tag and tag.strip()})[:20]
+
+
+def _is_document_wrapper(post_type: str, text: str, pdf_urls: list[str]) -> bool:
+    if post_type == "attachment":
+        return True
+    if post_type != "mdocs-posts":
+        return False
+
+    lowered = clean_text(text).lower()
+    wrapper_hits = sum(
+        phrase in lowered for phrase in (
+            "back to document library",
+            "verze",
+            "naposledy aktualizováno",
+        )
+    )
+    return bool(pdf_urls) and wrapper_hits >= 2
+
+
+def _split_word_window(words: list[str], chunk_size: int, overlap: int) -> list[str]:
+    chunks = []
+    start = 0
+    while start < len(words):
+        end = min(len(words), start + chunk_size)
+        chunk = ' '.join(words[start:end]).strip()
+        if chunk:
+            chunks.append(chunk)
+        if end >= len(words):
+            break
+        start = max(start + 1, end - overlap)
+    return chunks
+
+
 # =============================================================================
 # CONTACT CARD PARSING
 # =============================================================================
@@ -168,8 +265,6 @@ def parse_contact_cards(text: str) -> list[str]:
     if len(kancelars) < 2:
         return []
 
-    ACADEMIC_TITLES = ('Ing.', 'doc.', 'prof.', 'Mgr.', 'RNDr.', 'PhDr.', 'Bc.',
-                       'JUDr.', 'MVDr.', 'MUDr.', 'DiS.')
     SECTION_HEADERS = re.compile(
         r'^(?:Interní pracovníci\s+|Externí pracovníci\s+|Profesoři\s+|'
         r'Docenti\s+|Odborní asistenti\s+|Asistenti\s+|Lektoři\s+|'
@@ -186,7 +281,7 @@ def parse_contact_cards(text: str) -> list[str]:
 
         if 'Telefon:' not in card_text:
             continue
-        if not any(t in card_text for t in ACADEMIC_TITLES):
+        if 'E-mail:' not in card_text and 'Mobil:' not in card_text:
             continue
 
         # Strip section headers from start
@@ -198,29 +293,161 @@ def parse_contact_cards(text: str) -> list[str]:
     return cards
 
 
+def parse_contact_group_cards(text: str) -> list[str]:
+    """
+    Extract organizational contact summaries such as:
+    "Studijní oddělení – studium@fai.utb.cz ... Telefon: ... Kancelář: ..."
+
+    These summaries are useful for broad queries where the user wants the
+    primary contact for a department rather than an individual staff member.
+    """
+    if not text:
+        return []
+
+    office_re = re.compile(r'Kancelář:\s*[A-Z]\d+[/\s][\w]+')
+    czech_group = r'[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][\wÁČĎÉĚÍŇÓŘŠŤÚŮÝŽáčďéěíňóřšťúůýž.\-]*\s+oddělení'
+    english_group = r'(?:[A-Z][A-Za-z.\-]*\s+){1,3}(?:Department|Office)'
+    group_re = re.compile(
+        rf'(({czech_group})|({english_group}))\s*[–-]\s*'
+        r'([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})'
+    )
+
+    groups = []
+    seen = set()
+    for match in group_re.finditer(text):
+        office_match = office_re.search(text, match.end())
+        if not office_match:
+            continue
+
+        snippet = text[match.start():office_match.end()].strip()
+        if 'Telefon:' not in snippet and 'Mobil:' not in snippet and 'E-mail:' not in snippet:
+            continue
+
+        normalized = ' '.join(snippet.split())
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        groups.append(normalized)
+
+    return groups
+
+
 # =============================================================================
 # CHUNKING
 # =============================================================================
 
+def _extract_academic_year(*texts: str) -> str:
+    best_label = ""
+    best_start = 0
+    for text in texts:
+        for label, start, end in re.findall(r'((20\d{2})\s*[/\-]\s*(20\d{2}))', text or ""):
+            start_year = int(start)
+            end_year = int(end)
+            if end_year != start_year + 1:
+                continue
+            if start_year > best_start:
+                best_label = f"{start_year}/{end_year}"
+                best_start = start_year
+    return best_label
+
+
+def _academic_year_start(label: str) -> int:
+    match = re.match(r'(20\d{2})/(20\d{2})', label or "")
+    return int(match.group(1)) if match else 0
+
+
+def _extract_program_name(*texts: str) -> str:
+    patterns = [
+        r'Studijní program:\s*(.+?)(?:\||\n|$)',
+        r'Studijní plán:\s*(.+?)(?:\||\n|$)',
+        r'Study (?:programme|program):\s*(.+?)(?:\||\n|$)',
+        r'(?:Bachelor|Master)[^\n]{0,40}Program:\s*(.+?)(?:\||\n|$)',
+    ]
+    for text in texts:
+        for pattern in patterns:
+            match = re.search(pattern, text or "", flags=re.IGNORECASE)
+            if not match:
+                continue
+            value = match.group(1).strip(" |-:")
+            value = re.sub(r'\s+[Ss]pecializace.*', '', value)
+            value = re.sub(r'\s+\d+\.?\s*ročník.*', '', value, flags=re.IGNORECASE)
+            if len(value) > 3:
+                return value[:120]
+    return ""
+
+
+def detect_language(text: str, default: str = "cs") -> str:
+    sample = clean_text(text).lower()[:4000]
+    if not sample:
+        return default
+
+    tokens = re.findall(r'\w+', sample)
+    if not tokens:
+        return default
+
+    czech_hints = {
+        "studijní", "studium", "předmět", "předměty", "zápočet", "zkouška",
+        "kredity", "student", "fakulta", "ročník", "semestr",
+    }
+    english_hints = {
+        "study", "student", "students", "course", "courses", "credits",
+        "faculty", "university", "internal", "regulations", "page",
+        "figure", "master", "bachelor",
+    }
+
+    czech_score = sum(token in czech_hints for token in tokens)
+    english_score = sum(token in english_hints for token in tokens)
+    czech_score += sum(ch in sample for ch in "áčďéěíňóřšťúůýž")
+
+    if english_score >= czech_score + 3:
+        return "en"
+    if czech_score >= english_score:
+        return "cs"
+    return default
+
+
 def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
-    text = clean_text(text)
+    text = clean_text(text, preserve_lines=True)
     if not text:
         return []
 
-    words = text.split()
-    if len(words) <= chunk_size:
-        return [text]
+    blocks = [block.strip() for block in re.split(r'\n{2,}', text) if block.strip()]
+    if not blocks:
+        return []
+    if len(blocks) == 1:
+        return _split_word_window(blocks[0].split(), chunk_size, overlap)
 
     chunks = []
-    start = 0
-    while start < len(words):
-        end = start + chunk_size
-        chunk = ' '.join(words[start:end])
-        if chunk:
-            chunks.append(chunk)
-        start = end - overlap
-        if start >= len(words) - overlap:
-            break
+    current_blocks: list[str] = []
+    current_words = 0
+
+    for block in blocks:
+        block_words = block.split()
+        if not block_words:
+            continue
+
+        if len(block_words) > chunk_size:
+            if current_blocks:
+                chunks.append('\n\n'.join(current_blocks).strip())
+                current_blocks = []
+                current_words = 0
+            chunks.extend(_split_word_window(block_words, chunk_size, overlap))
+            continue
+
+        if current_words and current_words + len(block_words) > chunk_size:
+            chunk = '\n\n'.join(current_blocks).strip()
+            if chunk:
+                chunks.append(chunk)
+            overlap_tail = chunk.split()[-overlap:] if overlap else []
+            current_blocks = [' '.join(overlap_tail)] if overlap_tail else []
+            current_words = len(overlap_tail)
+
+        current_blocks.append(block)
+        current_words += len(block_words)
+
+    final_chunk = '\n\n'.join(current_blocks).strip()
+    if final_chunk:
+        chunks.append(final_chunk)
 
     return chunks
 
@@ -228,6 +455,23 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
 # =============================================================================
 # NAČÍTÁNÍ DOKUMENTŮ
 # =============================================================================
+
+_URL_CATEGORY_PATTERNS = [
+    (r'/studium/studijni-oddeleni/', 'study_office'),
+    (r'/studium/stipendia/',         'scholarship'),
+    (r'/studium/prijimaci-rizeni/',  'admissions'),
+    (r'/studium/harmonogram/',       'schedule'),
+    (r'/studium/',                   'study'),
+    (r'/lide/',                      'staff'),
+    (r'/veda/',                      'research'),
+]
+
+def _page_category(url: str) -> str:
+    for pattern, category in _URL_CATEGORY_PATTERNS:
+        if re.search(pattern, url):
+            return category
+    return ''
+
 
 def load_web_content(content_file: Path) -> list[dict]:
     if not content_file.exists():
@@ -241,42 +485,160 @@ def load_web_content(content_file: Path) -> list[dict]:
 
     documents = []
     for item in data:
+        post_type = item.get('post_type', '')
+        if post_type not in INDEXABLE_WEB_POST_TYPES:
+            continue
+
         text_parts = []
         for part_type, part_text in item.get('content_parts', []):
             if part_text and part_type != 'title':
                 text_parts.append(part_text)
 
-        full_text = ' '.join(text_parts)
+        full_text = '\n\n'.join(text_parts)
         title = item.get('title', '')
+        pdf_urls = item.get('pdf_urls', [])
+
+        if _is_document_wrapper(post_type, full_text, pdf_urls):
+            continue
 
         if not is_meaningful(full_text, title):
             continue
 
-        documents.append({
+        tags = _normalize_tags(item.get('tags', []))
+        academic_year = _extract_academic_year(title, full_text)
+        url = item.get('url', '')
+        html_tables = item.get('html_tables', [])
+        html_headings = item.get('html_headings', [])
+        doc = {
             'id': f"web_{item.get('id', 'unknown')}",
-            'source': item.get('url', 'unknown'),
+            'source': url or 'unknown',
             'source_type': 'web',
+            'document_kind': 'contact_page' if post_type == 'contacts' else 'web_page',
             'title': title,
             'text': full_text,
-            'url': item.get('url', ''),
-            'language': item.get('language', 'cs')
-        })
+            'url': url,
+            'language': item.get('language', 'cs'),
+            'post_type': post_type,
+            'published_at': item.get('date', ''),
+            'tags': tags,
+            'tag_text': ', '.join(tags),
+            'academic_year': academic_year,
+            'academic_year_start': _academic_year_start(academic_year),
+            'program': _extract_program_name(title, full_text),
+            'page_category': _page_category(url),
+        }
+        if html_tables:
+            doc['tables'] = html_tables
+            doc['narrative_text'] = full_text   # non-table text → narrative chunks
+        if html_headings:
+            doc['section_heading'] = html_headings[0][:120]
+        documents.append(doc)
 
     print(f"✅ {len(documents)} kvalitních webových dokumentů")
     return documents
 
 
-def _table_to_text(table_data: list) -> str:
-    """Convert a pdfplumber table (list of rows of cells) to pipe-separated readable text."""
+# Expand common Czech study-plan abbreviations so the embedding model
+# understands them semantically.
+_COMPLETION_EXPAND = {
+    'zk':  'zk (zkouška)',
+    'kl':  'kl (klasifikovaný zápočet)',
+    'z':   'z (zápočet)',
+    'kz':  'kz (kombinované zakončení)',
+}
+
+_HEADER_EXPAND = {
+    'kr.': 'Kredity',
+    'ukonč.': 'Ukončení',
+    'p': 'Přednášky',
+    's': 'Semináře',
+    'c': 'Cvičení',
+}
+
+
+def _clean_table_cell(cell) -> str:
+    return clean_text(str(cell).replace('\n', ' '), keep_pipes=True) if cell is not None else ''
+
+
+def _normalize_table_header(cell: str, index: int) -> str:
+    key = cell.strip().lower().rstrip(':')
+    return _HEADER_EXPAND.get(key, cell.strip() or f"Sloupec {index + 1}")
+
+
+def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
+    rows_raw = [[_clean_table_cell(c) for c in row] for row in (table_data or [])]
+    rows_raw = [row for row in rows_raw if any(row)]
+    if not rows_raw:
+        return '', []
+
+    headers = [_normalize_table_header(cell, i) for i, cell in enumerate(rows_raw[0])]
+    header_text = ' | '.join(header for header in headers if header)
     rows = []
-    for row in table_data:
-        cells = [str(c).strip().replace('\n', ' ') if c is not None else '' for c in row]
-        if any(c for c in cells):          # skip all-empty rows
-            rows.append(' | '.join(cells))
-    return '\n'.join(rows)
+
+    for row_index, row in enumerate(rows_raw[1:], 1):
+        plain_cells = []
+        labeled_cells = []
+
+        for col_index, value in enumerate(row):
+            if not value:
+                continue
+            expanded_value = _COMPLETION_EXPAND.get(value.lower(), value)
+            header = headers[col_index] if col_index < len(headers) else f"Sloupec {col_index + 1}"
+            plain_cells.append(expanded_value)
+            labeled_cells.append(f"{header}: {expanded_value}")
+
+        if len(plain_cells) < 2 and len(' '.join(plain_cells)) < 12:
+            continue
+
+        rows.append({
+            'row_index': row_index,
+            'text': ' | '.join(plain_cells),
+            'labeled_text': '; '.join(labeled_cells),
+        })
+
+    return header_text, rows
 
 
-def _extract_page_content(page) -> str:
+def _table_to_text_legacy(table_data: list) -> str:
+    """
+    Convert a pdfplumber table to readable text.
+
+    The header row is emitted ONCE (for context), then each data row is output
+    as pipe-separated values with abbreviations expanded.  The header is NOT
+    repeated per row — that inflates BM25 term frequencies and hurts ranking.
+    """
+    def clean(cell) -> str:
+        return str(cell).strip().replace('\n', ' ') if cell is not None else ''
+
+    rows_raw = [[clean(c) for c in row] for row in table_data]
+    rows_raw = [r for r in rows_raw if any(r)]
+    if not rows_raw:
+        return ''
+
+    # Emit header once — expand column-name abbreviations so BM25 can match
+    # queries like "kreditů" or "ukončení" against the table header.
+    _HEADER_EXPAND = [
+        ('Kr.', 'Kredity'), ('Ukonč.', 'Ukončení'),
+        (' P ',  ' Přednášky '), (' S ', ' Semináře '), (' C ', ' Cvičení '),
+    ]
+    header_text = ' | '.join(h for h in rows_raw[0] if h)
+    for abbr, full in _HEADER_EXPAND:
+        header_text = header_text.replace(abbr, full)
+    output = [header_text]
+
+    for row in rows_raw[1:]:
+        cells = []
+        for value in row:
+            if not value:
+                continue
+            cells.append(_COMPLETION_EXPAND.get(value.lower(), value))
+        if cells:
+            output.append(' | '.join(cells))
+
+    return '\n'.join(output)
+
+
+def _extract_page_content_legacy(page) -> str:
     """
     Extract text from a pdfplumber page, preserving table structure.
     - Pages with tables: extract non-table text separately, format tables as pipe-separated rows.
@@ -311,13 +673,124 @@ def _extract_page_content(page) -> str:
     # Format each table as structured text rows
     for t in table_objects:
         try:
-            table_text = _table_to_text(t.extract())
+            table_text = _table_to_text_legacy(t.extract())
             if table_text:
                 parts.append(table_text)
         except Exception:
             pass
 
     return '\n'.join(parts) if parts else (page.extract_text() or '')
+
+
+def _table_to_text(table_data: list) -> str:
+    """Override the legacy formatter with a row-aware representation."""
+    header_text, rows = _table_to_rows(table_data)
+    lines = [header_text] if header_text else []
+    lines.extend(row['text'] for row in rows)
+    return '\n'.join(line for line in lines if line)
+
+
+def _extract_section_heading(text: str) -> str:
+    for line in clean_text(text, preserve_lines=True).splitlines():
+        line = line.strip()
+        if 4 <= len(line) <= 120:
+            return line
+    return ""
+
+
+def _extract_page_payload(page, page_number: int) -> dict:
+    """Extract narrative text and structured table rows from one PDF page."""
+    try:
+        table_objects = page.find_tables()
+    except Exception:
+        plain_text = clean_text(page.extract_text() or '', preserve_lines=True, keep_pipes=True)
+        return {
+            'page_number': page_number,
+            'text': plain_text,
+            'narrative_text': plain_text,
+            'tables': [],
+        }
+
+    if not table_objects:
+        plain_text = clean_text(page.extract_text() or '', preserve_lines=True, keep_pipes=True)
+        return {
+            'page_number': page_number,
+            'text': plain_text,
+            'narrative_text': plain_text,
+            'tables': [],
+        }
+
+    parts = []
+    tables = []
+    table_bboxes = [t.bbox for t in table_objects]
+    narrative_text = ''
+
+    try:
+        non_table = page.filter(
+            lambda obj: obj.get('object_type') == 'char' and not any(
+                bbox[0] - 2 <= obj['x0'] and obj['x1'] <= bbox[2] + 2 and
+                bbox[1] - 2 <= obj['top'] and obj['bottom'] <= bbox[3] + 2
+                for bbox in table_bboxes
+            )
+        )
+        non_table_text = clean_text(non_table.extract_text() or '', preserve_lines=True, keep_pipes=True)
+        if non_table_text:
+            narrative_text = non_table_text
+            parts.append(non_table_text)
+    except Exception:
+        pass
+
+    for table_index, table in enumerate(table_objects, 1):
+        try:
+            extracted = table.extract()
+            header_text, rows = _table_to_rows(extracted)
+            table_text = _table_to_text(extracted)
+            if table_text:
+                parts.append(table_text)
+            if rows:
+                tables.append({
+                    'table_index': table_index,
+                    'header_text': header_text[:200],
+                    'rows': rows,
+                })
+        except Exception:
+            pass
+
+    page_text = '\n\n'.join(parts) if parts else clean_text(page.extract_text() or '', preserve_lines=True, keep_pipes=True)
+    return {
+        'page_number': page_number,
+        'text': page_text,
+        'narrative_text': narrative_text,
+        'tables': tables,
+    }
+
+
+def _url_to_pdf_filename(url: str) -> str:
+    """Derive the local filename that newPdfDownload.py would assign to this URL."""
+    parsed = urlparse(url)
+    if 'mdocs-file=' in parsed.query:
+        for part in parsed.query.split('&'):
+            if part.startswith('mdocs-file='):
+                return f"mdocs_{part.split('=', 1)[1]}.pdf"
+    path = unquote(parsed.path)
+    filename = os.path.basename(path)
+    if not filename.lower().endswith('.pdf'):
+        filename = filename + '.pdf' if filename else 'unknown.pdf'
+    if not filename or filename == '.pdf':
+        filename = f"file_{hash(url) % 100000}.pdf"
+    return filename
+
+
+def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
+    """Return {filename: original_url} built from pdf_urls.txt."""
+    if not pdf_urls_file.exists():
+        return {}
+    url_map: dict[str, str] = {}
+    for line in pdf_urls_file.read_text(encoding='utf-8').splitlines():
+        url = line.strip()
+        if url:
+            url_map[_url_to_pdf_filename(url)] = url
+    return url_map
 
 
 def _pdf_title_from_text(text: str, fallback: str) -> str:
@@ -350,17 +823,28 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
             added += 1
         return ' | '.join(parts)[:200]
 
+    def _expand_degree(title: str) -> str:
+        """Expand degree abbreviations so BM25 matches 'bakalářský'/'magisterský' queries."""
+        import re as _re
+        if _re.search(r'\bBc\.?\b', title) and 'bakalářský' not in title.lower():
+            title += ' (bakalářský)'
+        elif _re.search(r'\bIng\.?\b', title) and 'magisterský' not in title.lower():
+            title += ' (navazující magisterský)'
+        elif _re.search(r'\bMgr\.?\b', title) and 'magisterský' not in title.lower():
+            title += ' (magisterský)'
+        return title
+
     # 1. Prefer lines that name the specific study program
     for i, ln in enumerate(lines):
         ll = ln.lower()
         if 'studijní program' in ll or 'studijní plán' in ll:
-            return _extend(i)
+            return _expand_degree(_extend(i))
 
     # 2. Broader program/obor hint
     for i, ln in enumerate(lines):
         ll = ln.lower()
         if ('program' in ll or 'obor' in ll) and len(ln) > 15:
-            return _extend(i)
+            return _expand_degree(_extend(i))
 
     # 3. First substantive line (no extension — likely a generic header)
     for ln in lines:
@@ -373,7 +857,7 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
 _PAGE_SEP = '\f'  # form-feed as page separator in cache files
 
 
-def _extract_pdf_pages(pdf_path: Path) -> list[str]:
+def _extract_pdf_pages_legacy(pdf_path: Path) -> list[str]:
     """
     Extract text per page from a PDF, using a sidecar cache file.
 
@@ -392,7 +876,7 @@ def _extract_pdf_pages(pdf_path: Path) -> list[str]:
     pages = []
     with pdfplumber.open(pdf_path) as pdf:
         for page in pdf.pages:
-            page_text = _extract_page_content(page)
+            page_text = _extract_page_content_legacy(page)
             if page_text:
                 pages.append(page_text)
 
@@ -404,10 +888,11 @@ def _extract_pdf_pages(pdf_path: Path) -> list[str]:
     return pages
 
 
-def _process_one_pdf(pdf_path: Path) -> list[dict]:
+def _process_one_pdf_legacy(args: tuple) -> list[dict]:
     """Worker: extract one PDF and return one document dict per page."""
+    pdf_path, source_url = args
     try:
-        pages = _extract_pdf_pages(pdf_path)
+        pages = _extract_pdf_pages_legacy(pdf_path)
     except Exception:
         return []
 
@@ -422,13 +907,86 @@ def _process_one_pdf(pdf_path: Path) -> list[dict]:
             'source_type': 'pdf',
             'title': _pdf_title_from_text(page_text, fallback),
             'text': page_text,
-            'url': '',
+            'url': source_url,   # original download URL for citation
             'language': 'cs'
         })
     return docs
 
 
-def load_pdfs(pdf_dir: Path) -> list[dict]:
+def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
+    """Override the legacy cache with structured per-page JSON payloads."""
+    cache_path = pdf_path.with_suffix('.cache.json')
+
+    if cache_path.exists() and cache_path.stat().st_mtime >= pdf_path.stat().st_mtime:
+        try:
+            cached = json.loads(cache_path.read_text(encoding='utf-8'))
+            if cached.get('version') == PDF_CACHE_VERSION and isinstance(cached.get('pages'), list):
+                return cached['pages']
+        except Exception:
+            pass
+
+    pages: list[dict] = []
+    with pdfplumber.open(pdf_path) as pdf:
+        for page_number, page in enumerate(pdf.pages, 1):
+            payload = _extract_page_payload(page, page_number)
+            if payload.get('text') or payload.get('tables'):
+                pages.append(payload)
+
+    try:
+        cache_path.write_text(
+            json.dumps({'version': PDF_CACHE_VERSION, 'pages': pages}, ensure_ascii=False),
+            encoding='utf-8'
+        )
+    except Exception:
+        pass
+
+    return pages
+
+
+def _process_one_pdf(args: tuple) -> list[dict]:
+    """Build one document payload per PDF page with structured metadata."""
+    pdf_path, source_url = args
+    try:
+        pages = _extract_pdf_pages(pdf_path)
+    except Exception:
+        return []
+
+    fallback = pdf_path.stem.replace('_', ' ').replace('-', ' ')
+    docs = []
+
+    for page in pages:
+        page_text = page.get('text', '')
+        tables = page.get('tables', [])
+        if not page_text and not tables:
+            continue
+
+        page_number = page.get('page_number', 0)
+        title_source = page_text or page.get('narrative_text', '') or fallback
+        title = _pdf_title_from_text(title_source, fallback)
+        academic_year = _extract_academic_year(title, page_text)
+
+        docs.append({
+            'id': f"pdf_{pdf_path.stem}_p{page_number}",
+            'source': f"{pdf_path.name}#p{page_number}",
+            'source_type': 'pdf',
+            'document_kind': 'pdf_page',
+            'title': title,
+            'text': page_text,
+            'narrative_text': page.get('narrative_text', ''),
+            'tables': tables,
+            'url': source_url,
+            'language': detect_language(page_text, default='cs'),
+            'page_number': page_number,
+            'program': _extract_program_name(title, page_text),
+            'academic_year': academic_year,
+            'academic_year_start': _academic_year_start(academic_year),
+            'section_heading': _extract_section_heading(page.get('narrative_text', '') or page_text),
+        })
+
+    return docs
+
+
+def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = Path('fai_analysis_output/pdf_urls.txt')) -> list[dict]:
     if not HAS_PDFPLUMBER:
         return []
 
@@ -436,21 +994,24 @@ def load_pdfs(pdf_dir: Path) -> list[dict]:
         print(f"⚠️  Složka {pdf_dir} neexistuje")
         return []
 
+    url_map = build_pdf_url_map(pdf_urls_file)
     pdf_files = list(pdf_dir.glob('*.pdf'))
     workers = max(1, cpu_count() - 1)
     print(f"📄 Nalezeno {len(pdf_files)} PDF souborů (paralelní extrakce, {workers} jader)")
 
+    tasks = [(p, url_map.get(p.name, '')) for p in pdf_files]
+
     with Pool(processes=workers) as pool:
         if HAS_TQDM:
             results = list(tqdm(
-                pool.imap_unordered(_process_one_pdf, pdf_files),
-                total=len(pdf_files), desc="Extrakce PDF"
+                pool.imap_unordered(_process_one_pdf, tasks),
+                total=len(tasks), desc="Extrakce PDF"
             ))
         else:
-            results = pool.map(_process_one_pdf, pdf_files)
+            results = pool.map(_process_one_pdf, tasks)
 
     documents = [doc for page_docs in results for doc in page_docs]  # flatten
-    print(f"✅ {len(documents)} PDF stránek (dokumentů)")
+    print(f"✅ {len(documents)} PDF stránek")
     return documents
 
 
@@ -578,7 +1139,258 @@ def process_documents(
         batch = to_upsert[i:i + BATCH_SIZE]
         batch_ids, batch_texts, batch_metas, batch_hashes = zip(*batch)
 
-        dense_embs = dense_model.encode(list(batch_texts), show_progress_bar=False).tolist()
+        dense_embs = dense_model.encode(list(batch_texts), batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
+        sparse_embs = list(sparse_model.embed(list(batch_texts)))
+
+        points = []
+        for j, (chunk_id, text, meta, content_hash) in enumerate(batch):
+            if chunk_id in existing_hashes:
+                updated += 1
+            else:
+                added += 1
+
+            sp = sparse_embs[j]
+            points.append(PointStruct(
+                id=stable_uuid(chunk_id),
+                vector={
+                    "dense": dense_embs[j],
+                    "sparse": SparseVector(
+                        indices=sp.indices.tolist(),
+                        values=sp.values.tolist()
+                    )
+                },
+                payload={
+                    **meta,
+                    "text": text,
+                    "string_id": chunk_id,
+                    "content_hash": content_hash
+                }
+            ))
+
+        client.upsert(collection_name=collection_name, points=points)
+
+    return added, updated, skipped, all_chunk_ids
+
+
+def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
+    lines = []
+    if doc.get('title'):
+        lines.append(f"Název: {doc['title']}")
+    if doc.get('program'):
+        lines.append(f"Studijní program: {doc['program']}")
+    if doc.get('academic_year'):
+        lines.append(f"Akademický rok: {doc['academic_year']}")
+    if doc.get('page_number'):
+        lines.append(f"Strana: {doc['page_number']}")
+    if doc.get('section_heading') and doc['section_heading'] not in doc.get('title', ''):
+        lines.append(f"Sekce: {doc['section_heading']}")
+    if doc.get('page_category'):
+        lines.append(f"Kategorie stránky: {doc['page_category']}")
+    if doc.get('post_type'):
+        lines.append(f"Typ obsahu: {doc['post_type']}")
+    if doc.get('tag_text'):
+        lines.append(f"Tagy: {doc['tag_text']}")
+    if extra_lines:
+        lines.extend(line for line in extra_lines if line)
+    return '\n'.join(lines)
+
+
+def _build_document_chunks(doc: dict) -> list[dict]:
+    raw_chunks = []
+    prefix = _build_chunk_prefix(doc)
+    contact_group_cards = parse_contact_group_cards(doc.get('text', ''))
+    contact_cards = parse_contact_cards(doc.get('text', ''))
+
+    if contact_group_cards or contact_cards:
+        for group_index, card in enumerate(contact_group_cards):
+            chunk_value = clean_text(
+                '\n\n'.join(part for part in (prefix, card) if part),
+                preserve_lines=True,
+                keep_pipes=True,
+            )
+            if chunk_value:
+                raw_chunks.append({
+                    'suffix': f'group_{group_index}',
+                    'text': chunk_value,
+                    'meta': {
+                        'content_kind': 'contact_group',
+                        'row_index': group_index + 1,
+                    },
+                })
+
+        for card_index, card in enumerate(contact_cards):
+            chunk_value = clean_text(
+                '\n\n'.join(part for part in (prefix, card) if part),
+                preserve_lines=True,
+                keep_pipes=True,
+            )
+            if chunk_value:
+                raw_chunks.append({
+                    'suffix': f'card_{card_index}',
+                    'text': chunk_value,
+                    'meta': {'content_kind': 'contact_card', 'row_index': card_index + 1},
+                })
+        return raw_chunks
+
+    narrative_text = doc.get('narrative_text') or doc.get('text', '')
+    if narrative_text:
+        for chunk_index, chunk in enumerate(chunk_text(narrative_text)):
+            chunk_value = clean_text(
+                '\n\n'.join(part for part in (prefix, chunk) if part),
+                preserve_lines=True,
+                keep_pipes=True,
+            )
+            if chunk_value:
+                raw_chunks.append({
+                    'suffix': f'chunk_{chunk_index}',
+                    'text': chunk_value,
+                    'meta': {'content_kind': doc.get('document_kind', 'content')},
+                })
+
+    for table in doc.get('tables', []):
+        header_text = table.get('header_text', '')
+        table_section = table.get('section_heading', '')
+        extra_lines = []
+        if table_section:
+            extra_lines.append(f"Sekce: {table_section}")
+        if header_text:
+            extra_lines.append(f"Hlavička tabulky: {header_text}")
+        for row in table.get('rows', []):
+            row_body = row.get('labeled_text') or row.get('text', '')
+            row_text = clean_text(
+                '\n\n'.join(part for part in (_build_chunk_prefix(doc, extra_lines), row_body) if part),
+                preserve_lines=True,
+                keep_pipes=True,
+            )
+            if row_text:
+                kind = 'pdf_table_row' if doc.get('source_type') == 'pdf' else 'html_table_row'
+                raw_chunks.append({
+                    'suffix': f"table_{table.get('table_index', 0)}_row_{row.get('row_index', 0)}",
+                    'text': row_text,
+                    'meta': {
+                        'content_kind': kind,
+                        'table_index': table.get('table_index', 0),
+                        'table_header': header_text[:200],
+                        'row_index': row.get('row_index', 0),
+                    },
+                })
+
+    if raw_chunks:
+        return raw_chunks
+
+    fallback_text = doc.get('text', '')
+    for chunk_index, chunk in enumerate(chunk_text(fallback_text)):
+        chunk_value = clean_text(
+            '\n\n'.join(part for part in (prefix, chunk) if part),
+            preserve_lines=True,
+            keep_pipes=True,
+        )
+        if chunk_value:
+            raw_chunks.append({
+                'suffix': f'chunk_{chunk_index}',
+                'text': chunk_value,
+                'meta': {'content_kind': doc.get('document_kind', 'content')},
+            })
+
+    return raw_chunks
+
+
+def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: dict) -> dict:
+    meta = {
+        'source': doc['source'],
+        'source_type': doc['source_type'],
+        'document_kind': doc.get('document_kind', 'document'),
+        'title': doc['title'][:200],
+        'url': doc.get('url', ''),
+        'chunk_index': local_index,
+        'total_chunks': total_chunks,
+        'language': doc.get('language', 'cs'),
+    }
+
+    optional_keys = (
+        'post_type',
+        'published_at',
+        'academic_year',
+        'academic_year_start',
+        'program',
+        'page_number',
+        'section_heading',
+        'tag_text',
+        'page_category',
+    )
+    for key in optional_keys:
+        value = doc.get(key)
+        if value not in ('', None, []):
+            meta[key] = value
+
+    tags = doc.get('tags')
+    if tags:
+        meta['tags'] = tags
+
+    for key, value in extra_meta.items():
+        if value not in ('', None, []):
+            meta[key] = value
+
+    return meta
+
+
+def process_documents(
+    documents: list[dict],
+    dense_model: SentenceTransformer,
+    sparse_model: SparseTextEmbedding,
+    client: QdrantClient,
+    collection_name: str,
+    existing_hashes: dict[str, str]
+) -> tuple[int, int, int, set[str]]:
+    """Build stable, metadata-rich chunks and upsert only changed payloads."""
+    all_chunks = []
+    all_chunk_ids = set()
+
+    iterator = tqdm(documents, desc="Chunking") if HAS_TQDM else documents
+    for doc in iterator:
+        raw_chunks = _build_document_chunks(doc)
+        total_chunks = len(raw_chunks)
+
+        for local_index, chunk_info in enumerate(raw_chunks):
+            chunk_text_value = chunk_info['text']
+            if not chunk_text_value:
+                continue
+
+            chunk_id = f"{doc['id']}_{chunk_info['suffix']}"
+            meta = _chunk_metadata(doc, local_index, total_chunks, chunk_info.get('meta', {}))
+            content_hash = hash_payload({
+                'schema': CHUNK_SCHEMA_VERSION,
+                'text': chunk_text_value,
+                'meta': meta,
+            })
+
+            all_chunk_ids.add(chunk_id)
+            all_chunks.append((chunk_id, chunk_text_value, meta, content_hash))
+
+    print(f"   Celkem chunků: {len(all_chunks)}")
+
+    to_upsert = [
+        (cid, txt, meta, h) for cid, txt, meta, h in all_chunks
+        if existing_hashes.get(cid) != h
+    ]
+    skipped = len(all_chunks) - len(to_upsert)
+    print(f"   K upsertování: {len(to_upsert)} | Přeskočeno (cache): {skipped}")
+
+    if not to_upsert:
+        return 0, 0, skipped, all_chunk_ids
+
+    added = 0
+    updated = 0
+
+    batch_range = range(0, len(to_upsert), BATCH_SIZE)
+    if HAS_TQDM:
+        batch_range = tqdm(list(batch_range), desc="Embedding & upsert")
+
+    for i in batch_range:
+        batch = to_upsert[i:i + BATCH_SIZE]
+        _, batch_texts, _, _ = zip(*batch)
+
+        dense_embs = dense_model.encode(list(batch_texts), batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
         sparse_embs = list(sparse_model.embed(list(batch_texts)))
 
         points = []
@@ -711,7 +1523,8 @@ def main():
 
     # Inicializace modelů
     print("\n🤖 Načítám dense embedding model...")
-    dense_model = SentenceTransformer(DENSE_MODEL)
+    print(f"   Dense device: {EMBEDDING_DEVICE} ({EMBEDDING_DEVICE_REASON})")
+    dense_model = SentenceTransformer(DENSE_MODEL, device=EMBEDDING_DEVICE)
 
     print("🤖 Načítám sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
@@ -770,7 +1583,7 @@ def main():
     print(f"   Aktualizováno: {updated}")
     print(f"   Přeskočeno:    {skipped}  (beze změny — cache)")
     print(f"   Smazáno:       {deleted}")
-    print(f"   Celkem v DB:   {total}")
+    print(f"   Celkem chunků v DB: {total}")
 
     test_search(client, dense_model, sparse_model, args.collection)
 

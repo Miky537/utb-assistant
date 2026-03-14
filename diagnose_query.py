@@ -1,92 +1,103 @@
 #!/usr/bin/env python3
 """
-Diagnostic: checks if mdocs_31138.pdf is indexed and what the retrieval returns
-for the Software Engineering mandatory subjects query.
-
+Diagnostics: trace exactly why a query does/doesn't return a target document.
 Run with the bot CLOSED (Qdrant lock must be free).
 """
-import os
-from qdrant_client import QdrantClient
-from qdrant_client.models import (
-    FieldCondition, Filter, FusionQuery, Fusion,
-    MatchValue, Prefetch, SparseVector
+import sys, io, warnings
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+warnings.filterwarnings('ignore')
+
+QUERY      = "Jaké jsou předměty v prvním ročníku bakalářského studia oboru softwarové inženýrství?"
+TARGET_DOC = "mdocs_31138"
+
+print(f"Query  : {QUERY}")
+print(f"Target : {TARGET_DOC}")
+print()
+
+# ── 1. Import bot (loads models + DB) ────────────────────────────────────────
+print("Loading bot...")
+from rag_chatbot import (
+    _FAI_PROGRAMS, _query_program, _query_study_year, _query_degree_level,
+    _query_asks_subject_list, _extract_program, _payload_program,
+    _payload_matches_program, _payload_matches_study_year, _payload_matches_degree_level,
+    _payload_year_start, _normalize_match_text, _candidate_sort_key,
+    _load_program_authority_points, _focus_program_candidates,
+    search_documents, client, COLLECTION_NAME,
+    embedding_model, sparse_model, expand_query, _prepare_bm25_query,
 )
-from fastembed import SparseTextEmbedding
-from sentence_transformers import SentenceTransformer
+from qdrant_client.models import FusionQuery, Fusion, Prefetch, SparseVector
 
-COLLECTION = "fai_utb"
-QUERY = "Jaké má povinné předměty studijní program Softwarové inženýrství s prezenční formou studia?"
+print()
 
-qdrant_url = os.getenv("QDRANT_URL")
-if qdrant_url:
-    client = QdrantClient(url=qdrant_url)
-    print(f"Qdrant: server ({qdrant_url})")
-else:
-    client = QdrantClient(path="qdrant_database")
-    print("Qdrant: local file")
+# ── 2. Query interpretation ───────────────────────────────────────────────────
+print("=== Query interpretation ===")
+q_program   = _query_program(QUERY)
+q_year      = _query_study_year(QUERY)
+q_degree    = _query_degree_level(QUERY)
+q_subj_list = _query_asks_subject_list(QUERY)
+bm25_q      = _prepare_bm25_query(QUERY)
+print(f"  _query_program  : {q_program!r}")
+print(f"  _query_study_year: {q_year}")
+print(f"  _query_degree_level: {q_degree!r}")
+print(f"  _query_asks_subject_list: {q_subj_list}")
+print(f"  BM25 query: {bm25_q!r}")
+print()
 
-total = client.count(collection_name=COLLECTION).count
-print(f"DB total chunks: {total}\n")
+# ── 3. Target doc payload ─────────────────────────────────────────────────────
+print(f"=== {TARGET_DOC} chunks in DB ===")
+target_points = []
+offset = None
+while True:
+    pts, nxt = client.scroll(
+        collection_name=COLLECTION_NAME,
+        with_payload=True, with_vectors=False, limit=500, offset=offset,
+    )
+    for pt in pts:
+        if TARGET_DOC in pt.payload.get('source', ''):
+            target_points.append(pt)
+    if nxt is None:
+        break
+    offset = nxt
 
-# ── 1. Is mdocs_31138 in the DB? ─────────────────────────────────────────────
-results, _ = client.scroll(
-    collection_name=COLLECTION,
-    scroll_filter=Filter(must=[
-        FieldCondition(key="source", match=MatchValue(value="mdocs_31138.pdf"))
-    ]),
-    with_payload=True,
-    with_vectors=False,
-    limit=5,
-)
-print(f"=== mdocs_31138.pdf in DB: {len(results)} chunks ===")
-for r in results:
-    print(f"  title:     {r.payload.get('title','')}")
-    print(f"  text[:200]: {r.payload.get('text','')[:200]}")
-    print()
+print(f"  Found {len(target_points)} chunks")
+for pt in target_points[:4]:
+    p = pt.payload
+    print(f"  --- chunk id={pt.id}")
+    print(f"      source       : {p.get('source','')}")
+    print(f"      title        : {p.get('title','')[:80]}")
+    print(f"      program      : {p.get('program','')!r}")
+    print(f"      content_kind : {p.get('content_kind','')!r}")
+    print(f"      academic_year_start: {p.get('academic_year_start','')!r}")
+    print(f"      source_type  : {p.get('source_type','')!r}")
+    print(f"      language     : {p.get('language','')!r}")
+    print(f"      text[:100]   : {p.get('text','')[:100]!r}")
+    # Test matching functions
+    print(f"      _payload_matches_program({q_program!r}): {_payload_matches_program(p, q_program)}")
+    print(f"      _payload_matches_study_year({q_year}): {_payload_matches_study_year(p, q_year)}")
+    print(f"      _payload_matches_degree_level({q_degree!r}): {_payload_matches_degree_level(p, q_degree)}")
+    print(f"      _payload_year_start: {_payload_year_start(p)}")
+print()
 
-if not results:
-    print("❌ NOT INDEXED — run update_pipeline.py first.\n")
-    exit()
+# ── 4. Authority points ───────────────────────────────────────────────────────
+print("=== _load_program_authority_points ===")
+auth_points = _load_program_authority_points(QUERY)
+print(f"  Returned {len(auth_points)} authority points")
+target_in_auth = [i for i, pt in enumerate(auth_points) if TARGET_DOC in pt.payload.get('source', '')]
+print(f"  {TARGET_DOC} positions in authority: {target_in_auth or 'NOT FOUND'}")
+for i, pt in enumerate(auth_points[:6]):
+    p = pt.payload
+    is_t = '← TARGET' if TARGET_DOC in p.get('source','') else ''
+    print(f"  [{i}] {p.get('source',''):35} prog={p.get('program','')[:30]!r}  yr={_payload_year_start(p)}  ck={p.get('content_kind','')!r}  {is_t}")
+print()
 
-# ── 2. Retrieval test ─────────────────────────────────────────────────────────
-print("=== Loading models for retrieval test ===")
-dense_model  = SentenceTransformer("sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
-sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
-
-dense_vec  = dense_model.encode([QUERY]).tolist()[0]
-sparse_vec = list(sparse_model.embed([QUERY]))[0]
-
-hits = client.query_points(
-    collection_name=COLLECTION,
-    prefetch=[
-        Prefetch(query=dense_vec, using="dense", limit=50),
-        Prefetch(
-            query=SparseVector(
-                indices=sparse_vec.indices.tolist(),
-                values=sparse_vec.values.tolist()
-            ),
-            using="sparse", limit=50,
-        ),
-    ],
-    query=FusionQuery(fusion=Fusion.RRF),
-    limit=36,
-    with_payload=True,
-)
-
-print(f"\n=== Top 36 RRF results for query ===")
-print(f"Query: {QUERY}\n")
-found_31138 = False
-for i, p in enumerate(hits.points, 1):
-    src   = p.payload.get("source", "")
-    title = p.payload.get("title", "")[:60]
-    is_target = "31138" in src
-    flag = " ← TARGET" if is_target else ""
-    print(f"{i:2}. score={p.score:.4f}  source={src}  title={title!r}{flag}")
-    if is_target:
-        found_31138 = True
-        print(f"    text: {p.payload.get('text','')[:200]}")
-
-if not found_31138:
-    print("\n❌ mdocs_31138.pdf NOT in top 36 results — retrieval fails.")
-else:
-    print("\n✅ mdocs_31138.pdf appears in retrieval results.")
+# ── 5. Full search_documents result ──────────────────────────────────────────
+print("=== search_documents result ===")
+docs = search_documents(QUERY)
+print(f"  Returned {len(docs)} docs")
+target_in_docs = [i for i, d in enumerate(docs) if TARGET_DOC in d.get('source', '')]
+print(f"  {TARGET_DOC} positions: {target_in_docs or 'NOT FOUND'}")
+print()
+for i, d in enumerate(docs):
+    is_t = ' ← TARGET' if TARGET_DOC in d.get('source','') else ''
+    prog = d.get('program', '') or _extract_program(d.get('title',''))
+    print(f"  [{i+1:2}] {d['source']:35} prog={prog[:25]!r}  yr={d.get('academic_year','')}  ck={d.get('content_kind','')}  score={d.get('score',0):.4f}{is_t}")

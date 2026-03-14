@@ -20,6 +20,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 
 def load_elasticsearch_records(filepath: str) -> list[dict]:
     """
@@ -105,6 +107,122 @@ def normalize_meta_fields(text: str) -> str:
     return text
 
 
+def _nearest_preceding_heading(tag) -> str:
+    """Return text of the nearest <h1>–<h4> or <strong> label before this tag in the DOM.
+    FAI pages use <strong> for section labels instead of heading tags."""
+    def _is_heading(t) -> bool:
+        return getattr(t, 'name', None) in ('h1', 'h2', 'h3', 'h4')
+
+    def _is_strong_label(t) -> bool:
+        """<strong> or <p><strong> that contains only bold text (acts as section heading)."""
+        name = getattr(t, 'name', None)
+        if name == 'strong':
+            return bool(t.get_text(strip=True))
+        if name == 'p':
+            children = [c for c in t.children if getattr(c, 'name', None) or str(c).strip()]
+            strong_children = [c for c in children if getattr(c, 'name', None) == 'strong']
+            # p contains only a <strong> (possibly with whitespace) — section label pattern
+            if strong_children and len(strong_children) == len([c for c in children if getattr(c, 'name', None)]):
+                return bool(t.get_text(strip=True))
+        return False
+
+    for sibling in tag.previous_siblings:
+        if _is_heading(sibling):
+            text = sibling.get_text(strip=True)
+            if text:
+                return text
+        if _is_strong_label(sibling):
+            text = sibling.get_text(strip=True)
+            if text:
+                return text
+    # Walk up one level and try again
+    parent = tag.parent
+    if parent:
+        for sibling in parent.previous_siblings:
+            if _is_heading(sibling):
+                text = sibling.get_text(strip=True)
+                if text:
+                    return text
+            if _is_strong_label(sibling):
+                text = sibling.get_text(strip=True)
+                if text:
+                    return text
+    return ''
+
+
+def _extract_html_tables(raw_html: str) -> list[dict]:
+    """Parse <table> elements from raw HTML into structured row dicts.
+    Returns a list compatible with update_pipeline._build_document_chunks() 'tables' format.
+    Each table also gets a 'section_heading' from its nearest preceding heading tag so that
+    rows carry agenda context (e.g. 'Stipendia a poplatky') in their chunk prefix."""
+    if not raw_html:
+        return []
+    soup = BeautifulSoup(raw_html, 'html.parser')
+    results = []
+    for table_index, table in enumerate(soup.find_all('table'), 1):
+        has_th = bool(table.find('th'))
+        rows_raw = []
+        for tr in table.find_all('tr'):
+            cells = [td.get_text(separator=' ', strip=True) for td in tr.find_all(['th', 'td'])]
+            if any(cells):
+                rows_raw.append(cells)
+        if not rows_raw:
+            continue
+
+        if has_th:
+            # First row is a proper header row
+            if len(rows_raw) < 2:
+                continue
+            headers = rows_raw[0]
+            header_text = ' | '.join(h for h in headers if h)
+            data_rows = rows_raw[1:]
+        else:
+            # No <th> — all rows are data; use section heading for context
+            headers = []
+            header_text = ''
+            data_rows = rows_raw
+
+        rows = []
+        for row_index, row in enumerate(data_rows, 1):
+            plain = [c for c in row if c]
+            if not plain:
+                continue
+            if headers:
+                labeled = [
+                    f"{(headers[i] if i < len(headers) else f'Sloupec {i+1}')}: {v}"
+                    for i, v in enumerate(row) if v
+                ]
+            else:
+                # No header — just output the row values as plain pipe-separated text
+                labeled = plain
+            rows.append({
+                'row_index': row_index,
+                'text': ' | '.join(plain),
+                'labeled_text': '; '.join(labeled),
+            })
+        if rows:
+            results.append({
+                'table_index': table_index,
+                'header_text': header_text[:200],
+                'section_heading': _nearest_preceding_heading(table)[:120],
+                'rows': rows,
+            })
+    return results
+
+
+def _extract_html_headings(raw_html: str) -> list[str]:
+    """Return text of all <h2> and <h3> headings in document order."""
+    if not raw_html:
+        return []
+    soup = BeautifulSoup(raw_html, 'html.parser')
+    return [tag.get_text(strip=True) for tag in soup.find_all(['h2', 'h3']) if tag.get_text(strip=True)]
+
+
+def _strip_html_tables(raw_html: str) -> str:
+    """Remove <table>…</table> blocks so clean_html() doesn't see garbled table text."""
+    return re.sub(r'<table[\s\S]*?</table>', ' ', raw_html, flags=re.IGNORECASE)
+
+
 def clean_html(text: str) -> str:
     """Odstraní HTML tagy a vyčistí text."""
     if not text:
@@ -137,14 +255,24 @@ def extract_usable_content(record: dict) -> dict | None:
     if post_status not in ('publish', 'inherit'):
         return None
 
+    post_date = source.get('post_date', '')
+    post_modified = source.get('post_modified', '')
+    effective_date = max((value for value in (post_date, post_modified) if value), default='')
+
     # Základní info
     result = {
         'id': source.get('ID', record.get('_id')),
         'post_type': post_type,
         'title': source.get('post_title', ''),
         'url': source.get('permalink', ''),
-        'date': source.get('post_date', ''),
+        # Many FAI pages are updated in place for each admission year; use the
+        # newest known timestamp so RAG doesn't carry stale "2018" metadata.
+        'date': effective_date,
+        'original_date': post_date,
+        'modified_at': post_modified,
         'content_parts': [],
+        'html_tables': [],
+        'html_headings': [],
         'pdf_urls': list(extract_pdf_urls(record)),
         'tags': [],
         'language': 'cs',
@@ -170,11 +298,15 @@ def extract_usable_content(record: dict) -> dict | None:
         readable_title = result['title'].replace('_', ' ').replace('-', ' ')
         result['content_parts'].append(('title', readable_title))
     
-    # 2. Post content
+    # 2. Post content — extract tables & headings BEFORE stripping HTML
     content = source.get('post_content', '')
     content_clean = ''
     if content:
-        content_clean = clean_html(content)
+        result['html_tables']   = _extract_html_tables(content)
+        result['html_headings'] = _extract_html_headings(content)
+        # Strip <table> blocks so clean_html() doesn't produce garbled table text
+        content_for_text = _strip_html_tables(content) if result['html_tables'] else content
+        content_clean = clean_html(content_for_text)
         if content_clean and len(content_clean) > 20:
             result['content_parts'].append(('content', content_clean))
 
