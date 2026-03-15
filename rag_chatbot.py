@@ -16,6 +16,15 @@ import re
 import unicodedata
 from pathlib import Path
 import requests
+
+# Load .env file if present (python-dotenv not required — manual parse)
+_env_path = Path(__file__).parent / '.env'
+if _env_path.exists():
+    for _line in _env_path.read_text(encoding='utf-8').splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith('#') and '=' in _line:
+            _k, _v = _line.split('=', 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
 from qdrant_client import QdrantClient
 from qdrant_client import models as qdrant_models
 from qdrant_client.models import FusionQuery, Fusion, Prefetch, SparseVector
@@ -31,15 +40,15 @@ except ImportError:
 # KONFIGURACE
 # =============================================================================
 
-QDRANT_DB_PATH = "qdrant_database"   # Složka s Qdrant databází (local mode)
-QDRANT_URL = os.getenv("QDRANT_URL")  # If set, connect to Qdrant server (Docker mode)
-COLLECTION_NAME = "fai_utb"
-EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-SPARSE_MODEL = "Qdrant/bm25"
-OLLAMA_URL = "http://10.5.32.17:11434/api/generate"
-OLLAMA_MODEL = "llama3.1:latest"
-TOP_K_RESULTS = 20
-MIN_DENSE_SIMILARITY = 0.42  # Cosine similarity gate (0–1). Raise to be stricter, lower to be more permissive.
+QDRANT_DB_PATH   = os.getenv("QDRANT_DB_PATH",   "qdrant_database")
+QDRANT_URL       = os.getenv("QDRANT_URL")
+COLLECTION_NAME  = os.getenv("COLLECTION_NAME",  "fai_utb")
+EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     "Qdrant/bm25")
+OLLAMA_URL       = os.getenv("OLLAMA_URL",       "http://10.5.32.17:11434/api/generate")
+OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     "llama3.1:latest")
+TOP_K_RESULTS    = int(os.getenv("TOP_K_RESULTS",    "20"))
+MIN_DENSE_SIMILARITY = float(os.getenv("MIN_DENSE_SIMILARITY", "0.42"))
 
 # =============================================================================
 # INICIALIZACE
