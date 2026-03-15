@@ -90,6 +90,7 @@ SPARSE_MODEL = "Qdrant/bm25"
 CHUNK_SIZE = 200
 CHUNK_OVERLAP = 20
 BATCH_SIZE = 256
+TABLE_GROUP_MAX_ROWS = 15  # HTML tables with ≤ this many rows get one group chunk instead of per-row chunks
 
 MIN_CONTENT_LENGTH = 100
 CHUNK_SCHEMA_VERSION = 2
@@ -1250,30 +1251,59 @@ def _build_document_chunks(doc: dict) -> list[dict]:
     for table in doc.get('tables', []):
         header_text = table.get('header_text', '')
         table_section = table.get('section_heading', '')
+        rows = table.get('rows', [])
         extra_lines = []
         if table_section:
             extra_lines.append(f"Sekce: {table_section}")
         if header_text:
             extra_lines.append(f"Hlavička tabulky: {header_text}")
-        for row in table.get('rows', []):
-            row_body = row.get('labeled_text') or row.get('text', '')
-            row_text = clean_text(
-                '\n\n'.join(part for part in (_build_chunk_prefix(doc, extra_lines), row_body) if part),
+
+        is_web = doc.get('source_type') != 'pdf'
+        if is_web and len(rows) <= TABLE_GROUP_MAX_ROWS:
+            # Small web table → one self-contained group chunk with all rows
+            rows_body = '\n'.join(
+                row.get('labeled_text') or row.get('text', '')
+                for row in rows
+                if row.get('labeled_text') or row.get('text', '')
+            )
+            group_text = clean_text(
+                '\n\n'.join(part for part in (_build_chunk_prefix(doc, extra_lines), rows_body) if part),
                 preserve_lines=True,
                 keep_pipes=True,
             )
-            if row_text:
-                kind = 'pdf_table_row' if doc.get('source_type') == 'pdf' else 'html_table_row'
+            if group_text:
                 raw_chunks.append({
-                    'suffix': f"table_{table.get('table_index', 0)}_row_{row.get('row_index', 0)}",
-                    'text': row_text,
+                    'suffix': f"table_{table.get('table_index', 0)}_group",
+                    'text': group_text,
                     'meta': {
-                        'content_kind': kind,
+                        'content_kind': 'html_table_group',
                         'table_index': table.get('table_index', 0),
                         'table_header': header_text[:200],
-                        'row_index': row.get('row_index', 0),
+                        'table_section': table_section[:120],
+                        'row_count': len(rows),
                     },
                 })
+        else:
+            # Large table or PDF → per-row chunks (existing behaviour)
+            for row in rows:
+                row_body = row.get('labeled_text') or row.get('text', '')
+                row_text = clean_text(
+                    '\n\n'.join(part for part in (_build_chunk_prefix(doc, extra_lines), row_body) if part),
+                    preserve_lines=True,
+                    keep_pipes=True,
+                )
+                if row_text:
+                    kind = 'pdf_table_row' if doc.get('source_type') == 'pdf' else 'html_table_row'
+                    raw_chunks.append({
+                        'suffix': f"table_{table.get('table_index', 0)}_row_{row.get('row_index', 0)}",
+                        'text': row_text,
+                        'meta': {
+                            'content_kind': kind,
+                            'table_index': table.get('table_index', 0),
+                            'table_header': header_text[:200],
+                            'row_index': row.get('row_index', 0),
+                        },
+                    })
 
     if raw_chunks:
         return raw_chunks

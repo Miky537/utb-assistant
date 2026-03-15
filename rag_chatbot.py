@@ -492,10 +492,15 @@ def _query_asks_office_hours(query: str) -> bool:
         'otviraci hodiny',
         'office hours',
         'opening hours',
-        'kdy mam priit',
-        'kdy priit',
+        'kdy mam prijit',
+        'kdy si prijit',
+        'kdy prijit',
         'kdy prijdu',
-        'kdy mohu priit',
+        'kdy mohu prijit',
+        'kdy muzu prijit',
+        'kdy navstivit',
+        'kdy se stavit',
+        'kdy mam prichazet',
     ))
 
 
@@ -768,7 +773,8 @@ def _load_study_office_authority_points(query: str) -> list:
             if (
                 source in seen_sources and
                 chunk_index not in (0, 1) and
-                not _is_primary_study_office_contact_chunk(payload)
+                not _is_primary_study_office_contact_chunk(payload) and
+                not (_query_asks_office_hours(query) and '/uredni-hodiny/' in source)
             ):
                 continue
             seen_sources.add(source)
@@ -949,11 +955,12 @@ def _candidate_sort_key(query: str, point) -> tuple[int, int, int, int, int, int
     degree_penalty = 0 if _payload_matches_degree_level(payload, degree_level) else 1
     study_year_penalty = 0 if _payload_matches_study_year(payload, study_year) else 2
     language_penalty = 0 if payload.get('language') == 'cs' else 1
+    _TABLE_CHUNK_KINDS = ('pdf_table_row', 'html_table_row', 'html_table_group')
     table_penalty = 0
     if subject_list_query:
-        table_penalty = 0 if payload.get('content_kind') not in ('pdf_table_row', 'html_table_row') else 1
+        table_penalty = 0 if payload.get('content_kind') not in _TABLE_CHUNK_KINDS else 1
     elif _query_looks_tabular(query):
-        table_penalty = 0 if payload.get('content_kind') in ('pdf_table_row', 'html_table_row') else 1
+        table_penalty = 0 if payload.get('content_kind') in _TABLE_CHUNK_KINDS else 1
     year_bonus = -_payload_year_start(payload)
     score_bonus = -float(point.score or 0.0)
     return (
@@ -1116,7 +1123,14 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     # Skip hard-pinning when the query also mentions a specific topic (e.g. stipendia)
     # — in that case both the topic page and the office-hours page should surface
     # naturally via retrieval rather than one crowding the other out.
-    target_path = '' if _query_has_specific_topic(query) else _study_office_target_path(query)
+    # Exception: when the query explicitly asks WHEN to come (office-hours signal),
+    # always pin the hours page regardless of topic — e.g. "kdy přijít pro stipendia".
+    if _query_asks_office_hours(query):
+        target_path = _study_office_target_path(query)
+    elif _query_has_specific_topic(query):
+        target_path = ''
+    else:
+        target_path = _study_office_target_path(query)
     if target_path and not any(target_path in _payload_locator(pt.payload) for pt in diverse):
         preferred = next(
             (point for point in ranked_points if target_path in _payload_locator(point.payload)),
@@ -1174,6 +1188,26 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             all_rows.sort(key=lambda pt: int(pt.payload.get('row_index', 0) or 0))
             # Use these instead of the diversity-capped diverse list
             diverse = all_rows
+
+    # ── Office-hours expansion ────────────────────────────────────────────────
+    # When asking about office hours, MAX_PER_SOURCE=2 caps to only 2 chunks —
+    # the LLM can't see all student-type tables.  After table-group chunking,
+    # each student-type table is one html_table_group chunk.  Fetch ALL of them
+    # from the authoritative uredni-hodiny source so the LLM gets the full picture.
+    if _query_asks_office_hours(query):
+        office_source = next(
+            (
+                pt.payload.get('source', '')
+                for pt in ranked_points
+                if '/uredni-hodiny/' in (pt.payload.get('url', '') + pt.payload.get('source', ''))
+            ),
+            None,
+        )
+        if office_source:
+            office_chunks = [pt for pt in ranked_points if pt.payload.get('source', '') == office_source]
+            office_chunks.sort(key=lambda pt: int(pt.payload.get('table_index', 0) or 0))
+            non_office = [pt for pt in diverse if pt.payload.get('source', '') != office_source]
+            diverse = office_chunks + non_office[:max(0, n_results - len(office_chunks))]
 
     def _point_to_doc(point) -> dict:
         return {
