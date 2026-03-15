@@ -370,10 +370,22 @@ def _payload_matches_program(payload: dict, q_program: str) -> bool:
 def _payload_year_start(payload: dict) -> int:
     year = payload.get('academic_year_start')
     try:
-        return int(year)
+        y = int(year)
+        if y > 0:
+            return y
     except (TypeError, ValueError):
-        match = re.search(r'(20\d{2})/\d{4}', payload.get('title', ''))
-        return int(match.group(1)) if match else 0
+        pass
+    # For web pages without a valid academic year (year=0 or missing),
+    # fall back to the publication year so recent contact pages and news
+    # posts rank above old PDFs.
+    published = str(payload.get('published_at') or '')
+    if published:
+        try:
+            return int(published[:4])
+        except (ValueError, TypeError):
+            pass
+    match = re.search(r'(20\d{2})/\d{4}', payload.get('title', ''))
+    return int(match.group(1)) if match else 0
 
 
 def _payload_matches_degree_level(payload: dict, degree_level: str) -> bool:
@@ -475,6 +487,8 @@ def _query_has_specific_topic(query: str) -> bool:
 def _query_targets_study_office(query: str) -> bool:
     return _query_has_any(query, (
         'studijni oddeleni',
+        'studijniho oddeleni',   # genitive: "studijního oddělení"
+        'studijnim oddelenim',   # instrumental: "studijním oddělením"
         'student affairs',
         'student affairs department',
         'studium@fai.utb.cz',
@@ -911,7 +925,7 @@ def _load_program_authority_points(query: str) -> list:
     return sorted(collected, key=_authority_key)
 
 
-def _candidate_sort_key(query: str, point) -> tuple[int, int, int, int, int, int, int, int, int, int, int, float]:
+def _candidate_sort_key(query: str, point) -> tuple[int, int, int, int, int, int, int, int, int, int, int, int, float]:
     payload = point.payload or {}
     authority_penalty = 0
     admissions_penalty = 0
@@ -962,6 +976,12 @@ def _candidate_sort_key(query: str, point) -> tuple[int, int, int, int, int, int
     elif _query_looks_tabular(query):
         table_penalty = 0 if payload.get('content_kind') in _TABLE_CHUNK_KINDS else 1
     year_bonus = -_payload_year_start(payload)
+    # Prefer web pages over PDFs: web is a living document (published_at reflects
+    # the latest update), while PDFs are point-in-time snapshots.
+    # Placed before year_bonus so any web page beats any PDF of equal domain
+    # relevance (authority/program/degree). Study-plan PDFs are protected because
+    # they match via program_penalty which comes earlier in the tuple.
+    source_type_bonus = 0 if payload.get('source_type') == 'web' else 1
     score_bonus = -float(point.score or 0.0)
     return (
         authority_penalty,
@@ -974,6 +994,7 @@ def _candidate_sort_key(query: str, point) -> tuple[int, int, int, int, int, int
         temporary_penalty,
         language_penalty,
         table_penalty,
+        source_type_bonus,
         year_bonus,
         score_bonus,
     )
@@ -1021,7 +1042,44 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         with_payload=True
     )
 
-    ranked_points = sorted(results.points, key=lambda point: _candidate_sort_key(query, point))
+    # Secondary dense search restricted to contact pages — guarantees relevant
+    # contacts appear even when PDFs dominate BM25 (e.g. "who is the dean").
+    # Contact pages for unrelated topics score low and are pruned by the
+    # diversity cap below, so there is no noise penalty for non-contact queries.
+    contact_filter = qdrant_models.Filter(must=[
+        qdrant_models.FieldCondition(
+            key="content_kind",
+            match=qdrant_models.MatchAny(any=["contact_page"]),
+        )
+    ])
+    contact_results = client.query_points(
+        collection_name=COLLECTION_NAME,
+        prefetch=[
+            Prefetch(query=dense_vec, using="dense", limit=30,
+                     filter=contact_filter),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec.indices.tolist(),
+                    values=sparse_vec.values.tolist()
+                ),
+                using="sparse",
+                limit=30,
+                filter=contact_filter,
+            ),
+        ],
+        query=FusionQuery(fusion=Fusion.RRF),
+        limit=5,
+        with_payload=True,
+    )
+    contact_points = contact_results.points
+
+    all_candidates = list(results.points)
+    seen_ids = {pt.id for pt in all_candidates}
+    for pt in contact_points:
+        if pt.id not in seen_ids:
+            all_candidates.append(pt)
+
+    ranked_points = sorted(all_candidates, key=lambda point: _candidate_sort_key(query, point))
     ranked_points = _merge_unique_points(
         _load_study_office_authority_points(query),
         _load_admissions_authority_points(query),
@@ -1207,7 +1265,9 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             office_chunks = [pt for pt in ranked_points if pt.payload.get('source', '') == office_source]
             office_chunks.sort(key=lambda pt: int(pt.payload.get('table_index', 0) or 0))
             non_office = [pt for pt in diverse if pt.payload.get('source', '') != office_source]
-            diverse = office_chunks + non_office[:max(0, n_results - len(office_chunks))]
+            # Cap non-office slots at 2: the uredni-hodiny page is self-contained,
+            # extra docs (PDFs with unrelated hours) only confuse the LLM.
+            diverse = office_chunks + non_office[:2]
 
     def _point_to_doc(point) -> dict:
         return {

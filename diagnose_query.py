@@ -7,8 +7,8 @@ import sys, io, warnings
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 warnings.filterwarnings('ignore')
 
-QUERY      = "Jaké jsou předměty v prvním ročníku bakalářského studia oboru softwarové inženýrství?"
-TARGET_DOC = "mdocs_31138"
+QUERY      = "Kdo je děkan FAI UTB?"
+TARGET_DOC = "dekan"
 
 print(f"Query  : {QUERY}")
 print(f"Target : {TARGET_DOC}")
