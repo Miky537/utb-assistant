@@ -249,6 +249,29 @@ def _split_word_window(words: list[str], chunk_size: int, overlap: int) -> list[
 # CONTACT CARD PARSING
 # =============================================================================
 
+# Regexes for single-person org pages (dean, vice-dean, rector, …)
+_HISTORY_SPLIT_RE = re.compile(
+    r'(?:Prvním|Druhým|Třetím|Čtvrtým|Pátým|[A-ZÁČĎÉÍÓŘŠŮÚŽ]\w+ím)\s+jmenovaným',
+    re.UNICODE,
+)
+_VEDE_OD_RE     = re.compile(r'vede\s+\w+\s+od\s+(\d{1,2}\.\d{1,2}\.\d{4})')
+
+# Names contain periods (Ph.D., CSc., Ing.) so we stop at " . " (space-dot-space)
+# which is the sentence separator in the original text, not at the first dot.
+_HIST_ENTRY_RE  = re.compile(
+    r'v\s+letech\s+(\d{4}[-–]\d{4})\s+(.+?)(?=\s+\.\s|\Z)',
+    re.UNICODE | re.DOTALL,
+)
+_PHONE_RE       = re.compile(r'Telefon:\s*(\+?[\d\s]+)')
+_MOBILE_RE      = re.compile(r'Mobil:\s*(\+?[\d\s]+)')
+_EMAIL_FIELD_RE = re.compile(r'E-mail:\s*([\w.@\-]+)')
+# Office codes are alphanumeric+slash (e.g. U51/611) — stop at the next space
+_OFFICE_RE      = re.compile(r'Kancelář:\s*([\w/]+)')
+_KNOWN_ROLES_RE = re.compile(
+    r'\b(Děkan|Proděkan|Rektor|Prorektor|Kvestor|Ředitel|Tajemník|Vedoucí)\b',
+    re.UNICODE,
+)
+
 def parse_contact_cards(text: str) -> list[str]:
     """
     Parse a contact list page into per-person contact cards.
@@ -1208,9 +1231,97 @@ def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
     return '\n'.join(lines)
 
 
+def _try_split_person_history(text: str, page_title: str) -> list[dict] | None:
+    """
+    For a single-person org page (exactly 1 Telefon: + history markers like
+    'Druhým jmenovaným…'), split the blob into two clean chunks:
+      'current' — contact card with role sentence and contacts
+      'history' — predecessor list with year ranges
+    Returns None when the pattern is not detected (falls through to normal parsing).
+    """
+    if text.count('Telefon:') != 1:
+        return None
+    hist_match = _HISTORY_SPLIT_RE.search(text)
+    if not hist_match:
+        return None
+
+    current_part = text[:hist_match.start()].strip()
+    history_part = text[hist_match.start():].strip()
+
+    # Extract contact fields from current_part
+    telefon  = _PHONE_RE.search(current_part)
+    mobil    = _MOBILE_RE.search(current_part)
+    email    = _EMAIL_FIELD_RE.search(current_part)
+    kancelar = _OFFICE_RE.search(current_part)
+    vede_od  = _VEDE_OD_RE.search(current_part) or _VEDE_OD_RE.search(history_part[:300])
+
+    # Extract name + role from text before "Telefon:"
+    pre_phone = current_part[:current_part.find('Telefon:')].strip()
+    role_match = _KNOWN_ROLES_RE.search(pre_phone)
+    if role_match:
+        role = role_match.group(1)
+        name = pre_phone[:role_match.start()].strip()
+    else:
+        parts = pre_phone.rsplit(None, 1)
+        name, role = (parts[0].strip(), parts[1].strip()) if len(parts) == 2 else (pre_phone, '')
+
+    # Build current-person chunk text
+    lines = [f"Stránka: {page_title}", ""]
+    if name and role:
+        lines.append(f"{name} je {role.lower()} {page_title}.")
+    elif name:
+        lines.append(name)
+    if vede_od:
+        lines.append(f"Ve funkci od: {vede_od.group(1)}.")
+    lines += ["", "Kontakt:"]
+    if telefon:
+        lines.append(f"Telefon: {telefon.group(1).strip()}")
+    if mobil:
+        lines.append(f"Mobil: {mobil.group(1).strip()}")
+    if email:
+        lines.append(f"E-mail: {email.group(1).strip()}")
+    if kancelar:
+        lines.append(f"Kancelář: {kancelar.group(1).strip()}")
+    current_text = "\n".join(lines).strip()
+
+    # Build history chunk text
+    history_entries = _HIST_ENTRY_RE.findall(history_part)
+    history_text = ""
+    if history_entries:
+        hist_lines = [f"Stránka: Historie – {page_title}", ""]
+        for year_range, pred_name in history_entries:
+            hist_lines.append(f"{year_range}: {pred_name.strip()}")
+        history_text = "\n".join(hist_lines).strip()
+
+    chunks: list[dict] = [
+        {'suffix': 'current', 'text': current_text, 'meta': {'content_kind': 'contact_page'}},
+    ]
+    if history_text:
+        chunks.append({'suffix': 'history', 'text': history_text, 'meta': {'content_kind': 'web_page'}})
+    return chunks
+
+
 def _build_document_chunks(doc: dict) -> list[dict]:
     raw_chunks = []
     prefix = _build_chunk_prefix(doc)
+
+    # Single-person org pages (dean, vice-dean, rector…): split into
+    # a clean 'current' contact chunk and a separate 'history' chunk.
+    if doc.get('document_kind') == 'contact_page':
+        parsed = _try_split_person_history(doc.get('text', ''), doc.get('title', ''))
+        if parsed:
+            for chunk_info in parsed:
+                chunk_text_val = clean_text(
+                    chunk_info['text'], preserve_lines=True, keep_pipes=True,
+                )
+                if chunk_text_val:
+                    raw_chunks.append({
+                        'suffix': chunk_info['suffix'],
+                        'text': chunk_text_val,
+                        'meta': chunk_info['meta'],
+                    })
+            return raw_chunks
+
     contact_group_cards = parse_contact_group_cards(doc.get('text', ''))
     contact_cards = parse_contact_cards(doc.get('text', ''))
 

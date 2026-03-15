@@ -47,7 +47,7 @@ EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  "sentence-transformers/paraphra
 SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     "Qdrant/bm25")
 OLLAMA_URL       = os.getenv("OLLAMA_URL",       "http://10.5.32.17:11434/api/generate")
 OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     "llama3.1:latest")
-TOP_K_RESULTS    = int(os.getenv("TOP_K_RESULTS",    "20"))
+TOP_K_RESULTS    = int(os.getenv("TOP_K_RESULTS",    "10"))
 MIN_DENSE_SIMILARITY = float(os.getenv("MIN_DENSE_SIMILARITY", "0.42"))
 
 # =============================================================================
@@ -376,7 +376,7 @@ def _payload_matches_program(payload: dict, q_program: str) -> bool:
     )
 
 
-_ORG_PAGE_CATEGORIES = frozenset({'faculty_organs', 'staff', 'dean_board'})
+_ORG_PAGE_CATEGORIES = frozenset({'faculty_organs', 'staff'})
 
 def _payload_year_start(payload: dict) -> int:
     year = payload.get('academic_year_start')
@@ -1288,6 +1288,22 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             # extra docs (PDFs with unrelated hours) only confuse the LLM.
             diverse = office_chunks + non_office[:2]
 
+    # ── News-post filter ──────────────────────────────────────────────────────
+    # When an authoritative faculty-structure page (faculty_organs category) is
+    # already present, news/blog posts that mention the same role (děkan, proděkan…)
+    # are historical — they were written when a predecessor held the role.
+    # Removing them prevents the 8B model from picking the wrong person.
+    has_org_page = any(
+        pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES
+        for pt in diverse
+    )
+    if has_org_page:
+        # Remove news blog posts (historical role mentions confuse the model)
+        diverse = [pt for pt in diverse if pt.payload.get('post_type') != 'post']
+        # Remove PDFs (they contain "Děkan FAI" as a role label in meeting minutes,
+        # not as a dedicated page — adds noise without useful information)
+        diverse = [pt for pt in diverse if pt.payload.get('source_type') != 'pdf']
+
     def _point_to_doc(point) -> dict:
         return {
             'text': point.payload.get('text', ''),
@@ -1366,7 +1382,8 @@ DŮLEŽITÁ PRAVIDLA:
 15. U stránek přijímacího řízení preferuj akademický rok a podmínky uvedené přímo v textu stránky nebo v odkazované směrnici před starým datem zveřejnění stránky. Tyto stránky bývají aktualizovány opakovaně pod stejnou URL.
 16. U dotazů na studijní plán nebo seznam předmětů preferuj dokument, který se shoduje současně ve studijním programu, stupni studia a ročníku. Pokud je v kontextu více akademických roků téhož plánu, použij nejnovější z nich.
 17. Rozlišuj přesně mezi různými typy v rámci jedné kategorie (např. různé typy stipendií — prospěchové, mimořádné prospěchové, ubytovací atd.) a jejich odlišnými podmínkami. Nikdy nemíchej podmínky různých typů dohromady.
-18. Webové stránky jsou živé dokumenty — jejich datum „Aktualizováno" udává poslední úpravu obsahu. PDF dokumenty jsou statické snímky z doby vydání. Při konfliktu informací upřednostni webovou stránku s novějším datem „Aktualizováno" před PDF. Pokud webová stránka uvádí osobu v aktuální funkci (v titulku nebo prvním odstavci), považuj tuto informaci za aktuální — historické zmínky předchůdců ve stejném textu jsou pouze kontextuální poznámky."""
+18. Webové stránky jsou živé dokumenty — jejich datum „Aktualizováno" udává poslední úpravu obsahu. PDF dokumenty jsou statické snímky z doby vydání. Při konfliktu informací upřednostni webovou stránku s novějším datem „Aktualizováno" před PDF. Pokud webová stránka uvádí osobu v aktuální funkci (v titulku nebo prvním odstavci), považuj tuto informaci za aktuální — historické zmínky předchůdců ve stejném textu jsou pouze kontextuální poznámky.
+19. Pokud kontext obsahuje dokument s Kategorií „faculty_organs" (stránka vedení fakulty) a tento dokument uvádí konkrétní osobu s kontaktem a „Ve funkci od:", tato osoba zastává danou funkci AKTUÁLNĚ bez výjimky. Podpisy v PDF dokumentech ve tvaru „jméno, děkan FAI, v. r." jsou historické — pochází z doby, kdy daná osoba ve funkci byla. Nikdy nezaměňuj historický podpis v PDF za aktuálního nositele funkce."""
 
     full_prompt = f"""<|begin_of_text|><|start_header_id|>system<|end_header_id|>
 {system_prompt}<|eot_id|><|start_header_id|>user<|end_header_id|>
