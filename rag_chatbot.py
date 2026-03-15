@@ -367,6 +367,8 @@ def _payload_matches_program(payload: dict, q_program: str) -> bool:
     )
 
 
+_ORG_PAGE_CATEGORIES = frozenset({'faculty_organs', 'staff', 'dean_board'})
+
 def _payload_year_start(payload: dict) -> int:
     year = payload.get('academic_year_start')
     try:
@@ -375,15 +377,23 @@ def _payload_year_start(payload: dict) -> int:
             return y
     except (TypeError, ValueError):
         pass
+    # Organizational web pages (faculty structure, staff contacts, dean/board pages)
+    # represent current reality — their modification date is irrelevant to relevance.
+    # Return a sentinel year so they always rank above time-stamped news/PDFs.
+    if (payload.get('source_type') == 'web' and
+            payload.get('page_category') in _ORG_PAGE_CATEGORIES):
+        return 9999
     # For web pages without a valid academic year (year=0 or missing),
-    # fall back to the publication year so recent contact pages and news
-    # posts rank above old PDFs.
-    published = str(payload.get('published_at') or '')
-    if published:
-        try:
-            return int(published[:4])
-        except (ValueError, TypeError):
-            pass
+    # fall back to the modification/publication year so recent contact
+    # pages and news posts rank above old PDFs.
+    # modified_at is tried first — it reflects the most recent edit.
+    for key in ('modified_at', 'published_at'):
+        value = str(payload.get(key) or '')
+        if value:
+            try:
+                return int(value[:4])
+            except (ValueError, TypeError):
+                pass
     match = re.search(r'(20\d{2})/\d{4}', payload.get('title', ''))
     return int(match.group(1)) if match else 0
 
@@ -1274,6 +1284,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             'text': point.payload.get('text', ''),
             'title': point.payload.get('title', 'Neznámý'),
             'source': point.payload.get('source', ''),
+            'source_type': point.payload.get('source_type', ''),
             'url': point.payload.get('url', ''),
             'score': getattr(point, 'score', 0.0),
             'language': point.payload.get('language', ''),
@@ -1281,6 +1292,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             'content_kind': point.payload.get('content_kind', ''),
             'post_type': point.payload.get('post_type', ''),
             'published_at': point.payload.get('published_at', ''),
+            'modified_at': point.payload.get('modified_at', ''),
             'page_number': point.payload.get('page_number'),
             'program': point.payload.get('program', ''),
             'academic_year': point.payload.get('academic_year', ''),
@@ -1296,8 +1308,10 @@ def format_context(documents: list[dict]) -> str:
     context_parts = []
     for i, doc in enumerate(documents, 1):
         # Prefer real URL; fall back to source filename so the LLM can cite something concrete
+        source_type = doc.get('source_type', '')
+        type_label = 'webová stránka' if source_type == 'web' else 'PDF dokument'
         ref = doc.get('url') or doc.get('source', '')
-        ref_line = f"\nZdroj: {ref}" if ref else ""
+        ref_line = f"\nZdroj ({type_label}): {ref}" if ref else f"\nZdroj ({type_label})"
         meta_lines = []
         if doc.get('program'):
             meta_lines.append(f"Studijní program: {doc['program']}")
@@ -1309,8 +1323,10 @@ def format_context(documents: list[dict]) -> str:
             meta_lines.append(f"Hlavička tabulky: {doc['table_header']}")
         if doc.get('page_category'):
             meta_lines.append(f"Kategorie: {doc['page_category']}")
-        if doc.get('published_at'):
-            meta_lines.append(f"Datum: {doc['published_at'][:10]}")
+        # Prefer modified_at (most recent edit) over published_at
+        date_val = (doc.get('modified_at') or doc.get('published_at') or '')[:10]
+        if date_val:
+            meta_lines.append(f"Aktualizováno: {date_val}")
         meta_block = ''.join(f"\n{line}" for line in meta_lines)
         context_parts.append(f"[Dokument {i}]\nNázev: {doc['title']}{ref_line}{meta_block}\n{doc['text']}")
     return "\n\n".join(context_parts)
@@ -1340,7 +1356,8 @@ DŮLEŽITÁ PRAVIDLA:
 14. Při obecném dotazu na kontakt oddělení, kanceláře nebo jiného pracoviště uveď nejprve sdílený kontakt pracoviště (obecný e-mail, telefon, kancelář), pokud je v kontextu dostupný. Kontakty na konkrétní osoby přidej až potom jako doplnění.
 15. U stránek přijímacího řízení preferuj akademický rok a podmínky uvedené přímo v textu stránky nebo v odkazované směrnici před starým datem zveřejnění stránky. Tyto stránky bývají aktualizovány opakovaně pod stejnou URL.
 16. U dotazů na studijní plán nebo seznam předmětů preferuj dokument, který se shoduje současně ve studijním programu, stupni studia a ročníku. Pokud je v kontextu více akademických roků téhož plánu, použij nejnovější z nich.
-17. Rozlišuj přesně mezi různými typy v rámci jedné kategorie (např. různé typy stipendií — prospěchové, mimořádné prospěchové, ubytovací atd.) a jejich odlišnými podmínkami. Nikdy nemíchej podmínky různých typů dohromady."""
+17. Rozlišuj přesně mezi různými typy v rámci jedné kategorie (např. různé typy stipendií — prospěchové, mimořádné prospěchové, ubytovací atd.) a jejich odlišnými podmínkami. Nikdy nemíchej podmínky různých typů dohromady.
+18. Webové stránky jsou živé dokumenty — jejich datum „Aktualizováno" udává poslední úpravu obsahu. PDF dokumenty jsou statické snímky z doby vydání. Při konfliktu informací upřednostni webovou stránku s novějším datem „Aktualizováno" před PDF. Pokud webová stránka uvádí osobu v aktuální funkci (v titulku nebo prvním odstavci), považuj tuto informaci za aktuální — historické zmínky předchůdců ve stejném textu jsou pouze kontextuální poznámky."""
 
     full_prompt = f"""<|begin_of_text|><|start_header_id|>system<|end_header_id|>
 {system_prompt}<|eot_id|><|start_header_id|>user<|end_header_id|>

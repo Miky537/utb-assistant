@@ -463,7 +463,11 @@ _URL_CATEGORY_PATTERNS = [
     (r'/studium/prijimaci-rizeni/',  'admissions'),
     (r'/studium/harmonogram/',       'schedule'),
     (r'/studium/',                   'study'),
+    (r'/organy-fakulty/',            'faculty_organs'),
+    (r'/kolegium-dekana/',           'dean_board'),
     (r'/lide/',                      'staff'),
+    (r'/aktuality/',                 'news'),
+    (r'/novinky/',                   'news'),
     (r'/veda/',                      'research'),
 ]
 
@@ -521,6 +525,7 @@ def load_web_content(content_file: Path) -> list[dict]:
             'language': item.get('language', 'cs'),
             'post_type': post_type,
             'published_at': item.get('date', ''),
+            'modified_at':  item.get('modified_at', ''),
             'tags': tags,
             'tag_text': ', '.join(tags),
             'academic_year': academic_year,
@@ -1191,6 +1196,13 @@ def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
         lines.append(f"Typ obsahu: {doc['post_type']}")
     if doc.get('tag_text'):
         lines.append(f"Tagy: {doc['tag_text']}")
+    if doc.get('url'):
+        from urllib.parse import urlparse
+        parts = urlparse(doc['url']).path.strip('/').split('/')
+        slug = [s for s in parts[-2:] if s]
+        slug_text = ' '.join(s.replace('-', ' ') for s in slug)
+        if slug_text:
+            lines.append(f"URL sekce: {slug_text}")
     if extra_lines:
         lines.extend(line for line in extra_lines if line)
     return '\n'.join(lines)
@@ -1340,6 +1352,7 @@ def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: 
     optional_keys = (
         'post_type',
         'published_at',
+        'modified_at',
         'academic_year',
         'academic_year_start',
         'program',
