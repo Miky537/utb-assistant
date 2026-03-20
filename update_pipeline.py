@@ -584,6 +584,68 @@ _HEADER_EXPAND = {
     'c': 'Cvičení',
 }
 
+# Regex to extract the numeric suffix of a study-plan table row:
+# ...  P  S  C  Completion  Credits
+_STUDY_PLAN_ROW_RE = re.compile(
+    r'\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+(?:\s*,\s*\S+)?)\s+(\d+)\s*$'
+)
+
+
+def _is_study_plan_table(header_text: str) -> bool:
+    """True when the table looks like a Czech study plan (has Zkratka + Kredity columns)."""
+    h = header_text.lower()
+    return 'zkratka' in h and ('kredity' in h or 'kr.' in h)
+
+
+def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
+    """Build a subject-centric chunk text for a study-plan table row.
+
+    Puts the subject name first so the dense embedder captures it prominently,
+    and includes explicit 'Kredity: N' for BM25 credit queries.
+
+    Line 1 (compact, all key data):
+        'AP1AM: Analýza a modelování ... Šilhavý R., AUPKS | 1. ročník, zimní semestr | Zakončení: z, zk | Kredity: 5 | P/S/C: 1/0/2'
+    Line 2 (programme context):
+        'Studijní program: Softwarové inženýrství | Akademický rok: 2025/2026'
+
+    Returns '' if the row cannot be parsed (caller falls back to generic format).
+    """
+    plain = raw_row
+    if header_text and plain.startswith(header_text):
+        plain = plain[len(header_text):].lstrip(': ')
+
+    m = _STUDY_PLAN_ROW_RE.search(plain)
+    if not m:
+        return ''
+
+    p, s, c, uko, kr = m.groups()
+    prefix_part = plain[:m.start()].strip()
+    parts = prefix_part.split(None, 1)
+    if len(parts) < 2:
+        return ''
+    code, rest = parts[0], parts[1]
+
+    # Semester from code: A<study-form><semester_num>... (odd = zimní, even = letní)
+    sem_m = re.match(r'^A[A-Z](\d)', code)
+    if sem_m:
+        n = int(sem_m.group(1))
+        year_n = (n + 1) // 2
+        term = 'zimní semestr' if n % 2 == 1 else 'letní semestr'
+        semester_str = f'{year_n}. ročník, {term}'
+    else:
+        semester_str = ''
+
+    uko_exp = _COMPLETION_EXPAND.get(uko.lower().rstrip(','), uko)
+    sem_part = f' | {semester_str}' if semester_str else ''
+    line1 = f'{code}: {rest}{sem_part} | Zakončení: {uko_exp} | Kredity: {kr} | P/S/C: {p}/{s}/{c}'
+
+    prog = doc.get('program', '')
+    yr   = doc.get('academic_year', '')
+    prog_parts = [x for x in [prog, yr] if x]
+    line2 = ('Studijní program: ' + ' | '.join(prog_parts)) if prog_parts else ''
+
+    return '\n'.join(line for line in [line1, line2] if line)
+
 
 def _clean_table_cell(cell) -> str:
     return clean_text(str(cell).replace('\n', ' '), keep_pipes=True) if cell is not None else ''
@@ -863,6 +925,15 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
             title += ' (magisterský)'
         return title
 
+    # 0. "Název:" field — present in Czech administrative/dean-decision PDFs
+    #    (metadata table row formatted as "Název: | <document title>")
+    for ln in lines:
+        m = re.match(r'N[áa]zev\s*[:\|]+\s*(.+)', ln)
+        if m:
+            candidate = m.group(1).strip().lstrip('| ').strip()
+            if len(candidate) > 20 and 'studijní program' not in candidate.lower():
+                return candidate[:200]
+
     # 1. Prefer lines that name the specific study program
     for i, ln in enumerate(lines):
         ll = ln.lower()
@@ -1011,6 +1082,20 @@ def _process_one_pdf(args: tuple) -> list[dict]:
             'academic_year_start': _academic_year_start(academic_year),
             'section_heading': _extract_section_heading(page.get('narrative_text', '') or page_text),
         })
+
+    # Second pass: propagate page-1's academic year to all later pages.
+    # Pages after page 1 often reference the *next* academic year (e.g.
+    # "od 1. 9. 2026 zápisy pro akademický rok 2026/2027" in the 2025/2026
+    # calendar), causing the per-page extractor to assign the wrong year.
+    # Page 1 contains only the document title/header, so it reliably identifies
+    # the PDF's own academic year.  Only override when page 1 has a valid year.
+    if docs:
+        page1_year       = docs[0]['academic_year']
+        page1_year_start = docs[0]['academic_year_start']
+        if page1_year:
+            for doc in docs[1:]:
+                doc['academic_year']       = page1_year
+                doc['academic_year_start'] = page1_year_start
 
     return docs
 
@@ -1407,26 +1492,33 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                     },
                 })
         else:
-            # Large table or PDF → per-row chunks (existing behaviour)
+            # Large table or PDF → per-row chunks
             for row in rows:
+                kind     = 'pdf_table_row' if doc.get('source_type') == 'pdf' else 'html_table_row'
                 row_body = row.get('labeled_text') or row.get('text', '')
+                suffix   = f"table_{table.get('table_index', 0)}_row_{row.get('row_index', 0)}"
+                meta     = {
+                    'content_kind': kind,
+                    'table_index':  table.get('table_index', 0),
+                    'table_header': header_text[:200],
+                    'row_index':    row.get('row_index', 0),
+                }
+
+                # Study-plan tables: subject-centric chunk (subject name first)
+                if kind == 'pdf_table_row' and _is_study_plan_table(header_text):
+                    sp_text = _format_study_plan_row(row_body, doc, header_text)
+                    if sp_text:
+                        raw_chunks.append({'suffix': suffix, 'text': sp_text, 'meta': meta})
+                        continue  # skip generic path
+
+                # Generic path (non-study-plan tables or parse failure)
                 row_text = clean_text(
                     '\n\n'.join(part for part in (_build_chunk_prefix(doc, extra_lines), row_body) if part),
                     preserve_lines=True,
                     keep_pipes=True,
                 )
                 if row_text:
-                    kind = 'pdf_table_row' if doc.get('source_type') == 'pdf' else 'html_table_row'
-                    raw_chunks.append({
-                        'suffix': f"table_{table.get('table_index', 0)}_row_{row.get('row_index', 0)}",
-                        'text': row_text,
-                        'meta': {
-                            'content_kind': kind,
-                            'table_index': table.get('table_index', 0),
-                            'table_header': header_text[:200],
-                            'row_index': row.get('row_index', 0),
-                        },
-                    })
+                    raw_chunks.append({'suffix': suffix, 'text': row_text, 'meta': meta})
 
     if raw_chunks:
         return raw_chunks

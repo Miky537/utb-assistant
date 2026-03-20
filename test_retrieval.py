@@ -21,6 +21,7 @@ import sys
 import argparse
 import re
 import datetime
+import time
 
 # ─── Load bot (models + DB) ───────────────────────────────────────────────────
 print("Loading models and DB (this takes ~10 s)...\n")
@@ -53,7 +54,7 @@ TESTS = [
         "query": "Jaký je kontakt na studijní oddělení FAI?",
         "source_must_include": [("source", "/studium/studijni-oddeleni/kontakty/")],
         "source_must_not_dominate": None,
-        "answer_must_contain": ["studijni@fai.utb.cz"],
+        "answer_must_contain": ["studium@fai.utb.cz"],
         "answer_must_not_contain": [],
     },
     {
@@ -84,7 +85,7 @@ TESTS = [
         "top_doc_must_include": [("title", "softwarové inženýrství 1.ročník"), ("source", "#p1")],
         "source_must_not_dominate": ("title", "informační technologie"),
         "source_must_include": [],
-        "answer_must_contain": [],
+        "answer_must_contain": ["AP1PA"],   # subject code for Programování a algoritmizace (year 1)
         "answer_must_not_contain": [],
     },
     {
@@ -94,7 +95,7 @@ TESTS = [
         "top_doc_must_include": [("title", "softwarové inženýrství 1.ročník"), ("source", "#p1")],
         "source_must_not_dominate": ("title", "informační technologie"),
         "source_must_include": [],
-        "answer_must_contain": [],
+        "answer_must_contain": ["AP1PA"],   # subject code for Programování a algoritmizace (year 1)
         "answer_must_not_contain": [],
     },
     {
@@ -113,7 +114,7 @@ TESTS = [
         "primary_must_include": "softwarové inženýrství",
         "source_must_not_dominate": ("title", "informační technologie"),
         "source_must_include": [],
-        "answer_must_contain": [],
+        "answer_must_contain": ["AP3AL"],   # subject code for Algoritmy a datové struktury (year 2)
         "answer_must_not_contain": [],
     },
 
@@ -145,7 +146,7 @@ TESTS = [
         "query": "Jaký je kontakt na studijní oddělení FAI?",
         "source_must_include": [("source", "/studium/studijni-oddeleni/kontakty/")],
         "source_must_not_dominate": None,
-        "answer_must_contain": [],
+        "answer_must_contain": ["studium@fai.utb.cz"],
         "answer_must_not_contain": [],
     },
     {
@@ -153,7 +154,7 @@ TESTS = [
         "query": "Jaké úřední hodiny má studijní oddělení?",
         "source_must_include": [("source", "/studium/studijni-oddeleni/uredni-hodiny/")],
         "source_must_not_dominate": None,
-        "answer_must_contain": [],
+        "answer_must_contain": ["úterý", "středa"],
         "answer_must_not_contain": [],
     },
     {
@@ -171,7 +172,7 @@ TESTS = [
         "query": "Chci řešit stipendia, kdy mám přijít na studijní oddělení?",
         "source_must_include": [("source", "/studium/studijni-oddeleni/uredni-hodiny/")],
         "source_must_not_dominate": None,
-        "answer_must_contain": [],
+        "answer_must_contain": ["úterý", "08:00"],
         "answer_must_not_contain": [],
     },
 
@@ -179,8 +180,318 @@ TESTS = [
     {
         "name": "Zápis předmětů — termín",
         "query": "Kdy probíhá zápis předmětů?",
-        "source_must_include": [],
+        "source_must_include": [("source", "mdocs_33270")],  # study regulations doc
         "source_must_not_dominate": ("title", "softwarové inženýrství"),
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ ACADEMIC CALENDAR ════════════════════════════════════════════════════
+    {
+        "name": "Harmonogram — začátek zimního semestru",
+        "query": "Kdy začíná zimní semestr?",
+        "source_must_include": [("title", "Časový plán")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["září"],   # winter semester always starts in September
+        "answer_must_not_contain": ["únor", "února"],  # must not confuse with summer semester
+    },
+    {
+        "name": "Harmonogram — začátek letního semestru",
+        "query": "Kdy začíná letní semestr?",
+        "source_must_include": [("source", "mdocs_")],  # page 2 of calendar PDF (title differs from page 1)
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["únor"],   # summer semester always starts in February
+        "answer_must_not_contain": ["září"],  # must not confuse with winter semester
+    },
+    {
+        "name": "Harmonogram — zkouškové období ZS",
+        "query": "Kdy je zkouškové období zimního semestru?",
+        "source_must_include": [("source", "mdocs_34704")],  # exam-period notice PDF
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Harmonogram — akademický rok přehled",
+        "query": "Jaký je harmonogram akademického roku?",
+        "source_must_include": [("title", "Časový plán")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Harmonogram — konec výuky ZS",
+        "query": "Kdy končí výuka v zimním semestru?",
+        "source_must_include": [("title", "Časový plán")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": ["únor", "letní"],  # must not confuse with summer semester
+    },
+    {
+        "name": "Harmonogram — termíny odevzdání závěrečné práce",
+        "query": "Jaké jsou termíny odevzdání bakalářské práce?",
+        "source_must_include": [("title", "Časový plán")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ ADMISSIONS ═══════════════════════════════════════════════════════════
+    {
+        "name": "Přijímací řízení — jak podat přihlášku",
+        "query": "Jak podat přihlášku ke studiu na FAI?",
+        "source_must_include": [("source", "prijimaci-rizeni")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["elektronicky"],   # application is online only
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Přijímací řízení — deadline přihlášky Bc.",
+        "query": "Do kdy se podává přihláška na bakalářské studium?",
+        "source_must_include": [("source", "prijimaci-rizeni/bakalarske-studium")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ SCHOLARSHIPS ═════════════════════════════════════════════════════════
+    {
+        "name": "Stipendia — jak požádat",
+        "query": "Jak požádat o stipendium na FAI?",
+        "source_must_include": [("source", "stipendia")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["STAG"],   # application submitted via IS STAG
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Stipendia — typy",
+        "query": "Jaké typy stipendií existují na FAI UTB?",
+        "source_must_include": [("source", "stipendia")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["prospěchové"],   # merit scholarship always listed
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Stipendia — prospěchové podmínky",
+        "query": "Jaké jsou podmínky pro prospěchové stipendium?",
+        "source_must_include": [("source", "stipendia")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["průměr"],   # GPA/weighted average is the criterion
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Stipendia — ubytovací",
+        "query": "Jak funguje ubytovací stipendium na UTB?",
+        "source_must_include": [("source", "ubytovaci-stipendium")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["STAG"],   # application submitted in IS STAG
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Stipendia — úřední hodiny (kdy přijít)",
+        "query": "Chci na studijním oddělení řešit stipendium, kdy tam mám přijít?",
+        "source_must_include": [("source", "/studium/studijni-oddeleni/uredni-hodiny/")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["úterý", "středa"],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ HOUSING ══════════════════════════════════════════════════════════════
+    {
+        "name": "Ubytování — kolej žádost",
+        "query": "Jak požádat o ubytování na koleji UTB?",
+        "source_must_include": [("source", "ubytovani")],
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Ubytování — cena koleje",
+        "query": "Kolik stojí ubytování na koleji UTB?",
+        "source_must_include": [("source", "mdocs_34620")],  # admissions/programme PDF listing housing costs
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ STUDY OFFICE — further queries ════════════════════════════════════════
+    {
+        "name": "Studijní oddělení — potvrzení o studiu",
+        "query": "Jak získat potvrzení o studiu?",
+        "source_must_include": [("title", "Potvrzení o studiu")],  # PDF confirmation forms
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Studijní oddělení — změna studijního programu",
+        "query": "Jak změnit studijní program nebo obor?",
+        "source_must_include": [("source", "mdocs_8835")],  # study-change rules doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ STUDY PROGRAMMES ══════════════════════════════════════════════════════
+    {
+        "name": "Studijní programy FAI — přehled",
+        "query": "Jaké studijní programy nabízí FAI UTB?",
+        "source_must_include": [("source", "mdocs_34667")],  # study programmes overview PDF
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Studijní plán — kde najdu",
+        "query": "Kde najdu studijní plán pro svůj obor?",
+        "source_must_include": [("source", "mdocs_8835")],  # study plan / programme rules doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ ENROLLMENT & SCHEDULE ═════════════════════════════════════════════════
+    {
+        "name": "Zápis předmětů — jak funguje",
+        "query": "Jak funguje zápis předmětů na FAI?",
+        "source_must_include": [("source", "mdocs_34330")],  # enrollment rules / study order
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Rozvrh hodin — kde najdu",
+        "query": "Kde najdu rozvrh hodin pro svůj studijní program?",
+        "source_must_include": [("source", "mdocs_13575")],  # schedule/timetable notice doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["rozvrhy-hodin"],   # URL path on the faculty website
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "IS/STAG — přihlášení",
+        "query": "Jak se přihlásím do IS STAG?",
+        "source_must_include": [],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["STAG"],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Kredity — postup do dalšího ročníku",
+        "query": "Kolik kreditů potřebuji pro postup do dalšího ročníku?",
+        "source_must_include": [("source", "mdocs_28619")],  # ECTS credits / progression rules
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["kreditů"],   # must mention credits explicitly
+        "answer_must_not_contain": [],
+    },
+
+    # ══ THESIS & SZZ ══════════════════════════════════════════════════════════
+    {
+        "name": "SZZ — jak probíhá",
+        "query": "Jak probíhá státní závěrečná zkouška na FAI?",
+        "source_must_include": [("source", "mdocs_34330")],  # study/exam regulations covering SZZ
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Bakalářská práce — odevzdání",
+        "query": "Jak a kam odevzdat bakalářskou práci?",
+        "source_must_include": [],
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+
+    # ══ STUDY RULES ═══════════════════════════════════════════════════════════
+    {
+        "name": "Opakování předmětu",
+        "query": "Jak funguje opakování předmětu na FAI?",
+        "source_must_include": [("source", "mdocs_34330")],  # study/exam regulations
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Nesplnění předmětu — co dělat",
+        "query": "Co mám dělat když nesplním zápočet nebo zkoušku?",
+        "source_must_include": [("source", "mdocs_33272")],  # exam failure / remediation rules
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Přerušení studia",
+        "query": "Jak přerušit studium na FAI UTB?",
+        "source_must_include": [("source", "mdocs_31773")],  # study interruption rules doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Ukončení studia",
+        "query": "Jak ukončit studium na FAI?",
+        "source_must_include": [("source", "mdocs_34405")],  # study programme / rules doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Kombinovaná forma studia",
+        "query": "Jak funguje kombinovaná forma studia na FAI?",
+        "source_must_include": [("source", "mdocs_34714")],  # combined study form doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Poplatky za studium",
+        "query": "Jaké jsou poplatky za studium na FAI UTB?",
+        "source_must_include": [("source", "mdocs_34620")],  # admissions/fees PDF
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["Kč"],   # fees are in Czech crowns
+        "answer_must_not_contain": [],
+    },
+
+    # ══ FACULTY & CONTACTS ════════════════════════════════════════════════════
+    {
+        "name": "Kontakt na vyučujícího",
+        "query": "Jak kontaktovat konkrétního vyučujícího na FAI?",
+        "source_must_include": [("source", "mdocs_34405")],  # study programme / staff contacts doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Garant studijního programu",
+        "query": "Kdo je garant studijního programu softwarové inženýrství?",
+        "source_must_include": [("source", "mdocs_34146")],  # SWI programme doc with guarantor info
+        "source_must_not_dominate": None,
+        "answer_must_contain": [],
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "IT podpora fakulty",
+        "query": "Jak kontaktovat IT podporu na FAI UTB?",
+        "source_must_include": [],
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["it@fai.utb.cz"],   # IT support email
+        "answer_must_not_contain": [],
+    },
+    {
+        "name": "Dokumenty a formuláře",
+        "query": "Kde najdu důležité dokumenty a formuláře pro studenty FAI?",
+        "source_must_include": [("source", "mdocs_33270")],  # study regulations / forms doc
+        "source_must_not_dominate": None,
+        "answer_must_contain": ["Žádost"],   # application/request forms always listed
+        "answer_must_not_contain": [],
+    },
+
+    # ══ ERASMUS / INTERNATIONAL ════════════════════════════════════════════════
+    {
+        "name": "Erasmus — jak funguje",
+        "query": "Jak funguje Erasmus na FAI UTB?",
+        "source_must_include": [("source", "mdocs_32781")],  # Erasmus programme doc
+        "source_must_not_dominate": None,
         "answer_must_contain": [],
         "answer_must_not_contain": [],
     },
@@ -330,6 +641,7 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
         log_lines.append("=" * 70)
 
     results = []
+    suite_start = time.time()
     for i, test in enumerate(selected, 1):
         name  = test["name"]
         query = test["query"]
@@ -341,9 +653,13 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
         passed   = True
         failures = []
         answer   = ""
+        t_retrieval = 0.0
+        t_llm       = 0.0
 
         if not full_only:
+            t0 = time.time()
             docs = search_documents(query)
+            t_retrieval = time.time() - t0
             r_pass, r_fail = _check_retrieval(test, docs)
             if not r_pass:
                 passed = False
@@ -359,10 +675,12 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
             docs = []
             sources_str = ""
 
-        if full and (test.get("answer_must_contain") or test.get("answer_must_not_contain") or test.get("answer_should_ask_programme")):
+        if full:
             print("       Calling LLM...", end=" ", flush=True)
+            t0 = time.time()
             answer, _ = chat(query)
-            print("done")
+            t_llm = time.time() - t0
+            print(f"done ({t_llm:.1f}s)")
             a_pass, a_fail = _check_answer(test, answer)
             if not a_pass:
                 passed = False
@@ -374,28 +692,42 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
             continue
 
         warn_only = test.get("warn_only", False)
+        t_total = t_retrieval + t_llm
+        timing_parts = []
+        if t_retrieval:
+            timing_parts.append(f"retrieval {t_retrieval:.2f}s")
+        if t_llm:
+            timing_parts.append(f"llm {t_llm:.1f}s")
+        if timing_parts:
+            timing_parts.append(f"total {t_total:.2f}s")
+        timing_str = "  ⏱ " + " | ".join(timing_parts) if timing_parts else ""
+
         if passed:
-            print("       ✅ PASS")
+            print(f"       ✅ PASS{timing_str}")
         elif warn_only:
-            print("       ⚠  WARN (known limitation)")
+            print(f"       ⚠  WARN (known limitation){timing_str}")
             for f in failures:
                 for line in f.splitlines():
                     print(f"          {line}")
         else:
-            print("       ❌ FAIL")
+            print(f"       ❌ FAIL{timing_str}")
             for f in failures:
                 for line in f.splitlines():
                     print(f"          {line}")
 
         status = "pass" if passed else ("warn" if warn_only else "fail")
-        results.append({"name": name, "status": status})
+        results.append({"name": name, "status": status, "t_retrieval": t_retrieval, "t_llm": t_llm})
 
         if log:
             icon = {"pass": "✅", "warn": "⚠ ", "fail": "❌"}.get(status, "  ")
             log_lines.append(f"\n{icon} [{status.upper()}] {name}")
             log_lines.append(f"   Dotaz:   {query}")
+            if timing_str:
+                log_lines.append(f"   {timing_str.strip()}")
             if answer:
                 log_lines.append(f"   Odpověď: {answer.strip()}")
+            elif not full_only:
+                log_lines.append(f"   Odpověď: [retrieval only — spusťte --full pro LLM odpověď]")
             if not full_only and docs:
                 top_sources = [re.sub(r'#p\d+$', '', d['source']).split('/')[-1] for d in docs[:5]]
                 log_lines.append(f"   Zdroje:  {', '.join(top_sources)}")
@@ -410,10 +742,23 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
     failed_n = sum(1 for r in results if r["status"] == "fail")
     warn_n   = sum(1 for r in results if r["status"] == "warn")
     skip_n   = sum(1 for r in results if r["status"] == "skip")
+    suite_elapsed = time.time() - suite_start
+
+    avg_retrieval = (
+        sum(r.get("t_retrieval", 0) for r in results) /
+        max(1, sum(1 for r in results if r.get("t_retrieval", 0) > 0))
+    )
+    avg_llm = (
+        sum(r.get("t_llm", 0) for r in results) /
+        max(1, sum(1 for r in results if r.get("t_llm", 0) > 0))
+    )
 
     summary = (
         f"Results: {passed_n} passed, {failed_n} failed, "
-        f"{warn_n} warned, {skip_n} skipped  (out of {len(results)})"
+        f"{warn_n} warned, {skip_n} skipped  (out of {len(results)})\n"
+        f"Timing:  suite {suite_elapsed:.0f}s total"
+        + (f" | avg retrieval {avg_retrieval:.2f}s" if avg_retrieval else "")
+        + (f" | avg llm {avg_llm:.1f}s" if avg_llm else "")
     )
     print("=" * 55)
     print(summary)
