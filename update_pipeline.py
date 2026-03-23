@@ -15,16 +15,27 @@ Požadavky:
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
 import re
+import unicodedata
 from multiprocessing import Pool, cpu_count
 import sys
 import uuid
 from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse, unquote
+
+# Load .env file if present (python-dotenv not required — manual parse)
+_env_path = Path(__file__).parent / '.env'
+if _env_path.exists():
+    for _line in _env_path.read_text(encoding='utf-8').splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith('#') and '=' in _line:
+            _k, _v = _line.split('=', 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
 
 try:
     from qdrant_client import QdrantClient
@@ -155,6 +166,9 @@ def clean_html(text: str, preserve_lines: bool = False) -> str:
         return ""
     text = re.sub(r'(?i)<br\s*/?>', '\n', text)
     text = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n', text)
+    # Remove inline formatting tags (strong, em, b, i, span, a, …) WITHOUT adding a space
+    # so that e.g. "2026/2<strong>7</strong>" becomes "2026/27" not "2026/2 7".
+    text = re.sub(r'(?i)</?(?:strong|b|em|i|u|s|mark|span|a|abbr|cite|code|sup|sub)[^>]*>', '', text)
     text = re.sub(r'<[^>]+>', ' ', text)
     text = re.sub(r'&[a-zA-Z]+;', ' ', text)
     if preserve_lines:
@@ -168,7 +182,11 @@ def clean_html(text: str, preserve_lines: bool = False) -> str:
 
 def clean_text(text: str, preserve_lines: bool = False, keep_pipes: bool = False) -> str:
     text = clean_html(text, preserve_lines=preserve_lines)
-    allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
+    # Stitch back year-range slashes that were split by inline HTML tags:
+    # "2026/2 7" → "2026/27",  "2025/2 6" → "2025/26", etc.
+    text = re.sub(r'(\d{4})/(\d)\s+(\d)\b', r'\1/\2\3', text)
+    # Always allow "/" so "2026/27" and "2026/2027" survive stripping.
+    allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\/áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
     if keep_pipes:
         allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\|\/#%áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
     text = re.sub(allowed, ' ', text)
@@ -501,6 +519,319 @@ def _page_category(url: str) -> str:
     return ''
 
 
+def _is_archive_page(url: str, title: str) -> bool:
+    """Detect archive/regulation-history pages that mention many years."""
+    url_lower = (url or '').lower()
+    title_lower = (title or '').lower()
+    return bool(
+        re.search(r'/archiv', url_lower)
+        or 'archiv' in title_lower
+        or re.search(r'/projedna[vn]', url_lower)  # projednávané materiály
+    )
+
+
+def _normalize_for_match(text: str) -> str:
+    """Strip diacritics and lowercase for keyword matching."""
+    nfkd = unicodedata.normalize('NFKD', text)
+    return ''.join(c for c in nfkd if not unicodedata.combining(c)).lower()
+
+
+def _is_calendar_pdf(title: str) -> bool:
+    """Detect calendar/schedule PDFs by title keywords."""
+    t = _normalize_for_match(title)
+    return 'casovy' in t and 'plan' in t and 'vyuk' in t
+
+
+# ── Czech date parsing ─────────────────────────────────────────────────────────
+
+_CZECH_MONTHS = {
+    'ledna': 1, 'unora': 2, 'brezna': 3, 'dubna': 4,
+    'kvetna': 5, 'cervna': 6, 'cervence': 7, 'srpna': 8,
+    'zari': 9, 'rijna': 10, 'listopadu': 11, 'prosince': 12,
+    # nominative forms
+    'leden': 1, 'unor': 2, 'brezen': 3, 'duben': 4,
+    'kveten': 5, 'cerven': 6, 'cervenec': 7, 'srpen': 8,
+    'zari': 9, 'rijen': 10, 'listopad': 11, 'prosinec': 12,
+}
+
+_CZECH_MONTH_NAMES = {
+    1: 'ledna', 2: 'února', 3: 'března', 4: 'dubna',
+    5: 'května', 6: 'června', 7: 'července', 8: 'srpna',
+    9: 'září', 10: 'října', 11: 'listopadu', 12: 'prosince',
+}
+
+# Matches DD. M. YYYY  or  DD.M.YYYY  (day 1-31, month 1-12, year 20xx)
+_DATE_RE = re.compile(r'(\d{1,2})\.\s*(\d{1,2})\.\s*(20\d{2})')
+
+# Matches a date range: DD. M. YYYY - DD. M. YYYY
+_DATE_RANGE_RE = re.compile(
+    r'(\d{1,2})\.\s*(\d{1,2})\.\s*(20\d{2})'
+    r'\s*[-–]\s*'
+    r'(\d{1,2})\.\s*(\d{1,2})\.\s*(20\d{2})'
+)
+
+
+def _parse_czech_date(text: str) -> datetime.date | None:
+    """Parse a Czech date like '12. 9. 2025' into a datetime.date."""
+    m = _DATE_RE.search(text)
+    if not m:
+        return None
+    try:
+        return datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        return None
+
+
+def _format_czech_date(d: datetime.date) -> str:
+    """Format a date as '12. září 2025'."""
+    return f"{d.day}. {_CZECH_MONTH_NAMES[d.month]} {d.year}"
+
+
+# ── Calendar event type classification ──────────────────────────────────────────
+
+# Order matters: more specific patterns must come before general ones.
+_EVENT_TYPE_RULES: list[tuple[str, list[str]]] = [
+    # Keywords are NFKD-normalized (diacritics stripped): š→s, ž→z, č→c, ř→r, ě→e, á→a, í→i, ú→u, ý→y
+    ('no_classes',    ['vyuka odpada', 'statni svatek', 'rektorsky den']),
+    ('retake_exam',   ['opravne zkouskove']),
+    ('exam_period',   ['zkouskove obdobi', 'zapoctove']),
+    ('holidays',      ['prazdniny']),
+    ('enrollment',    ['zapis', 'predzapis', 'krouzkovy']),
+    ('matriculation', ['imatrikulace']),
+    ('graduation',    ['promoce']),
+    ('evaluation',    ['hodnoceni kvality']),
+    ('study_check',   ['kontrola studia', 'mezni termin']),
+    ('semester',      ['zimni semestr', 'letni semestr']),
+    ('teaching',      ['vyuka']),
+    ('admissions',    ['prijimaci rizeni']),
+    ('thesis',        ['zadani bakalars', 'zadani diplom']),
+]
+
+
+def _classify_calendar_event(description: str) -> str:
+    """Classify a calendar event description into a type."""
+    norm = _normalize_for_match(description)
+    for event_type, keywords in _EVENT_TYPE_RULES:
+        if any(kw in norm for kw in keywords):
+            return event_type
+    return 'other'
+
+
+# ── NL sentence generation ──────────────────────────────────────────────────────
+
+_SEMESTER_LABELS = {'winter': 'zimním semestru', 'summer': 'letním semestru'}
+
+
+def _calendar_event_to_sentence(
+    description: str,
+    academic_year: str,
+    semester: str,
+    start: datetime.date | None,
+    end: datetime.date | None,
+    event_type: str,
+) -> str:
+    """Generate a self-contained Czech sentence for a calendar event."""
+    sem_label = _SEMESTER_LABELS.get(semester, '')
+    year_label = f"akademického roku {academic_year}" if academic_year else ""
+
+    # Extract parenthetical notes from the description (e.g. "(5 týdnů)")
+    paren_match = re.search(r'\([^)]+\)', description)
+    paren_note = f" {paren_match.group()}" if paren_match else ""
+    # Clean description: remove parentheticals, truncate at first sentence boundary
+    desc_clean = re.sub(r'\([^)]*\)', '', description).strip().rstrip('.')
+    # Truncate at first sentence boundary (period + uppercase = new sentence)
+    _sent_end = re.search(r'\.\s+[A-ZÁÉÍÓÚŮÝĚŠČŘŽŤŇĎ]', desc_clean)
+    if _sent_end:
+        desc_clean = desc_clean[:_sent_end.start()]
+    desc_clean = re.sub(r'\s{2,}', ' ', desc_clean).strip().rstrip('.')
+
+    if event_type == 'semester':
+        # Avoid "Zimní semestr v zimním semestru..." redundancy
+        if start and end:
+            return f"{desc_clean} {year_label} probíhá od {_format_czech_date(start)} do {_format_czech_date(end)}."
+        if start:
+            return f"{desc_clean} {year_label} začíná {_format_czech_date(start)}."
+        return f"{desc_clean} {year_label}."
+
+    if event_type == 'no_classes' and start:
+        # "Výuka v akademickém roce 2025/2026 odpadá dne 28. října 2025 (státní svátek)."
+        reason = paren_note.strip() if paren_note else ""
+        reason_part = f" {reason}" if reason else ""
+        return f"Výuka v akademickém roce {academic_year} odpadá dne {_format_czech_date(start)}{reason_part}."
+
+    if start and end:
+        # Range event
+        if sem_label:
+            return f"{desc_clean} v {sem_label} {year_label} probíhá od {_format_czech_date(start)} do {_format_czech_date(end)}{paren_note}."
+        return f"{desc_clean} v akademickém roce {academic_year} probíhá od {_format_czech_date(start)} do {_format_czech_date(end)}{paren_note}."
+
+    if start:
+        # Single date event
+        if sem_label:
+            return f"{desc_clean} v {sem_label} {year_label} je {_format_czech_date(start)}{paren_note}."
+        return f"{desc_clean} v akademickém roce {academic_year} je {_format_czech_date(start)}{paren_note}."
+
+    # Vague date — keep original text
+    if sem_label:
+        return f"{desc_clean} v {sem_label} {year_label}{paren_note}."
+    return f"{desc_clean} v akademickém roce {academic_year}{paren_note}."
+
+
+# ── Calendar event parser ───────────────────────────────────────────────────────
+
+# Regex that finds the start of each calendar event: either a date range or
+# a single date, optionally prefixed with "od ".  We use finditer on this to
+# locate event boundaries, then slice the text between consecutive matches
+# to get each event's description.
+_EVENT_START_RE = re.compile(
+    r'(?:od\s+)?'
+    r'(\d{1,2})\.\s*(\d{1,2})\.\s*(20\d{2})'   # date 1
+    r'(?:\s*[-–]\s*'
+    r'(\d{1,2})\.\s*(\d{1,2})\.\s*(20\d{2}))?'  # optional date 2 (range)
+)
+
+
+def _parse_calendar_events(raw_text: str, academic_year: str) -> list[dict]:
+    """Parse calendar PDF text into structured event dicts.
+
+    Args:
+        raw_text: Concatenated text from all pages of a calendar PDF.
+        academic_year: e.g. '2025/2026'
+
+    Returns:
+        List of event dicts with keys: text, raw_line, event_type, semester,
+        date_start, date_end, academic_year.
+    """
+    cleaned = raw_text
+    # Remove page separators
+    cleaned = re.sub(r'---\s*PAGE\s*\d+\s*---', '\n', cleaned)
+    # Remove chunk prefixes (Název: ..., Akademický rok: ..., Strana: ..., Sekce: ...)
+    cleaned = re.sub(r'N[áa]zev:\s*[^\n]*\n?', '', cleaned)
+    cleaned = re.sub(r'Akademick[ýy]\s*rok:\s*[^\n]*\n?', '', cleaned)
+    cleaned = re.sub(r'Strana:\s*\d+\s*\n?', '', cleaned)
+    cleaned = re.sub(r'Sekce:\s*[^\n]*\n?', '', cleaned)
+    cleaned = re.sub(r'Hlavi[čc]ka\s*tabulky:\s*[^\n]*\n?', '', cleaned)
+    # Remove "Článek 1 Úvodní ustanovení..." up to "Článek 2"
+    cleaned = re.sub(
+        r'[ČC]l[áa]nek\s*1\s*[ÚU]vodn[íi].*?(?=[ČC]l[áa]nek\s*2)',
+        '', cleaned, flags=re.DOTALL | re.IGNORECASE
+    )
+    # Remove just the "Článek 2" label (keep the content after it)
+    cleaned = re.sub(
+        r'[ČC]l[áa]nek\s*2\b', '', cleaned, flags=re.IGNORECASE
+    )
+    # Remove "Článek 3 Závěrečné ustanovení..." to end
+    cleaned = re.sub(
+        r'[ČC]l[áa]nek\s*3\s*[Zz][áa]v[ěe]re[čc]n.*',
+        '', cleaned, flags=re.DOTALL
+    )
+    # Remove footer lines
+    cleaned = re.sub(r'RD/\S+\s+[ČC]asov[ýy]\s+pl[áa]n.*?str\.\s*\d+', '', cleaned)
+    # Remove horizontal rules and header boilerplate
+    cleaned = re.sub(r'_{5,}', '', cleaned)
+    # Remove header boilerplate (just the text, NOT [^\n]* which eats page content)
+    cleaned = re.sub(r'Vnit[řr]n[íi]\s+normy\s+Univerzity\s+Tom[áa][šs]e\s+Bati\s+ve\s+Zl[íi]n[ěe]', '', cleaned)
+    # Collapse whitespace
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+    # Remove truncated date starts from page breaks: "2026 - " NOT preceded by "D. "
+    cleaned = re.sub(r'(?<!\d\.\s)20\d{2}\s*[-–]\s+(?=\d{1,2}\.\s*\d{1,2}\.\s*20\d{2})', '', cleaned)
+    # Strip "Poznámka:" notes that contain embedded dates (not real events)
+    cleaned = re.sub(
+        r'Pozn[áa]mka\s*:.*?(?='
+        r'\d{1,2}\.\s*\d{1,2}\.\s*20\d{2}\s*[-–]\s*\d{1,2}\.\s*\d{1,2}\.\s*20\d{2}'
+        r'|\d{1,2}\.\s*\d{1,2}\.\s*20\d{2}\s+[A-ZÁÉÍÓÚŮÝĚŠČŘŽŤŇĎ]'
+        r'|$)',
+        '', cleaned
+    )
+    # Remove legal shorthand "(dále jen ...)"
+    cleaned = re.sub(r'\(d[áa]le\s+jen\s+[^)]*\)', '', cleaned)
+
+    # Detect "Výuka odpadá:" section — split it out for separate handling
+    no_class_section = ''
+    no_class_match = re.search(r'V[ýy]uka\s+odpad[áa]\s*:', cleaned, re.IGNORECASE)
+    if no_class_match:
+        no_class_section = cleaned[no_class_match.end():]
+        cleaned = cleaned[:no_class_match.start()]
+
+    events: list[dict] = []
+    current_semester = ''
+
+    # Find all event start positions
+    matches = list(_EVENT_START_RE.finditer(cleaned))
+    for i, m in enumerate(matches):
+        # Description = text between this match's end and the next match's start
+        desc_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
+        description = cleaned[m.end():desc_end].strip()
+
+        try:
+            start_date = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            continue
+        end_date = None
+        if m.group(4):  # range match
+            try:
+                end_date = datetime.date(int(m.group(6)), int(m.group(5)), int(m.group(4)))
+            except ValueError:
+                pass
+
+        if not description:
+            continue
+        # Skip fragments (continuation of a previous event's note)
+        if description[0] in '(.,;':
+            continue
+
+        # Track semester context
+        desc_norm = _normalize_for_match(description)
+        if 'zimni semestr' in desc_norm:
+            current_semester = 'winter'
+        elif 'letni semestr' in desc_norm:
+            current_semester = 'summer'
+
+        event_type = _classify_calendar_event(description)
+        raw_line = cleaned[m.start():desc_end].strip()
+
+        sentence = _calendar_event_to_sentence(
+            description, academic_year, current_semester,
+            start_date, end_date, event_type,
+        )
+        events.append({
+            'text': sentence,
+            'raw_line': raw_line,
+            'event_type': event_type,
+            'semester': current_semester,
+            'date_start': start_date.isoformat(),
+            'date_end': end_date.isoformat() if end_date else '',
+            'academic_year': academic_year,
+        })
+
+    # Parse "Výuka odpadá" section: DD. M. YYYY (reason) day-type
+    if no_class_section:
+        no_class_matches = list(_EVENT_START_RE.finditer(no_class_section))
+        for i, m in enumerate(no_class_matches):
+            desc_end = no_class_matches[i + 1].start() if i + 1 < len(no_class_matches) else len(no_class_section)
+            reason = no_class_section[m.end():desc_end].strip()
+            try:
+                d = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            except ValueError:
+                continue
+
+            sem = 'winter' if d.month >= 9 or d.month <= 1 else 'summer'
+            sentence = _calendar_event_to_sentence(
+                reason or 'Výuka odpadá', academic_year, sem, d, None, 'no_classes',
+            )
+            events.append({
+                'text': sentence,
+                'raw_line': no_class_section[m.start():desc_end].strip(),
+                'event_type': 'no_classes',
+                'semester': sem,
+                'date_start': d.isoformat(),
+                'date_end': '',
+                'academic_year': academic_year,
+            })
+
+    return events
+
+
 def load_web_content(content_file: Path) -> list[dict]:
     if not content_file.exists():
         print(f"⚠️  Soubor {content_file} neexistuje")
@@ -537,6 +868,7 @@ def load_web_content(content_file: Path) -> list[dict]:
         url = item.get('url', '')
         html_tables = item.get('html_tables', [])
         html_headings = item.get('html_headings', [])
+        page_cat = _page_category(url)
         doc = {
             'id': f"web_{item.get('id', 'unknown')}",
             'source': url or 'unknown',
@@ -554,12 +886,19 @@ def load_web_content(content_file: Path) -> list[dict]:
             'academic_year': academic_year,
             'academic_year_start': _academic_year_start(academic_year),
             'program': _extract_program_name(title, full_text),
-            'page_category': _page_category(url),
+            'page_category': page_cat,
+            'is_news': page_cat == 'news' or post_type == 'post',
+            'is_archive': _is_archive_page(url, title),
         }
         if html_tables:
             doc['tables'] = html_tables
             doc['narrative_text'] = full_text   # non-table text → narrative chunks
-        if html_headings:
+        # Store section-level splits when available (from jsonStatistics.py)
+        content_sections = item.get('content_sections')
+        if content_sections and len(content_sections) > 1:
+            doc['content_sections'] = content_sections
+        elif html_headings:
+            # Fallback: store first heading for docs without section splits
             doc['section_heading'] = html_headings[0][:120]
         documents.append(doc)
 
@@ -1097,6 +1436,18 @@ def _process_one_pdf(args: tuple) -> list[dict]:
                 doc['academic_year']       = page1_year
                 doc['academic_year_start'] = page1_year_start
 
+    # Calendar PDF detection: merge all pages into a single document so the
+    # calendar event parser sees the full text across all pages.
+    if docs and _is_calendar_pdf(docs[0].get('title', '')):
+        merged_text = '\n'.join(d.get('text', '') for d in docs)
+        merged = docs[0].copy()
+        merged['text'] = merged_text
+        merged['narrative_text'] = merged_text
+        merged['tables'] = []
+        merged['is_calendar'] = True
+        merged['source'] = pdf_path.name  # drop #pN suffix
+        return [merged]
+
     return docs
 
 
@@ -1112,6 +1463,18 @@ def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = Path('fai_analysis_output/pdf
     pdf_files = list(pdf_dir.glob('*.pdf'))
     workers = max(1, cpu_count() - 1)
     print(f"📄 Nalezeno {len(pdf_files)} PDF souborů (paralelní extrakce, {workers} jader)")
+
+    # Warn about PDFs listed in pdf_urls.txt but missing locally
+    if url_map:
+        local_names = {p.name for p in pdf_files}
+        missing = [name for name in url_map if name not in local_names]
+        if missing:
+            print(f"⚠️  CHYBÍ {len(missing)} z {len(url_map)} očekávaných PDF "
+                  f"({len(missing)/len(url_map)*100:.0f}% chybí)")
+            for name in missing[:10]:
+                print(f"     - {name}")
+            if len(missing) > 10:
+                print(f"     ... a dalších {len(missing) - 10}")
 
     tasks = [(p, url_map.get(p.name, '')) for p in pdf_files]
 
@@ -1180,113 +1543,14 @@ def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str,
 # EMBEDDING A UKLÁDÁNÍ
 # =============================================================================
 
-def process_documents(
-    documents: list[dict],
-    dense_model: SentenceTransformer,
-    sparse_model: SparseTextEmbedding,
-    client: QdrantClient,
-    collection_name: str,
-    existing_hashes: dict[str, str]
-) -> tuple[int, int, int, set[str]]:
-    """
-    Inkrementálně zpracuje dokumenty — embeduje a uloží pouze změněné.
-
-    Vrátí (přidáno, aktualizováno, přeskočeno, všechna_aktuální_ids).
-    """
-    # Fáze 1: chunking všech dokumentů (bez embeddingů)
-    all_chunks = []   # (chunk_id, text, metadata, content_hash)
-    all_chunk_ids = set()
-
-    iterator = tqdm(documents, desc="Chunking") if HAS_TQDM else documents
-    for doc in iterator:
-        full_text = (doc['title'] + '\n\n' + doc['text']) if doc['title'] else doc['text']
-
-        # Use per-person contact card chunking for contact list pages
-        contact_cards = parse_contact_cards(doc['text'])
-        if contact_cards:
-            titled_cards = [(f"card_{j}", clean_text(doc['title'] + ' ' + card))
-                            for j, card in enumerate(contact_cards)]
-            raw_chunks = [(cid, txt) for cid, txt in titled_cards if txt]
-        else:
-            raw_chunks = [(f"chunk_{i}", chunk) for i, chunk in enumerate(chunk_text(full_text))]
-
-        for chunk_suffix, chunk in raw_chunks:
-            chunk_id = f"{doc['id']}_{chunk_suffix}"
-            all_chunk_ids.add(chunk_id)
-            all_chunks.append((
-                chunk_id,
-                chunk,
-                {
-                    'source': doc['source'],
-                    'source_type': doc['source_type'],
-                    'title': doc['title'][:200],
-                    'url': doc.get('url', ''),
-                    'chunk_index': len(all_chunks),
-                    'total_chunks': len(raw_chunks),
-                    'language': doc.get('language', 'cs')
-                },
-                hash_text(chunk)
-            ))
-
-    print(f"   Celkem chunků: {len(all_chunks)}")
-
-    # Fáze 2: filtruj pouze změněné/nové
-    to_upsert = [
-        (cid, txt, meta, h) for cid, txt, meta, h in all_chunks
-        if existing_hashes.get(cid) != h
-    ]
-    skipped = len(all_chunks) - len(to_upsert)
-    print(f"   K upsertování: {len(to_upsert)} | Přeskočeno (cache): {skipped}")
-
-    if not to_upsert:
-        return 0, 0, skipped, all_chunk_ids
-
-    # Fáze 3: embedding a uložení po dávkách
-    added = 0
-    updated = 0
-
-    batch_range = range(0, len(to_upsert), BATCH_SIZE)
-    if HAS_TQDM:
-        batch_range = tqdm(list(batch_range), desc="Embedding & upsert")
-
-    for i in batch_range:
-        batch = to_upsert[i:i + BATCH_SIZE]
-        batch_ids, batch_texts, batch_metas, batch_hashes = zip(*batch)
-
-        dense_embs = dense_model.encode(list(batch_texts), batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
-        sparse_embs = list(sparse_model.embed(list(batch_texts)))
-
-        points = []
-        for j, (chunk_id, text, meta, content_hash) in enumerate(batch):
-            if chunk_id in existing_hashes:
-                updated += 1
-            else:
-                added += 1
-
-            sp = sparse_embs[j]
-            points.append(PointStruct(
-                id=stable_uuid(chunk_id),
-                vector={
-                    "dense": dense_embs[j],
-                    "sparse": SparseVector(
-                        indices=sp.indices.tolist(),
-                        values=sp.values.tolist()
-                    )
-                },
-                payload={
-                    **meta,
-                    "text": text,
-                    "string_id": chunk_id,
-                    "content_hash": content_hash
-                }
-            ))
-
-        client.upsert(collection_name=collection_name, points=points)
-
-    return added, updated, skipped, all_chunk_ids
-
 
 def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
+    """Build a concise text prefix for a chunk.
+
+    Only include fields that help the embedding model understand the content.
+    page_category, post_type, tag_text, and URL slug are payload-only metadata
+    and do NOT belong in the embedded text.
+    """
     lines = []
     if doc.get('title'):
         lines.append(f"Název: {doc['title']}")
@@ -1298,19 +1562,6 @@ def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
         lines.append(f"Strana: {doc['page_number']}")
     if doc.get('section_heading') and doc['section_heading'] not in doc.get('title', ''):
         lines.append(f"Sekce: {doc['section_heading']}")
-    if doc.get('page_category'):
-        lines.append(f"Kategorie stránky: {doc['page_category']}")
-    if doc.get('post_type'):
-        lines.append(f"Typ obsahu: {doc['post_type']}")
-    if doc.get('tag_text'):
-        lines.append(f"Tagy: {doc['tag_text']}")
-    if doc.get('url'):
-        from urllib.parse import urlparse
-        parts = urlparse(doc['url']).path.strip('/').split('/')
-        slug = [s for s in parts[-2:] if s]
-        slug_text = ' '.join(s.replace('-', ' ') for s in slug)
-        if slug_text:
-            lines.append(f"URL sekce: {slug_text}")
     if extra_lines:
         lines.extend(line for line in extra_lines if line)
     return '\n'.join(lines)
@@ -1390,6 +1641,28 @@ def _build_document_chunks(doc: dict) -> list[dict]:
     raw_chunks = []
     prefix = _build_chunk_prefix(doc)
 
+    # ── Calendar PDF: structured event chunks ──────────────────────────────
+    if doc.get('is_calendar'):
+        academic_year = doc.get('academic_year', '')
+        events = _parse_calendar_events(doc.get('text', ''), academic_year)
+        for i, event in enumerate(events):
+            raw_chunks.append({
+                'suffix': f'event_{i}',
+                'text': event['text'],
+                'meta': {
+                    'content_kind': 'calendar_event',
+                    'event_type': event['event_type'],
+                    'semester': event['semester'],
+                    'date_start': event.get('date_start', ''),
+                    'date_end': event.get('date_end', ''),
+                },
+            })
+        if not raw_chunks:
+            # Parser produced nothing — fall through to generic chunking
+            pass
+        else:
+            return raw_chunks
+
     # Single-person org pages (dean, vice-dean, rector…): split into
     # a clean 'current' contact chunk and a separate 'history' chunk.
     if doc.get('document_kind') == 'contact_page':
@@ -1441,20 +1714,70 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 })
         return raw_chunks
 
-    narrative_text = doc.get('narrative_text') or doc.get('text', '')
-    if narrative_text:
-        for chunk_index, chunk in enumerate(chunk_text(narrative_text)):
-            chunk_value = clean_text(
-                '\n\n'.join(part for part in (prefix, chunk) if part),
-                preserve_lines=True,
-                keep_pipes=True,
-            )
-            if chunk_value:
-                raw_chunks.append({
-                    'suffix': f'chunk_{chunk_index}',
-                    'text': chunk_value,
-                    'meta': {'content_kind': doc.get('document_kind', 'content')},
-                })
+    # Section-aware chunking: each section gets its own heading label
+    doc_year = doc.get('academic_year_start', 0)
+    content_sections = doc.get('content_sections')
+    used_sections = False
+    if content_sections and not doc.get('tables'):
+        for sec_index, section in enumerate(content_sections):
+            sec_heading = section.get('heading', '')
+            sec_text = section.get('text', '')
+            if not sec_text:
+                continue
+            # Build a section-specific prefix with the correct heading
+            sec_doc = dict(doc)
+            if sec_heading:
+                sec_doc['section_heading'] = sec_heading
+            else:
+                sec_doc.pop('section_heading', None)
+            sec_prefix = _build_chunk_prefix(sec_doc)
+            # Chunk-local year: extract from this section's text
+            sec_year_label = _extract_academic_year(sec_text)
+            sec_year_start = _academic_year_start(sec_year_label) if sec_year_label else 0
+            for chunk_index, chunk in enumerate(chunk_text(sec_text)):
+                chunk_value = clean_text(
+                    '\n\n'.join(part for part in (sec_prefix, chunk) if part),
+                    preserve_lines=True,
+                    keep_pipes=True,
+                )
+                if chunk_value:
+                    chunk_meta = {
+                        'content_kind': doc.get('document_kind', 'content'),
+                        'section_heading': sec_heading,
+                    }
+                    # Store chunk-local year if it differs from page-level
+                    chunk_local_year = sec_year_start or doc_year
+                    if chunk_local_year and chunk_local_year != doc_year:
+                        chunk_meta['chunk_year_start'] = chunk_local_year
+                    raw_chunks.append({
+                        'suffix': f'sec{sec_index}_chunk_{chunk_index}',
+                        'text': chunk_value,
+                        'meta': chunk_meta,
+                    })
+        used_sections = bool(raw_chunks)
+
+    # Generic narrative path (no sections, or section chunking produced nothing)
+    if not used_sections:
+        narrative_text = doc.get('narrative_text') or doc.get('text', '')
+        if narrative_text:
+            for chunk_index, chunk in enumerate(chunk_text(narrative_text)):
+                chunk_value = clean_text(
+                    '\n\n'.join(part for part in (prefix, chunk) if part),
+                    preserve_lines=True,
+                    keep_pipes=True,
+                )
+                if chunk_value:
+                    # Chunk-local year from this chunk's text
+                    chunk_year_label = _extract_academic_year(chunk)
+                    chunk_year_start = _academic_year_start(chunk_year_label) if chunk_year_label else 0
+                    chunk_meta = {'content_kind': doc.get('document_kind', 'content')}
+                    if chunk_year_start and chunk_year_start != doc_year:
+                        chunk_meta['chunk_year_start'] = chunk_year_start
+                    raw_chunks.append({
+                        'suffix': f'chunk_{chunk_index}',
+                        'text': chunk_value,
+                        'meta': chunk_meta,
+                    })
 
     for table in doc.get('tables', []):
         header_text = table.get('header_text', '')
@@ -1561,12 +1884,14 @@ def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: 
         'program',
         'page_number',
         'section_heading',
+        'is_news',
+        'is_archive',
         'tag_text',
         'page_category',
     )
     for key in optional_keys:
         value = doc.get(key)
-        if value not in ('', None, []):
+        if value not in ('', None, [], False, 0):
             meta[key] = value
 
     tags = doc.get('tags')
@@ -1576,6 +1901,10 @@ def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: 
     for key, value in extra_meta.items():
         if value not in ('', None, []):
             meta[key] = value
+        elif key in meta and value == '':
+            # Explicitly clear a key when extra_meta sets it to ''
+            # (e.g. section_heading='' for intro sections without a heading)
+            del meta[key]
 
     return meta
 

@@ -58,8 +58,9 @@ OLLAMA_URL       = os.getenv("OLLAMA_URL",       "http://10.5.32.17:11434/api/ge
 OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     "llama3.1:latest")
 TOP_K_RESULTS        = int(os.getenv("TOP_K_RESULTS",    "10"))
 MIN_DENSE_SIMILARITY = float(os.getenv("MIN_DENSE_SIMILARITY", "0.42"))
-RERANKER_MODEL       = os.getenv("RERANKER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")
+RERANKER_MODEL       = os.getenv("RERANKER_MODEL", "jinaai/jina-reranker-v2-base-multilingual")
 RERANK_TOP_N         = int(os.getenv("RERANK_TOP_N", "40"))
+MIN_CE_RELEVANCE     = float(os.getenv("MIN_CE_RELEVANCE", "0.15"))
 
 # =============================================================================
 # INICIALIZACE
@@ -133,7 +134,13 @@ print("🔄 Načítám cross-encoder reranker...")
 try:
     from sentence_transformers import CrossEncoder as _CrossEncoder
     _reranker_path = _resolve_hf_snapshot(RERANKER_MODEL)
-    reranker = _CrossEncoder(_reranker_path, device=EMBEDDING_DEVICE, max_length=512)
+    reranker = _CrossEncoder(
+        _reranker_path,
+        device=EMBEDDING_DEVICE,
+        max_length=1024,
+        trust_remote_code=True,
+        model_kwargs={"dtype": "auto"},
+    )
     _RERANKER_AVAILABLE = True
     print(f"✅ Reranker: {RERANKER_MODEL} (device: {EMBEDDING_DEVICE})")
 except Exception as _reranker_err:
@@ -157,6 +164,11 @@ print(f"   ⏱ Qdrant init: {time.perf_counter()-_t:.1f}s\n")
 # =============================================================================
 # FUNKCE
 # =============================================================================
+
+class _SearchResults(list):
+    """list subclass that carries an extra max_ce_score attribute."""
+    max_ce_score: float | None = None
+
 
 def expand_query(query: str) -> str:
     """
@@ -453,6 +465,15 @@ def _payload_matches_program(payload: dict, q_program: str) -> bool:
 _ORG_PAGE_CATEGORIES = frozenset({'faculty_organs', 'staff'})
 
 def _payload_year_start(payload: dict) -> int:
+    # Prefer chunk-local year over page-level year
+    chunk_year = payload.get('chunk_year_start')
+    if chunk_year:
+        try:
+            cy = int(chunk_year)
+            if cy > 0:
+                return cy
+        except (TypeError, ValueError):
+            pass
     year = payload.get('academic_year_start')
     try:
         y = int(year)
@@ -678,12 +699,15 @@ def _query_mentions_temporary_period(query: str) -> bool:
 _SEMESTER_DATE_KEYWORDS = frozenset({
     'zacina', 'zacatek', 'zahajeni', 'konec', 'konci', 'kdy',
     'termin', 'datum', 'zacne', 'probihaji', 'probiha',
-    'zkouzkove', 'zapoctove', 'harmonogram', 'casovy', 'plan',
+    'zkouskove', 'zapoctove', 'harmonogram', 'casovy', 'plan',
     'when', 'start', 'begin', 'end',
+    'odpada',   # výuka odpadá
+    'prazdniny', 'promoce',
 })
 _SEMESTER_SUBJECT_KEYWORDS = frozenset({
     'zimni', 'letni', 'semestr', 'akademicky', 'rok', 'vyuka',
-    'zkouzkove', 'zapoctove', 'harmonogram',
+    'zkouskove', 'zapoctove', 'harmonogram',
+    'odpada', 'prazdniny', 'promoce',
 })
 
 
@@ -695,14 +719,19 @@ def _query_asks_semester_dates(query: str) -> bool:
 
 
 def _query_targets_admissions(query: str) -> bool:
-    return _query_has_any(query, (
-        'prijimaci',
-        'prijimacky',
-        'podminky pro prijeti',
-        'podminky prijeti',
-        'prihlaska',
-        'uchazec',
-    ))
+    normalized = _normalize_match_text(query)
+    if any(token in normalized for token in (
+        'prijimaci',    # přijímací (řízení, zkouška)
+        'prijimacky',   # přijímačky
+        'prihlas',      # přihláška / přihlásit (apply / application form)
+        'uchazec',      # uchazeč
+        'prijeni',      # přijení (common misspelling of přijetí)
+    )):
+        return True
+    # "podmínky pro přijetí / přijení / přijímání" — split so partial forms match
+    if 'podmink' in normalized and any(t in normalized for t in ('prijet', 'prijimac', 'prijeni')):
+        return True
+    return False
 
 
 def _query_degree_level(query: str) -> str:
@@ -939,7 +968,9 @@ def _build_authority_cache(collection_count: int) -> tuple[list, list, list, lis
                 src = payload.get('source', '')
                 if src:
                     _pdf_by_source.setdefault(src, []).append(entry)
-            if (payload.get('source_type') == 'pdf'
+            if payload.get('content_kind') == 'calendar_event':
+                calendar.append(entry)
+            elif (payload.get('source_type') == 'pdf'
                     and 'casovy' in _normalize_match_text(payload.get('title', ''))
                     and 'plan' in _normalize_match_text(payload.get('title', ''))
                     and 'vyuk' in _normalize_match_text(payload.get('title', ''))):
@@ -1077,8 +1108,10 @@ def _load_admissions_authority_points(query: str) -> list:
         return []
 
     degree_level = _query_degree_level(query)
+    q_normalized = _normalize_match_text(query)
+
     collected = []
-    seen_sources: set[str] = set()
+    source_counts: dict[str, int] = {}
 
     for point in _CACHED_ADMISSIONS_POINTS:
         payload = point.payload or {}
@@ -1086,20 +1119,31 @@ def _load_admissions_authority_points(query: str) -> list:
             continue
 
         source = payload.get('source', '')
-        chunk_index = payload.get('chunk_index', 0)
-        if source in seen_sources and chunk_index not in (0, 1):
+        if source_counts.get(source, 0) >= 4:
             continue
-        seen_sources.add(source)
+        source_counts[source] = source_counts.get(source, 0) + 1
         collected.append(point)
 
-    def _authority_key(point) -> tuple[int, int, int, int]:
+    def _authority_key(point) -> tuple[int, int, int, int, int]:
         payload = point.payload or {}
         locator = _payload_locator(payload)
         exact_penalty = 0 if target_path and target_path in locator else 1
         degree_penalty = 0 if _payload_matches_degree_level(payload, degree_level) else 1
+        # Keyword overlap: chunks containing query keywords rank higher.
+        # Use prefix matching (min 5 chars) to handle Czech inflection
+        # ("přihláška" → "prihlask" matches "přihlášku" → "prihlasku").
+        chunk_text = _normalize_match_text(payload.get('text', ''))
+        keyword_hits = 0
+        for token in q_normalized.split():
+            if len(token) < 4:
+                continue
+            stem = token[:max(5, len(token) - 2)]
+            if stem in chunk_text:
+                keyword_hits += 1
+        keyword_penalty = -keyword_hits
         year_penalty = -_payload_year_start(payload)
         chunk_penalty = int(payload.get('chunk_index', 0) or 0)
-        return exact_penalty, degree_penalty, year_penalty, chunk_penalty
+        return exact_penalty, degree_penalty, keyword_penalty, year_penalty, chunk_penalty
 
     return sorted(collected, key=_authority_key)
 
@@ -1160,8 +1204,9 @@ def _load_academic_calendar_authority_points(query: str = '') -> list:
     now = datetime.date.today()
     current_year_start = now.year if now.month >= 9 else now.year - 1
 
-    # Step 1: page-1 chunks with correct year → gives us the canonical base URLs
-    # Strip the #pN page suffix so pages 2, 3, … from the same PDF are included.
+    # Step 1: find current-year calendar chunks.
+    # Structured calendar_event chunks have academic_year_start set directly.
+    # Legacy PDF chunks need source-based grouping (strip #pN suffix).
     calendar_base_sources = {
         pt.payload.get('source', '').split('#')[0]
         for pt in _CACHED_ACADEMIC_CALENDAR_POINTS
@@ -1170,22 +1215,38 @@ def _load_academic_calendar_authority_points(query: str = '') -> list:
     if not calendar_base_sources:
         return []
 
-    # Step 2: all chunks (any page, any year) from those same source PDFs
-    # Use the global authority cache which already has all calendar chunks loaded.
+    # Step 2: all chunks from those same source PDFs
     all_cal = [
         pt for pt in _CACHED_ACADEMIC_CALENDAR_POINTS
         if pt.payload.get('source', '').split('#')[0] in calendar_base_sources
     ]
 
+    # Sort: structured calendar_event chunks first (they're self-contained),
+    # then legacy chunks by page number.
     prefers_later_pages = 'letni' in _normalize_match_text(query)
-    all_cal.sort(key=lambda pt: (
-        # Summer semester: page 2 has LS dates — sort by distance from page 2
-        # so page 2 ranks first, then page 1/3, then page 4+.
-        # (Old descending sort put page 3 "Výuka odpadá" before page 2 LS dates.)
-        abs(int(pt.payload.get('page_number', 2) or 2) - 2) if prefers_later_pages
-        else int(pt.payload.get('page_number', 99) or 99),
-        int(pt.payload.get('chunk_index', 0) or 0),
-    ))
+    _wanted_sem = 'summer' if prefers_later_pages else 'winter'
+
+    # Match query keywords against event text for relevance ranking
+    _cal_stop = {'', 'kdy', 'jsou', 'je', 'v', 'na', 'pro', 'a', 'do', 'od', 'se'}
+    _q_tokens = set(re.split(r'\W+', _normalize_match_text(query))) - _cal_stop
+    _q_tokens = {t for t in _q_tokens if len(t) > 2}
+
+    def _cal_sort_key(pt):
+        is_structured = 0 if pt.payload.get('content_kind') == 'calendar_event' else 1
+        # Prioritise events whose text matches query keywords
+        text_norm = _normalize_match_text(pt.payload.get('text', ''))
+        matching = sum(1 for t in _q_tokens if t in text_norm)
+        relevance = -matching  # more matches = lower (better)
+        # For structured events, prioritise matching semester
+        sem = pt.payload.get('semester', '')
+        sem_match = 0 if sem == _wanted_sem else (1 if sem else 2)
+        # Legacy page ordering
+        page = (abs(int(pt.payload.get('page_number', 2) or 2) - 2) if prefers_later_pages
+                else int(pt.payload.get('page_number', 99) or 99))
+        chunk_idx = int(pt.payload.get('chunk_index', 0) or 0)
+        return (is_structured, relevance, sem_match, page, chunk_idx)
+
+    all_cal.sort(key=_cal_sort_key)
     return all_cal
 
 
@@ -1219,14 +1280,26 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
             temporary_penalty = 0 if temporary_query else 3
     if admissions_target_path:
         degree_level = _query_degree_level(query)
+        # Detect chunks whose TEXT talks about the wrong degree level even though
+        # their URL/title mentions both (combined announcement pages). Such chunks
+        # get a +2 surcharge so they sort below PDFs (penalty 5) when web penalty
+        # would otherwise be 4, avoiding contaminated Bc. content in Mgr. answers.
+        _text_short = _normalize_match_text(payload.get('text', ''))[:300]
+        _degree_surcharge = 0
+        if degree_level == 'masters' and 'bakalarsk' in _text_short:
+            if not any(m in _text_short for m in ('magistersk', 'navazujic')):
+                _degree_surcharge = 2
+        elif degree_level == 'bachelors' and 'magistersk' in _text_short:
+            if 'bakalarsk' not in _text_short:
+                _degree_surcharge = 2
         if admissions_target_path in locator:
             admissions_penalty = 0
         elif _is_authoritative_admissions_page(payload) and _payload_matches_degree_level(payload, degree_level):
             admissions_penalty = 1
         elif _is_authoritative_admissions_page(payload):
-            admissions_penalty = 2
+            admissions_penalty = 2 + _degree_surcharge * 2  # contaminated authoritative → 6, below PDFs (5)
         elif payload.get('source_type') == 'web':
-            admissions_penalty = 4
+            admissions_penalty = 4 + _degree_surcharge  # contaminated web → 6, ranks below PDFs (5)
         else:
             admissions_penalty = 5
     program_penalty = 0 if not q_program else (0 if _payload_matches_program(payload, q_program) else 3)
@@ -1239,24 +1312,40 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
         table_penalty = 0 if payload.get('content_kind') not in _TABLE_CHUNK_KINDS else 1
     elif _query_looks_tabular(query):
         table_penalty = 0 if payload.get('content_kind') in _TABLE_CHUNK_KINDS else 1
+    # Boost calendar_event chunks for calendar queries
+    calendar_penalty = 0
+    if _query_asks_semester_dates(query):
+        calendar_penalty = 0 if payload.get('content_kind') == 'calendar_event' else 1
     year_bonus = -_payload_year_start(payload)
+    # Penalise history chunks on org pages so current contact info ranks first
+    history_penalty = (
+        1 if (payload.get('page_category') in _ORG_PAGE_CATEGORIES
+              and payload.get('content_kind') != 'contact_page')
+        else 0
+    )
     if ce_scores is not None:
-        # Cross-encoder score replaces the source-type heuristic and raw RRF score.
-        # year_bonus is kept so newer academic-year data is still preferred within
-        # the same semantic relevance class.
+        # Quantize CE score to integer bins so that documents within 1 CE point
+        # get differentiated by programme/degree/year penalties, while documents
+        # more than 1 point apart are ordered by the reranker.
+        # This lets the CE reranker handle domains without authority routing
+        # (scholarships, timetable, enrollment) while preserving programme-level
+        # precision for study-plan queries.
+        ce_rank = -int(ce_scores.get(point.id, -999.0))
         return (
             authority_penalty,
             admissions_penalty,
+            temporary_penalty,
+            language_penalty,
+            calendar_penalty,
+            ce_rank,
+            year_bonus,
+            history_penalty,
             program_penalty,
             degree_penalty,
             study_year_penalty,
+            table_penalty,
             study_form_penalty,
             page_penalty,
-            temporary_penalty,
-            language_penalty,
-            table_penalty,
-            year_bonus,
-            -ce_scores.get(point.id, -999.0),
         )
     # Fallback when reranker is unavailable: prefer web over PDF (living document
     # vs point-in-time snapshot), then newer year, then raw RRF score.
@@ -1265,16 +1354,18 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
     return (
         authority_penalty,
         admissions_penalty,
+        temporary_penalty,
+        language_penalty,
+        calendar_penalty,
+        year_bonus,
+        history_penalty,
         program_penalty,
         degree_penalty,
         study_year_penalty,
+        table_penalty,
         study_form_penalty,
         page_penalty,
-        temporary_penalty,
-        language_penalty,
-        table_penalty,
         source_type_bonus,
-        year_bonus,
         score_bonus,
     )
 
@@ -1334,8 +1425,14 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
 
     # Expand short queries only — long specific queries embed well on their own,
     # and LLM expansion adds latency + risk of semantic drift for them.
+    # Concatenate original + expansion so the embedding captures both the user's
+    # exact wording and the expanded synonyms (avoids drift on short queries).
     _t = time.perf_counter()
-    dense_query = expand_query(query) if len(query.split()) <= 5 else query
+    if len(query.split()) <= 5:
+        expansion = expand_query(query)
+        dense_query = query + "\n" + expansion if expansion != query else query
+    else:
+        dense_query = query
     dense_vec = embedding_model.encode([dense_query]).tolist()[0]
     print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
 
@@ -1423,10 +1520,14 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
 
     _t = time.perf_counter()
     ranked_points = sorted(all_candidates, key=lambda point: _candidate_sort_key(query, point, ce_scores))
-    ranked_points = _merge_unique_points(
+    _authority_lists = [
         _load_study_office_authority_points(query),
         _load_admissions_authority_points(query),
         _load_program_authority_points(query),
+    ]
+    _authority_ids = {pt.id for lst in _authority_lists for pt in lst}
+    ranked_points = _merge_unique_points(
+        *_authority_lists,
         ranked_points,
     )
     if _query_asks_semester_dates(query):
@@ -1456,6 +1557,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
 
     q_prog_key = _prog_key(q_program)
 
+    _is_cal_query = _query_asks_semester_dates(query)
     seen_sources:  dict[str, int] = {}
     seen_programs: dict[str, int] = {}
     diverse = []
@@ -1463,7 +1565,11 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         source   = point.payload.get('source', '')
         prog_key = _prog_key(_payload_program(point.payload))
 
-        if seen_sources.get(source, 0) >= MAX_PER_SOURCE:
+        # Calendar events get a higher per-source cap for calendar queries
+        source_cap = MAX_PER_SOURCE
+        if _is_cal_query and point.payload.get('content_kind') == 'calendar_event':
+            source_cap = 5
+        if seen_sources.get(source, 0) >= source_cap:
             continue
         # The queried programme gets n_results slots; all others share MAX_PER_PROGRAM
         cap = n_results if (q_prog_key and prog_key == q_prog_key) else MAX_PER_PROGRAM
@@ -1620,32 +1726,50 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
 
     # ── News-post filter ──────────────────────────────────────────────────────
     # When an authoritative faculty-structure page (faculty_organs category) is
-    # already present, news/blog posts that mention the same role (děkan, proděkan…)
-    # are historical — they were written when a predecessor held the role.
-    # Removing them prevents the 8B model from picking the wrong person.
-    has_org_page = any(
-        pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES
-        for pt in diverse
+    # in the candidate pool, news/blog posts that mention the same role
+    # (děkan, proděkan…) are historical — they were written when a predecessor
+    # held the role.  Removing them prevents the 8B model from picking the
+    # wrong person.
+    # Check the wider ranked pool (not just diverse) so that a CE-promoted
+    # news post can't push the org page out of the diversity cap and then
+    # survive the filter.
+    org_page_point = next(
+        (pt for pt in ranked_points
+         if pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES),
+        None,
     )
-    if has_org_page:
+    if org_page_point is not None:
         # Remove news blog posts (historical role mentions confuse the model).
-        # Do NOT remove PDFs broadly — academic calendars, timetables and other
-        # documents are unrelated to faculty-role disambiguation.
         diverse = [pt for pt in diverse if pt.payload.get('post_type') != 'post']
+        # Inject the org page if it was pushed out by the diversity cap
+        if org_page_point.id not in {pt.id for pt in diverse}:
+            if len(diverse) >= n_results:
+                diverse.pop()
+            diverse.insert(0, org_page_point)
 
     # ── Calendar semester filter ───────────────────────────────────────────────
-    # If the query asks specifically about one semester, drop calendar PDF chunks
-    # that are ONLY about the opposite semester — they cause the 8B model to
-    # pick the wrong start/end date (e.g. answering with letní semestr Feb date
-    # when asked about zimní semestr).
+    # If the query asks specifically about one semester, drop calendar chunks
+    # that belong to the opposite semester.  Structured calendar_event chunks
+    # have a 'semester' metadata field; legacy PDF chunks fall back to keyword
+    # matching on chunk text.
     _q = query.lower()
     _wants_zs = any(w in _q for w in ["zimní", "zimni", "winter", "zimního", "zimniho"])
     _wants_ls = any(w in _q for w in ["letní", "letni", "summer", "letního", "letniho"])
     if _wants_zs or _wants_ls:
+        _wanted_sem = 'winter' if _wants_zs else 'summer'
+        _wrong_sem  = 'summer' if _wants_zs else 'winter'
         _wrong_kw  = ["letní semestr", "letni semestr"] if _wants_zs else ["zimní semestr", "zimni semestr"]
         _right_kw  = ["zimní semestr", "zimni semestr"] if _wants_zs else ["letní semestr", "letni semestr"]
         _filtered = []
         for _pt in diverse:
+            # Structured calendar_event: filter by semester metadata
+            if _pt.payload.get('content_kind') == 'calendar_event':
+                _sem = _pt.payload.get('semester', '')
+                if _sem == _wrong_sem:
+                    continue  # wrong semester calendar event — skip
+                _filtered.append(_pt)
+                continue
+            # Legacy PDF chunks: keyword-based filter
             _txt = _pt.payload.get('text', '').lower()
             _src = _pt.payload.get('source', '')
             if 'mdocs_' in _src and any(kw in _txt for kw in _wrong_kw) and not any(kw in _txt for kw in _right_kw):
@@ -1695,8 +1819,61 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             'page_category': point.payload.get('page_category', ''),
         }
 
+    # ── CE-based context pruning ─────────────────────────────────────────────
+    # Drop candidates whose CE score is far below the best — they add noise
+    # that confuses the small LLM.
+    # First, CE-score any diversity survivors that weren't in the original
+    # reranking pool, so pruning can evaluate ALL candidates (not just top-N).
+    CE_CONTEXT_MARGIN = float(os.getenv("CE_CONTEXT_MARGIN", "0.25"))
+    CE_EXTRA_MARGIN   = float(os.getenv("CE_EXTRA_MARGIN", "0.35"))
+    _extra_scored_ids: set = set()
+    if ce_scores and _RERANKER_AVAILABLE:
+        _unscored = [pt for pt in diverse if pt.id not in ce_scores]
+        if _unscored:
+            _pairs = [(query, (pt.payload.get('text', '') or '')[:512]) for pt in _unscored]
+            _extra_scores = reranker.predict(_pairs, show_progress_bar=False)
+            for pt, s in zip(_unscored, _extra_scores):
+                ce_scores[pt.id] = float(s)
+                _extra_scored_ids.add(pt.id)
+    if ce_scores:
+        _best_ce = max(ce_scores.values())
+        _ce_floor = _best_ce - CE_CONTEXT_MARGIN
+        _ce_floor_extra = _best_ce - CE_EXTRA_MARGIN
+        # Authority-injected points get a wider CE margin — they were selected
+        # as canonical pages for the query type, so the CE model (trained on
+        # English MS MARCO) should not veto them as aggressively.
+        _ce_floor_authority = _best_ce - (CE_EXTRA_MARGIN + 0.10)
+        diverse = [
+            pt for pt in diverse
+            if (pt.id in _authority_ids and ce_scores.get(pt.id, -999) >= _ce_floor_authority)
+            or (pt.id in _extra_scored_ids and pt.id not in _authority_ids
+                and ce_scores.get(pt.id, -999) >= _ce_floor_extra)
+            or (pt.id not in _extra_scored_ids and ce_scores.get(pt.id, -999) >= _ce_floor)
+            or (_query_asks_semester_dates(query)
+                and pt.payload.get('content_kind') == 'calendar_event')
+        ]
+
+    # Absolute CE floor: prune docs scoring below this regardless of relative
+    # margin — prevents low-quality docs flooding context when scores cluster.
+    CE_ABS_FLOOR = float(os.getenv("CE_ABS_FLOOR", "0.20"))
+    if ce_scores:
+        diverse = [pt for pt in diverse
+                   if ce_scores.get(pt.id, -999) >= CE_ABS_FLOOR
+                   or (_query_asks_semester_dates(query)
+                       and pt.payload.get('content_kind') == 'calendar_event')]
+
+    # Reorder final results by CE score (highest first) so the LLM sees
+    # the most relevant chunk first — critical for small models that struggle
+    # to extract key info from long, noisy contexts.
+    if ce_scores:
+        diverse.sort(key=lambda pt: -ce_scores.get(pt.id, -999))
+
     docs = [_point_to_doc(pt) for pt in diverse]
-    print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs returned)")
+    # Attach max CE score for off-topic gating (accessible but doesn't change the list type)
+    max_ce = max(ce_scores.values()) if ce_scores else None
+    docs = _SearchResults(docs)
+    docs.max_ce_score = max_ce
+    print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
     return docs
 
 
@@ -1777,24 +1954,29 @@ def format_context(documents: list[dict]) -> str:
 def ask_ollama(prompt: str, context: str, stream: bool = False) -> str:
     """Pošle dotaz do Ollama a vrátí odpověď. Při stream=True tiskne tokeny průběžně."""
     
-    system_prompt = """Jsi AI asistent Fakulty aplikované informatiky UTB.
+    system_prompt = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
 
-Odpovídej pouze na základě poskytnutého kontextu.
-Pokud odpověď v kontextu není, řekni:
-"Na tuto otázku nemám v databázi dostatek informací."
-
-Pokud je odpověď seznam (např. předměty),
-vypiš položky přesně tak jak jsou uvedeny v kontextu.
-
-Historické informace ignoruj, pokud je v kontextu uvedena aktuální osoba nebo aktuální stav."""
+ZÁSADY:
+1. Odpovídej VÝHRADNĚ na základě poskytnutého kontextu. Nepoužívej vlastní znalosti.
+2. Pokud se dotaz netýká FAI, UTB ani studia (např. počasí, sport, politika), odpověz:
+   "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia."
+3. Pokud odpověď v kontextu není nebo je nejasná, odpověz:
+   "Na tuto otázku nemám v databázi dostatek informací."
+4. Pokud kontext obsahuje data z více studijních programů a uživatel neupřesnil který,
+   zeptej se na upřesnění a vypiš dostupné programy z kontextu.
+5. U otázek na data, termíny a deadliny cituj přesný řádek ze zdroje.
+   Nekombinuj, nezaokrouhluj a nepřepočítávej data.
+6. Pokud je odpověď seznam (např. předměty), vypiš položky přesně tak jak jsou v kontextu.
+7. Historické informace ignoruj, pokud je v kontextu uveden aktuální stav.
+8. Neodpovídej na základě slabých nebo nejasných důkazů. Raději řekni, že nemáš dost informací."""
 
     user_message = f"""KONTEXT Z DATABÁZE FAI:
 {context}
 
 ---
-DOTAZ UŽIVATELE: {prompt}
+DOTAZ: {prompt}
 
-Odpověz na základě kontextu výše. Kontext nezmiňuj."""
+Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
 
     chat_url = OLLAMA_URL.replace("/api/generate", "/api/chat")
     payload = {
@@ -1859,31 +2041,40 @@ Odpověz na základě kontextu výše. Kontext nezmiňuj."""
         return f"❌ Chyba: {e}"
 
 
-def is_query_relevant(query: str) -> bool:
-    """Rychlá kontrola relevance pomocí dense cosine similarity (limit=1, bez payloadu)."""
-    dense_vec = embedding_model.encode([query]).tolist()[0]
-    results = client.query_points(
-        collection_name=COLLECTION_NAME,
-        query=dense_vec,
-        using="dense",
-        limit=1,
-        score_threshold=MIN_DENSE_SIMILARITY,
-        with_payload=False
-    )
-    return len(results.points) > 0
-
-
 def chat(user_input: str) -> tuple[str, list[dict]]:
     """Hlavní RAG funkce - vyhledá dokumenty a vygeneruje odpověď."""
 
-    # 1. Zkontroluj relevanci pomocí dense similarity — pokud nic nesedí, nevolej LLM
-    if not is_query_relevant(user_input):
-        return "Na tuto otázku nemám v databázi dostatek informací.", []
-
-    # 2. Vyhledej relevantní dokumenty (hybrid search)
+    # 1. Vyhledej relevantní dokumenty (hybrid search + CE reranking)
     documents = search_documents(user_input)
 
-    # 3. Vytvoř kontext a zavolej LLM
+    # 2. Off-topic gate: if the best CE reranker score is below threshold,
+    #    the query is unrelated to FAI content — skip LLM call entirely.
+    max_ce = getattr(documents, 'max_ce_score', None)
+    if max_ce is not None and max_ce < MIN_CE_RELEVANCE:
+        return "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.", []
+    if not documents:
+        return "Na tuto otázku nemám v databázi dostatek informací.", []
+
+    # 3. Ambiguity check: if user asks for a subject list but didn't specify
+    #    a programme, ask to clarify.  Without a programme we can't return
+    #    a meaningful subject list regardless of what the retriever found.
+    if _query_asks_subject_list(user_input) and not _query_program(user_input):
+        # Collect programmes from results (any doc type), fall back to global list
+        programmes = {d.get('program') for d in documents if d.get('program')}
+        if len(programmes) < 2:
+            # Results don't have enough programme diversity — use the global list
+            # filtered by degree level when available
+            degree = _query_degree_level(user_input)
+            programmes = set(_FAI_PROGRAMS)
+        if programmes:
+            prog_list = '\n'.join(f"- {p}" for p in sorted(programmes))
+            return (
+                f"Na FAI existuje více studijních programů. "
+                f"Upřesněte prosím, který program máte na mysli:\n{prog_list}",
+                documents,
+            )
+
+    # 4. Vytvoř kontext a zavolej LLM
     context = format_context(documents)
     answer = ask_ollama(user_input, context)
 
@@ -1918,16 +2109,43 @@ def main():
         print("\n🔍 Hledám relevantní informace...")
         _t_query = time.perf_counter()
 
-        # Relevance gate (same as chat() but we stream the answer ourselves)
-        _t = time.perf_counter()
-        relevant = is_query_relevant(user_input)
-        print(f"   ⏱ relevance check: {time.perf_counter()-_t:.2f}s")
-        if not relevant:
+        documents = search_documents(user_input)
+
+        # CE-based off-topic gate
+        max_ce = getattr(documents, 'max_ce_score', None)
+        if max_ce is not None and max_ce < MIN_CE_RELEVANCE:
+            answer = "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia."
+            sources = []
+            print(f"\n🤖 Asistent: {answer}  (max_ce={max_ce:.2f})")
+        elif not documents:
             answer = "Na tuto otázku nemám v databázi dostatek informací."
             sources = []
             print(f"\n🤖 Asistent: {answer}")
+        elif _query_asks_subject_list(user_input) and not _query_program(user_input):
+            programmes = {d.get('program') for d in documents if d.get('program')}
+            if len(programmes) < 2:
+                programmes = set(_FAI_PROGRAMS)
+            if programmes:
+                prog_list = '\n'.join(f"- {p}" for p in sorted(programmes))
+                answer = (
+                    f"Na FAI existuje více studijních programů. "
+                    f"Upřesněte prosím, který program máte na mysli:\n{prog_list}"
+                )
+                sources = documents
+                print(f"\n🤖 Asistent: {answer}")
+            else:
+                # No programmes known — proceed to LLM
+                context = format_context(documents)
+                _ctx_chars = len(context)
+                print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")
+                _t = time.perf_counter()
+                print(f"\n🤖 Asistent: ", end="", flush=True)
+                answer = ask_ollama(user_input, context, stream=True)
+                if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
+                    print(answer)
+                print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
+                sources = documents
         else:
-            documents = search_documents(user_input)
             context = format_context(documents)
             _ctx_chars = len(context)
             print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")

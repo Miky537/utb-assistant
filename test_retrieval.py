@@ -62,7 +62,7 @@ TESTS = [
         "query": "Jaké bude zítra počasí v Praze?",
         "source_must_include": [],
         "source_must_not_dominate": None,
-        "answer_must_contain": ["nemám"],
+        "answer_must_contain": ["pouze na otázky"],
         "answer_must_not_contain": [],
         "full_only": True,
     },
@@ -206,7 +206,7 @@ TESTS = [
     {
         "name": "Harmonogram — zkouškové období ZS",
         "query": "Kdy je zkouškové období zimního semestru?",
-        "source_must_include": [("source", "mdocs_34704")],  # exam-period notice PDF
+        "source_must_include": [("source", "mdocs_33")],  # calendar PDF (mdocs_33449 or mdocs_33568)
         "source_must_not_dominate": None,
         "answer_must_contain": [],
         "answer_must_not_contain": [],
@@ -502,7 +502,7 @@ TESTS = [
         "query": "Jaké je dnes počasí v Praze?",
         "source_must_include": [],
         "source_must_not_dominate": None,
-        "answer_must_contain": ["nemám"],      # "nemám dostatek informací"
+        "answer_must_contain": ["pouze na otázky"],
         "answer_must_not_contain": [],
         "full_only": True,                     # skip retrieval check; only answer matters
     },
@@ -511,7 +511,7 @@ TESTS = [
         "query": "Jak uvařit svíčkovou?",
         "source_must_include": [],
         "source_must_not_dominate": None,
-        "answer_must_contain": ["nemám"],
+        "answer_must_contain": ["pouze na otázky"],
         "answer_must_not_contain": [],
         "full_only": True,
     },

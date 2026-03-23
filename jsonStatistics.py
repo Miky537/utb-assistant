@@ -215,7 +215,40 @@ def _extract_html_headings(raw_html: str) -> list[str]:
     if not raw_html:
         return []
     soup = BeautifulSoup(raw_html, 'html.parser')
-    return [tag.get_text(strip=True) for tag in soup.find_all(['h2', 'h3']) if tag.get_text(strip=True)]
+    return [tag.get_text(separator=' ', strip=True) for tag in soup.find_all(['h2', 'h3']) if tag.get_text(strip=True)]
+
+
+def _split_html_by_headings(raw_html: str) -> list[dict]:
+    """Split HTML into sections delimited by h2/h3 headings.
+
+    Returns list of {'heading': str, 'text': str} dicts.
+    The first section may have heading='' if content precedes the first heading.
+    """
+    if not raw_html:
+        return []
+
+    # Split just before each <h2...> or <h3...> opening tag
+    parts = re.split(r'(?i)(?=<h[23][\s>])', raw_html)
+
+    sections = []
+    for part in parts:
+        if not part.strip():
+            continue
+
+        # Extract heading if this part starts with one
+        heading_match = re.match(r'(?i)<h[23][^>]*>(.*?)</h[23]\s*>', part, re.DOTALL)
+        if heading_match:
+            heading = clean_html(heading_match.group(1)).strip()
+            body = part[heading_match.end():]
+        else:
+            heading = ''
+            body = part
+
+        text = clean_html(body).strip()
+        if text or heading:
+            sections.append({'heading': heading, 'text': text})
+
+    return sections
 
 
 def _strip_html_tables(raw_html: str) -> str:
@@ -224,7 +257,7 @@ def _strip_html_tables(raw_html: str) -> str:
 
 
 def clean_html(text: str) -> str:
-    """Odstraní HTML tagy a vyčistí text."""
+    """Odstraní HTML tagy a vyčistí text, zachovává hranice odstavců."""
     if not text:
         return ""
     # Remove script and style blocks including their content
@@ -232,13 +265,25 @@ def clean_html(text: str) -> str:
     clean = re.sub(r'<style[^>]*>.*?</style>', ' ', clean, flags=re.IGNORECASE | re.DOTALL)
     # Remove HTML comments
     clean = re.sub(r'<!--.*?-->', ' ', clean, flags=re.DOTALL)
+    # Line breaks → newline
+    clean = re.sub(r'(?i)<br\s*/?>', '\n', clean)
+    # Block-level closing tags → paragraph boundary
+    clean = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n\n', clean)
+    # Remove inline formatting tags without adding a space so "2026/2<strong>7</strong>"
+    # becomes "2026/27" not "2026/2 7".
+    clean = re.sub(r'(?i)</?(?:strong|b|em|i|u|s|mark|span|a|abbr|cite|code|sup|sub)[^>]*>', '', clean)
+    # Remaining tags → space
     clean = re.sub(r'<[^>]+>', ' ', clean)
     clean = html.unescape(clean)
     clean = normalize_meta_fields(clean)
     # Remove WordPress shortcodes e.g. [gallery ids="1,2"] or [/gallery]
     clean = re.sub(r'\[/?[\w-]+[^\]]*\]', ' ', clean)
-    clean = re.sub(r'\s+', ' ', clean).strip()
-    return clean
+    # Collapse horizontal whitespace only, preserve newlines for paragraph structure
+    clean = re.sub(r'[ \t]+', ' ', clean)
+    clean = re.sub(r'\n\s*\n+', '\n\n', clean)
+    # Strip leading/trailing whitespace on each line
+    clean = '\n'.join(line.strip() for line in clean.split('\n'))
+    return clean.strip()
 
 
 def extract_usable_content(record: dict) -> dict | None:
@@ -309,6 +354,11 @@ def extract_usable_content(record: dict) -> dict | None:
         content_clean = clean_html(content_for_text)
         if content_clean and len(content_clean) > 20:
             result['content_parts'].append(('content', content_clean))
+        # Section-level split for pages with headings (enables per-section chunking)
+        if result['html_headings']:
+            sections = _split_html_by_headings(content_for_text)
+            if len(sections) > 1:
+                result['content_sections'] = sections
 
     # 3. Filtrovaný obsah — přidej pouze pokud přináší nový obsah (není duplikát)
     filtered = source.get('post_content_filtered', '')
