@@ -11,13 +11,25 @@ Požadavky:
     + běžící Ollama (ollama serve)
 """
 
+import functools
 import json
+import logging
 import os
 import re
 import time
 import unicodedata
+import warnings
 from pathlib import Path
 from typing import NamedTuple
+
+# Suppress noisy warnings from model internals (torch_dtype deprecation in
+# Jina's modeling code, flash_attn availability notice) — these are not
+# actionable and clutter startup output.
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+warnings.filterwarnings("ignore", message=".*torch_dtype.*")
+warnings.filterwarnings("ignore", message=".*flash_attn.*")
+logging.getLogger("transformers.modeling_utils").setLevel(logging.ERROR)
+
 import requests
 
 # Load .env file if present (python-dotenv not required — manual parse)
@@ -140,6 +152,7 @@ try:
         max_length=1024,
         trust_remote_code=True,
         model_kwargs={"dtype": "auto"},
+        tokenizer_kwargs={"fix_mistral_regex": True},
     )
     _RERANKER_AVAILABLE = True
     print(f"✅ Reranker: {RERANKER_MODEL} (device: {EMBEDDING_DEVICE})")
@@ -370,6 +383,7 @@ def _extract_program(title: str) -> str:
         return title.split("Studijní program:")[1].split("|")[0].strip()[:60]
     return ""
 
+@functools.lru_cache(maxsize=32)
 def _query_program(query: str) -> str:
     """
     Return the FAI programme name found in the query, or ''.
@@ -390,7 +404,9 @@ def _query_program(query: str) -> str:
         if not prog_tokens:
             continue
         matched = sum(
-            any(qt.startswith(t[:6]) or t.startswith(qt[:6]) for qt in q_tokens if len(qt) > 2)
+            any(qt.startswith(t[:6]) or t.startswith(qt[:6])
+                or _prefix_match_fuzzy(qt, t)
+                for qt in q_tokens if len(qt) > 2)
             for t in prog_tokens
         )
         if matched == 0:
@@ -402,6 +418,7 @@ def _query_program(query: str) -> str:
     return best_program if best_score[0] >= 0.6 or best_score[1] >= 2 else ""
 
 
+@functools.lru_cache(maxsize=32)
 def _query_study_year(query: str) -> int:
     normalized = _normalize_match_text(query)
     match = re.search(r'\b([1-6])\.?\s*roc', normalized)
@@ -422,7 +439,11 @@ def _query_study_year(query: str) -> int:
     return 0
 
 
+@functools.lru_cache(maxsize=32)
 def _query_asks_subject_list(query: str) -> bool:
+    # "zápis předmětů" is enrollment, not a subject-list query
+    if _query_has_any(query, ('zapis predm', 'predzapis predm', 'zapis do predm')):
+        return False
     if _query_has_any(query, (
         'jake jsou predmety',
         'jake predmety',
@@ -442,6 +463,7 @@ def _query_asks_subject_list(query: str) -> bool:
     )
 
 
+@functools.lru_cache(maxsize=32)
 def _query_looks_tabular(query: str) -> bool:
     q = _normalize_match_text(query)
     hints = (
@@ -554,10 +576,43 @@ def _payload_matches_study_year(payload: dict, study_year: int) -> bool:
     )
 
 
+@functools.lru_cache(maxsize=4096)
 def _normalize_match_text(text: str) -> str:
     normalized = unicodedata.normalize('NFKD', text or '')
     normalized = ''.join(ch for ch in normalized if not unicodedata.combining(ch))
     return normalized.lower()
+
+
+def _levenshtein(a: str, b: str) -> int:
+    """Levenshtein edit distance for short strings."""
+    if len(a) < len(b):
+        return _levenshtein(b, a)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a):
+        curr = [i + 1]
+        for j, cb in enumerate(b):
+            curr.append(min(
+                prev[j + 1] + 1,       # deletion
+                curr[j] + 1,            # insertion
+                prev[j] + (ca != cb),   # substitution
+            ))
+        prev = curr
+    return prev[-1]
+
+
+def _prefix_match_fuzzy(a: str, b: str) -> bool:
+    """Check if two tokens match via fuzzy prefix comparison.
+    Compares prefix pairs of length 4-7 allowing length diff <=1 and edit distance <=1.
+    Handles transpositions, insertions, and deletions in typos."""
+    if len(a) < 4 or len(b) < 4:
+        return False
+    for pa_len in range(4, min(8, len(a) + 1)):
+        for pb_len in range(max(4, pa_len - 1), min(pa_len + 2, len(b) + 1)):
+            if _levenshtein(a[:pa_len], b[:pb_len]) <= 1:
+                return True
+    return False
 
 
 def _payload_locator(payload: dict) -> str:
@@ -585,6 +640,7 @@ _specific_topic_vecs = None   # lazy — embedding_model not ready at import tim
 _SPECIFIC_TOPIC_THRESHOLD = 0.45
 
 
+@functools.lru_cache(maxsize=32)
 def _query_has_specific_topic(query: str) -> bool:
     """True when the query is semantically closer to a concrete agenda topic
     (stipendia, přijímací řízení, …) than to generic study-office navigation.
@@ -644,6 +700,7 @@ def _get_intent_vec(query: str):
     return _last_intent_vec
 
 
+@functools.lru_cache(maxsize=32)
 def _query_targets_study_office(query: str) -> bool:
     """True when the query targets the study office as its subject.
 
@@ -652,13 +709,17 @@ def _query_targets_study_office(query: str) -> bool:
     without embedding false-positives for generic FAI queries.
     """
     normalized = _normalize_match_text(query)
-    # "studijn" matches studijní/studijního/studijnímu/studijním/studijním
+    # "studijn" matches studijní/studijního/studijnímu/studijním
     # "oddeleni" matches oddělení/oddělením (all forms)
     if 'studijn' in normalized and 'oddeleni' in normalized:
+        return True
+    # "na studijní" / "dojít na studijní" — colloquial shorthand for studijní oddělení
+    if re.search(r'\bna studijn', normalized):
         return True
     return _query_has_any(query, ('student affairs', 'studium@fai.utb.cz'))
 
 
+@functools.lru_cache(maxsize=32)
 def _query_asks_office_hours(query: str) -> bool:
     """True when the query asks about opening hours or when to visit."""
     global _office_hours_vecs
@@ -679,6 +740,7 @@ def _query_asks_contact(query: str) -> bool:
     return _query_has_any(query, ('studium@fai.utb.cz', 'it@fai.utb.cz', 'kontakt'))
 
 
+@functools.lru_cache(maxsize=32)
 def _query_mentions_temporary_period(query: str) -> bool:
     return _query_has_any(query, (
         'prazdnin',
@@ -708,9 +770,11 @@ _SEMESTER_SUBJECT_KEYWORDS = frozenset({
     'zimni', 'letni', 'semestr', 'akademicky', 'rok', 'vyuka',
     'zkouskove', 'zapoctove', 'harmonogram',
     'odpada', 'prazdniny', 'promoce',
+    'zapis', 'predzapis', 'predmet',
 })
 
 
+@functools.lru_cache(maxsize=32)
 def _query_asks_semester_dates(query: str) -> bool:
     """Return True when the query is asking about semester/academic-year schedule dates."""
     normalized = _normalize_match_text(query)
@@ -734,6 +798,7 @@ def _query_targets_admissions(query: str) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=32)
 def _query_degree_level(query: str) -> str:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in ('magister', 'magist', 'navazujic', 'navaz')):
@@ -793,6 +858,7 @@ def _payload_page_distance_penalty(payload: dict, study_year: int) -> int:
     return abs(page_number - study_year)
 
 
+@functools.lru_cache(maxsize=32)
 def _admissions_target_path(query: str) -> str:
     if not _query_targets_admissions(query):
         return ''
@@ -803,6 +869,7 @@ def _admissions_target_path(query: str) -> str:
     }.get(_query_degree_level(query), '/studium/prijimaci-rizeni/')
 
 
+@functools.lru_cache(maxsize=32)
 def _study_office_target_path(query: str) -> str:
     if not _query_targets_study_office(query):
         return ''
@@ -1102,6 +1169,42 @@ def _load_study_office_authority_points(query: str) -> list:
     return sorted(collected, key=_authority_key)
 
 
+def _query_targets_stipendia(query: str) -> bool:
+    """True when the query is about scholarships (stipendia).
+
+    Stipendia pages live under /studium/studijni-oddeleni/stipendia/ but
+    queries rarely mention "studijní oddělení", so the generic study-office
+    detection misses them.  This keyword check fills the gap.
+    """
+    normalized = _normalize_match_text(query)
+    return 'stipend' in normalized
+
+
+def _load_stipendia_authority_points(query: str) -> list:
+    """Inject stipendia pages from the study-office cache for scholarship queries."""
+    if not _query_targets_stipendia(query):
+        return []
+
+    collected = []
+    for point in _CACHED_STUDY_OFFICE_POINTS:
+        payload = point.payload or {}
+        source = payload.get('source', '')
+        if '/stipendia/' not in source and '/ubytovaci-stipendium/' not in source:
+            continue
+        collected.append(point)
+
+    # Sort: stipendia-specific pages first, then by chunk_index
+    def _key(pt):
+        p = pt.payload or {}
+        src = p.get('source', '')
+        # Prefer the main stipendia page, then ubytovací stipendium
+        specificity = 0 if '/stipendia/' in src else 1
+        chunk = int(p.get('chunk_index', 0) or 0)
+        return (specificity, chunk)
+
+    return sorted(collected, key=_key)
+
+
 def _load_admissions_authority_points(query: str) -> list:
     target_path = _admissions_target_path(query)
     if not target_path:
@@ -1175,6 +1278,9 @@ def _load_program_authority_points(query: str) -> list:
 
     def _authority_key(point) -> tuple[int, int, int, int, int, int, int, int]:
         payload = point.payload or {}
+        # Scraped program overview chunks get top priority (0); PDFs next (1); other web (2)
+        is_overview = payload.get('document_kind') == 'study_program'
+        source_penalty = 0 if is_overview else (1 if payload.get('source_type') == 'pdf' else 2)
         study_year_penalty = 0 if _payload_matches_study_year(payload, study_year) else 1
         form_penalty = _payload_study_form_penalty(payload, query)
         page_penalty = _payload_page_distance_penalty(payload, study_year)
@@ -1182,12 +1288,48 @@ def _load_program_authority_points(query: str) -> list:
         if subject_list_query:
             subject_penalty = 0 if payload.get('content_kind') not in ('pdf_table_row', 'html_table_row') else 1
         title_penalty = 0 if 'studijni program:' in _normalize_match_text(payload.get('title', '')) else 1
-        pdf_penalty = 0 if payload.get('source_type') == 'pdf' else 1
         year_penalty = -_payload_year_start(payload)
         chunk_penalty = int(payload.get('chunk_index', 0) or 0)
-        return study_year_penalty, form_penalty, page_penalty, subject_penalty, title_penalty, pdf_penalty, year_penalty, chunk_penalty
+        return source_penalty, study_year_penalty, form_penalty, page_penalty, subject_penalty, title_penalty, year_penalty, chunk_penalty
 
     return sorted(collected, key=_authority_key)
+
+
+@functools.lru_cache(maxsize=32)
+def _query_asks_program_list(query: str) -> bool:
+    """Detect queries asking for a list of study programs at FAI."""
+    q = _normalize_match_text(query)
+    # "jaké programy", "které obory", "nabízí FAI", "studovat na FAI", etc.
+    has_program_word = any(kw in q for kw in (
+        'program', 'obor', 'studovat', 'studium', 'nabiz', 'nabid',
+        'moznost', 'mozno', 'specializac',
+    ))
+    has_list_intent = any(kw in q for kw in (
+        'jake', 'jaky', 'ktere', 'vsechny', 'seznam', 'nabiz', 'nabid',
+        'prehled', 'mozno', 'moznost', 'co se da', 'co lze', 'co mohu',
+        'vyber', 'existuj',
+    ))
+    has_fai = any(kw in q for kw in ('fai', 'fakult', 'utb'))
+    return has_program_word and (has_list_intent or has_fai)
+
+
+def _load_program_list_authority_points(query: str) -> list:
+    """Return all scraped program overview chunks for 'list programs' queries."""
+    if not _query_asks_program_list(query):
+        return []
+    # Also skip if the user asks about a specific program — they want detail, not list
+    if _query_program(query):
+        return []
+    degree_level = _query_degree_level(query)
+    collected = []
+    for point in _CACHED_PROGRAM_POINTS:
+        payload = point.payload or {}
+        if payload.get('document_kind') != 'study_program':
+            continue
+        if degree_level and not _payload_matches_degree_level(payload, degree_level):
+            continue
+        collected.append(point)
+    return collected
 
 
 def _load_academic_calendar_authority_points(query: str = '') -> list:
@@ -1522,8 +1664,10 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     ranked_points = sorted(all_candidates, key=lambda point: _candidate_sort_key(query, point, ce_scores))
     _authority_lists = [
         _load_study_office_authority_points(query),
+        _load_stipendia_authority_points(query),
         _load_admissions_authority_points(query),
         _load_program_authority_points(query),
+        _load_program_list_authority_points(query),
     ]
     _authority_ids = {pt.id for lst in _authority_lists for pt in lst}
     ranked_points = _merge_unique_points(
@@ -1558,6 +1702,10 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     q_prog_key = _prog_key(q_program)
 
     _is_cal_query = _query_asks_semester_dates(query)
+    _is_program_list_query = _query_asks_program_list(query) and not q_program
+    # For "list all programs" queries, raise the result limit to fit all programs
+    if _is_program_list_query:
+        n_results = max(n_results, 20)
     seen_sources:  dict[str, int] = {}
     seen_programs: dict[str, int] = {}
     diverse = []
@@ -1572,8 +1720,10 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         if seen_sources.get(source, 0) >= source_cap:
             continue
         # The queried programme gets n_results slots; all others share MAX_PER_PROGRAM
+        # Program overview chunks bypass the per-programme cap only for program-list queries
         cap = n_results if (q_prog_key and prog_key == q_prog_key) else MAX_PER_PROGRAM
-        if prog_key and seen_programs.get(prog_key, 0) >= cap:
+        is_overview = _is_program_list_query and (point.payload or {}).get('document_kind') == 'study_program'
+        if prog_key and not is_overview and seen_programs.get(prog_key, 0) >= cap:
             continue
 
         seen_sources[source]   = seen_sources.get(source, 0) + 1
@@ -1824,6 +1974,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     # that confuses the small LLM.
     # First, CE-score any diversity survivors that weren't in the original
     # reranking pool, so pruning can evaluate ALL candidates (not just top-N).
+    _pre_ce_diverse = list(diverse)   # snapshot before CE pruning (for safety net)
     CE_CONTEXT_MARGIN = float(os.getenv("CE_CONTEXT_MARGIN", "0.25"))
     CE_EXTRA_MARGIN   = float(os.getenv("CE_EXTRA_MARGIN", "0.35"))
     _extra_scored_ids: set = set()
@@ -1858,9 +2009,17 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     CE_ABS_FLOOR = float(os.getenv("CE_ABS_FLOOR", "0.20"))
     if ce_scores:
         diverse = [pt for pt in diverse
-                   if ce_scores.get(pt.id, -999) >= CE_ABS_FLOOR
+                   if pt.id in _authority_ids
+                   or ce_scores.get(pt.id, -999) >= CE_ABS_FLOOR
                    or (_query_asks_semester_dates(query)
                        and pt.payload.get('content_kind') == 'calendar_event')]
+
+    # Safety net: CE pruning must never drop ALL candidates when the
+    # pre-pruning list was non-empty.  Keep the single best-scoring doc
+    # so the LLM always gets at least some context for on-topic queries.
+    if not diverse and _pre_ce_diverse:
+        _best_survivor = max(_pre_ce_diverse, key=lambda pt: ce_scores.get(pt.id, -999))
+        diverse = [_best_survivor]
 
     # Reorder final results by CE score (highest first) so the LLM sees
     # the most relevant chunk first — critical for small models that struggle
@@ -1868,9 +2027,18 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     if ce_scores:
         diverse.sort(key=lambda pt: -ce_scores.get(pt.id, -999))
 
+    # If only the safety-net survivor remains and its score is weak, return empty
+    # — prevents LLM fabrication from a single irrelevant doc.
+    if len(diverse) == 1 and ce_scores:
+        sole_score = ce_scores.get(diverse[0].id, -999)
+        if sole_score < CE_ABS_FLOOR:
+            diverse = []
+
     docs = [_point_to_doc(pt) for pt in diverse]
-    # Attach max CE score for off-topic gating (accessible but doesn't change the list type)
-    max_ce = max(ce_scores.values()) if ce_scores else None
+    # Attach max CE score of *surviving* docs for off-topic gating
+    surviving_ids = {pt.id for pt in diverse}
+    surviving_scores = [v for k, v in ce_scores.items() if k in surviving_ids]
+    max_ce = max(surviving_scores) if surviving_scores else None
     docs = _SearchResults(docs)
     docs.max_ce_score = max_ce
     print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
@@ -1988,7 +2156,10 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
         "stream": stream,
         "options": {
             "temperature": 0.1,
-            "num_predict": 600,
+            "num_predict": 800,
+            "num_ctx": 8192,
+            "top_p": 0.9,
+            "repeat_penalty": 1.1,
         }
     }
 

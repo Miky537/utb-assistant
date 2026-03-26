@@ -1639,6 +1639,15 @@ def _try_split_person_history(text: str, page_title: str) -> list[dict] | None:
 
 def _build_document_chunks(doc: dict) -> list[dict]:
     raw_chunks = []
+
+    # ── Prebuilt chunks (e.g. scraped study programs) — no further splitting ─
+    if doc.get('_prebuilt_chunk'):
+        return [{
+            'suffix': 'chunk_0',
+            'text': doc.get('text', ''),
+            'meta': {'content_kind': doc.get('document_kind', 'content')},
+        }]
+
     prefix = _build_chunk_prefix(doc)
 
     # ── Calendar PDF: structured event chunks ──────────────────────────────
@@ -2132,6 +2141,17 @@ def main():
     all_documents = []
     all_documents.extend(load_web_content(Path(args.content)))
     all_documents.extend(load_pdfs(Path(args.pdfs)))
+
+    # Scrape study programs from UTB website
+    try:
+        from scrape_programs import build_program_chunks
+        print("\n🎓 Stahuji studijní programy z UTB...")
+        program_docs = build_program_chunks()
+        all_documents.extend(program_docs)
+        print(f"   Načteno studijních programů: {len(program_docs)}")
+    except Exception as e:
+        print(f"⚠️  Nepodařilo se stáhnout studijní programy: {e}")
+        print("   (pokračuji bez nich)")
 
     if not all_documents:
         print("❌ Žádné dokumenty k zpracování!")
