@@ -20,10 +20,15 @@ import hashlib
 import json
 import os
 import re
+import sys
 import unicodedata
 from multiprocessing import Pool, cpu_count
-import sys
 import uuid
+
+# Fix Windows console encoding for emoji/Unicode output
+if sys.platform == "win32" and sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse, unquote
@@ -105,7 +110,7 @@ TABLE_GROUP_MAX_ROWS = 15  # HTML tables with ≤ this many rows get one group c
 
 MIN_CONTENT_LENGTH = 100
 CHUNK_SCHEMA_VERSION = 2
-PDF_CACHE_VERSION = 2
+PDF_CACHE_VERSION = 3
 
 INDEXABLE_WEB_POST_TYPES = {
     "page",
@@ -186,9 +191,9 @@ def clean_text(text: str, preserve_lines: bool = False, keep_pipes: bool = False
     # "2026/2 7" → "2026/27",  "2025/2 6" → "2025/26", etc.
     text = re.sub(r'(\d{4})/(\d)\s+(\d)\b', r'\1/\2\3', text)
     # Always allow "/" so "2026/27" and "2026/2027" survive stripping.
-    allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\/áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
+    allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\/\*\#\[\]áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
     if keep_pipes:
-        allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\|\/#%áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
+        allowed = r'[^\w\s\.\,\!\?\-\:\;\(\)\@\+\|\/#%\*\[\]áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]'
     text = re.sub(allowed, ' ', text)
     if preserve_lines:
         text = re.sub(r'[ \t]+', ' ', text)
@@ -1128,12 +1133,164 @@ def _extract_section_heading(text: str) -> str:
     return ""
 
 
+def _detect_char_style(fontname: str) -> tuple[bool, bool]:
+    """Return (is_bold, is_italic) from a PDF fontname string."""
+    fn = fontname.lower()
+    is_bold = 'bold' in fn or fn.endswith('bd') or ',bold' in fn or '-bd' in fn
+    # Avoid false positives: "ArialMT" contains "it" but is not italic.
+    # Check for known italic patterns only.
+    is_italic = ('italic' in fn or 'oblique' in fn
+                 or fn.endswith('-it') or ',italic' in fn
+                 or 'bolditalic' in fn)
+    return is_bold, is_italic
+
+
+def _is_red_color(color) -> bool:
+    """True if the non_stroking_color looks red (RGB with high R, low G/B)."""
+    if not color or not isinstance(color, (list, tuple)):
+        return False
+    if len(color) >= 3:
+        r, g, b = color[0], color[1], color[2]
+        return r > 0.7 and g < 0.3 and b < 0.3
+    return False
+
+
+def _extract_text_with_formatting(page) -> str:
+    """Reconstruct page text from character-level data with markdown formatting.
+
+    Adds **bold**, *italic*, ## headings (from font size), and [DŮLEŽITÉ]
+    for red text.  Falls back to page.extract_text() when chars are unavailable.
+    """
+    chars = page.chars
+    if not chars:
+        return page.extract_text() or ''
+
+    # --- Detect body font size (most common size) ---
+    size_counts: dict[float, int] = {}
+    for c in chars:
+        sz = round(c.get('size', 0), 1)
+        size_counts[sz] = size_counts.get(sz, 0) + 1
+    body_size = max(size_counts, key=size_counts.get) if size_counts else 12.0
+
+    # --- Compute average character width for space detection ---
+    widths = [c['x1'] - c['x0'] for c in chars if c['x1'] > c['x0']]
+    avg_char_w = sum(widths) / len(widths) if widths else 6.0
+
+    # --- Sort chars by reading order (top-to-bottom, left-to-right) ---
+    # Round top to group chars on the same baseline
+    line_height = body_size * 1.2
+    sorted_chars = sorted(chars, key=lambda c: (round(c['top'] / max(line_height * 0.5, 1)) , c['x0']))
+
+    # --- Group chars into runs (same style, same line) ---
+    runs: list[dict] = []  # {'text': str, 'bold': bool, 'italic': bool, 'size': float, 'red': bool, 'top': float, 'x0': float, 'x1': float}
+    prev_char = None
+
+    for c in sorted_chars:
+        c_text = c.get('text', '')
+        if not c_text:
+            continue
+        c_bold, c_italic = _detect_char_style(c.get('fontname', ''))
+        c_size = round(c.get('size', 0), 1)
+        c_red = _is_red_color(c.get('non_stroking_color'))
+        c_top = c['top']
+
+        # Detect line break (y jump)
+        new_line = False
+        if prev_char is not None and abs(c_top - prev_char['top']) > line_height * 0.5:
+            new_line = True
+
+        # Detect word gap (x jump on same line)
+        needs_space = False
+        if prev_char is not None and not new_line:
+            gap = c['x0'] - prev_char['x1']
+            if gap > avg_char_w * 0.3:
+                needs_space = True
+
+        # Check if style changed or line break
+        style_match = (runs and not new_line
+                       and runs[-1]['bold'] == c_bold
+                       and runs[-1]['italic'] == c_italic
+                       and runs[-1]['size'] == c_size
+                       and runs[-1]['red'] == c_red)
+
+        if style_match:
+            if needs_space:
+                runs[-1]['text'] += ' '
+            runs[-1]['text'] += c_text
+            runs[-1]['x1'] = c['x1']
+        else:
+            if new_line and runs:
+                runs.append({'text': '\n', 'bold': False, 'italic': False,
+                             'size': body_size, 'red': False,
+                             'top': c_top, 'x0': 0, 'x1': 0})
+            if needs_space and runs and runs[-1]['text'] != '\n':
+                runs[-1]['text'] += ' '
+            runs.append({
+                'text': c_text,
+                'bold': c_bold,
+                'italic': c_italic,
+                'size': c_size,
+                'red': c_red,
+                'top': c_top,
+                'x0': c['x0'],
+                'x1': c['x1'],
+            })
+
+        prev_char = c
+
+    # --- Apply markdown markers to each run ---
+    parts: list[str] = []
+    for run in runs:
+        text = run['text']
+        if text == '\n':
+            parts.append('\n')
+            continue
+
+        stripped = text.strip()
+        if not stripped:
+            parts.append(text)
+            continue
+
+        # Heading detection (font size larger than body)
+        is_heading = False
+        if run['size'] >= body_size * 1.4 and len(stripped) >= 2:
+            is_heading = True
+            stripped = '# ' + stripped
+        elif run['size'] >= body_size * 1.15 and len(stripped) >= 2:
+            is_heading = True
+            stripped = '## ' + stripped
+
+        # Red text warning
+        if run['red'] and not is_heading:
+            stripped = '[DŮLEŽITÉ] ' + stripped
+
+        # ALLCAPS detection (treat as bold if 3+ alpha chars all uppercase)
+        alpha_chars = [ch for ch in stripped if ch.isalpha()]
+        is_allcaps = len(alpha_chars) >= 3 and all(ch.isupper() for ch in alpha_chars)
+
+        # Bold / italic markers (skip for headings — they're already marked)
+        if not is_heading:
+            if (run['bold'] and run['italic']) or (run['bold'] and is_allcaps):
+                stripped = f'***{stripped}***'
+            elif run['bold'] or is_allcaps:
+                stripped = f'**{stripped}**'
+            elif run['italic']:
+                stripped = f'*{stripped}*'
+
+        # Preserve leading/trailing whitespace from original
+        leading = text[:len(text) - len(text.lstrip())]
+        trailing = text[len(text.rstrip()):]
+        parts.append(leading + stripped + trailing)
+
+    return ''.join(parts)
+
+
 def _extract_page_payload(page, page_number: int) -> dict:
     """Extract narrative text and structured table rows from one PDF page."""
     try:
         table_objects = page.find_tables()
     except Exception:
-        plain_text = clean_text(page.extract_text() or '', preserve_lines=True, keep_pipes=True)
+        plain_text = clean_text(_extract_text_with_formatting(page), preserve_lines=True, keep_pipes=True)
         return {
             'page_number': page_number,
             'text': plain_text,
@@ -1142,7 +1299,7 @@ def _extract_page_payload(page, page_number: int) -> dict:
         }
 
     if not table_objects:
-        plain_text = clean_text(page.extract_text() or '', preserve_lines=True, keep_pipes=True)
+        plain_text = clean_text(_extract_text_with_formatting(page), preserve_lines=True, keep_pipes=True)
         return {
             'page_number': page_number,
             'text': plain_text,
@@ -1163,7 +1320,7 @@ def _extract_page_payload(page, page_number: int) -> dict:
                 for bbox in table_bboxes
             )
         )
-        non_table_text = clean_text(non_table.extract_text() or '', preserve_lines=True, keep_pipes=True)
+        non_table_text = clean_text(_extract_text_with_formatting(non_table), preserve_lines=True, keep_pipes=True)
         if non_table_text:
             narrative_text = non_table_text
             parts.append(non_table_text)
@@ -1186,7 +1343,10 @@ def _extract_page_payload(page, page_number: int) -> dict:
         except Exception:
             pass
 
-    page_text = '\n\n'.join(parts) if parts else clean_text(page.extract_text() or '', preserve_lines=True, keep_pipes=True)
+    # Always use formatted text for the main 'text' field (preserves bold/italic/headings).
+    # The table-extracted 'parts' text is a fallback only when char-level extraction fails.
+    formatted_text = clean_text(_extract_text_with_formatting(page), preserve_lines=True, keep_pipes=True)
+    page_text = formatted_text if formatted_text.strip() else ('\n\n'.join(parts) if parts else '')
     return {
         'page_number': page_number,
         'text': page_text,
@@ -1801,7 +1961,8 @@ def _build_document_chunks(doc: dict) -> list[dict]:
         is_web = doc.get('source_type') != 'pdf'
         if is_web and len(rows) <= TABLE_GROUP_MAX_ROWS:
             # Small web table → one self-contained group chunk with all rows
-            rows_body = '\n'.join(
+            # Prefer Markdown table format (preserves row/column structure for LLM)
+            rows_body = table.get('markdown_table') or '\n'.join(
                 row.get('labeled_text') or row.get('text', '')
                 for row in rows
                 if row.get('labeled_text') or row.get('text', '')

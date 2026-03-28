@@ -7,7 +7,11 @@ __pycache__/
 *.pyc
 *.cache.txt
 *.cache.json
+.authority_cache.json
 pdf_error_info.txt
+*.log
+_retrieval_sweep.txt
+test_logs/
 
 # Konfigurace prostředí (může obsahovat hesla/tokeny)
 .env
@@ -16,6 +20,7 @@ pdf_error_info.txt
 rag_database/
 rag_database_clean/
 qdrant_database/
+qdrant_storage/
 
 # Velký Elasticsearch export (>50 MB, generovaný ze zdroje)
 utb-fai-*.json

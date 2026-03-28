@@ -13,8 +13,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 # Konfigurace
-INPUT_FILE = "fai_analysis_output/pdf_urls.txt"
-OUTPUT_DIR = "downloaded_pdfs"
+_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+INPUT_FILE = os.path.join(_PROJECT_ROOT, "fai_analysis_output/pdf_urls.txt")
+OUTPUT_DIR = os.path.join(_PROJECT_ROOT, "downloaded_pdfs")
 MAX_WORKERS = 5  # Počet paralelních stahování
 TIMEOUT = 30  # Timeout pro stahování v sekundách
 CHUNK_SIZE = 8192  # Velikost chunků pro stahování

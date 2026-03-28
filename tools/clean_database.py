@@ -13,6 +13,9 @@ Požadavky:
 import argparse
 import hashlib
 import json
+import os
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import re
 import sys
 import uuid
@@ -322,9 +325,11 @@ def test_search(client: QdrantClient, dense_model: SentenceTransformer,
 
 def main():
     parser = argparse.ArgumentParser(description='Rebuild clean RAG database (Qdrant)')
-    parser.add_argument('--content', type=str, default='fai_analysis_output/usable_content.json',
+    parser.add_argument('--content', type=str,
+                        default=os.path.join(_PROJECT_ROOT, 'fai_analysis_output/usable_content.json'),
                         help='Cesta k usable_content.json')
-    parser.add_argument('--output', type=str, default='qdrant_database_clean',
+    parser.add_argument('--output', type=str,
+                        default=os.path.join(_PROJECT_ROOT, 'qdrant_database_clean'),
                         help='Výstupní složka pro vyčištěnou Qdrant databázi')
     
     args = parser.parse_args()

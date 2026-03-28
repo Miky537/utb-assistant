@@ -201,11 +201,26 @@ def _extract_html_tables(raw_html: str) -> list[dict]:
                 'labeled_text': '; '.join(labeled),
             })
         if rows:
+            # Build full Markdown table representation
+            num_cols = max(len(data_rows[0]) if data_rows else 0,
+                          len(headers) if headers else 0)
+            md_lines = []
+            if headers:
+                md_lines.append('| ' + ' | '.join(h or '' for h in headers) + ' |')
+                md_lines.append('| ' + ' | '.join('---' for _ in headers) + ' |')
+            else:
+                md_lines.append('| ' + ' | '.join(f'Sloupec {i+1}' for i in range(num_cols)) + ' |')
+                md_lines.append('| ' + ' | '.join('---' for _ in range(num_cols)) + ' |')
+            for row in data_rows:
+                padded = row + [''] * (num_cols - len(row))
+                md_lines.append('| ' + ' | '.join(padded) + ' |')
+
             results.append({
                 'table_index': table_index,
                 'header_text': header_text[:200],
                 'section_heading': _nearest_preceding_heading(table)[:120],
                 'rows': rows,
+                'markdown_table': '\n'.join(md_lines),
             })
     return results
 

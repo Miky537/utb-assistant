@@ -3,12 +3,13 @@
 Diagnostics: trace exactly why a query does/doesn't return a target document.
 Run with the bot CLOSED (Qdrant lock must be free).
 """
-import sys, io, warnings
+import sys, os, io, warnings
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 warnings.filterwarnings('ignore')
 
-QUERY      = "Kdo je děkan FAI UTB?"
-TARGET_DOC = "dekan"
+QUERY      = "Jaké jsou podmínky pro přijení na navazující studium magisterského oboru SWI?"
+TARGET_DOC = "magisterske-studium"
 
 print(f"Query  : {QUERY}")
 print(f"Target : {TARGET_DOC}")
@@ -100,4 +101,12 @@ print()
 for i, d in enumerate(docs):
     is_t = ' ← TARGET' if TARGET_DOC in d.get('source','') else ''
     prog = d.get('program', '') or _extract_program(d.get('title',''))
-    print(f"  [{i+1:2}] {d['source']:35} prog={prog[:25]!r}  yr={d.get('academic_year','')}  ck={d.get('content_kind','')}  score={d.get('score',0):.4f}{is_t}")
+    print(f"  [{i+1:2}] {d['source'][:50]}  yr={d.get('academic_year','')}  ck={d.get('content_kind','')}{is_t}")
+    print(f"       title : {d.get('title','')[:80]}")
+    # Show degree contamination signal
+    text_short = _normalize_match_text(d.get('text',''))[:300]
+    has_bc  = 'bakalarsk' in text_short
+    has_mgr = any(m in text_short for m in ('magistersk', 'navazujic'))
+    print(f"       bc_in_text={has_bc}  mgr_in_text={has_mgr}")
+    print(f"       text : {d.get('text','')[:300].replace(chr(10),' ')!r}")
+    print()

@@ -26,7 +26,8 @@ except ImportError:
     print("❌ pdfplumber not installed: pip install pdfplumber")
     sys.exit(1)
 
-PDF_DIR = Path("downloaded_pdfs")
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PDF_DIR = _PROJECT_ROOT / "downloaded_pdfs"
 
 # Only match 10+ digit suffixes — real millisecond timestamps (e.g. _1768649111109)
 # This avoids matching legitimate numeric parts like _10020 or _06

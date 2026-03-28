@@ -16,11 +16,17 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 import unicodedata
 import warnings
 from pathlib import Path
 from typing import NamedTuple
+
+# Fix Windows console encoding for emoji/Unicode output
+if sys.platform == "win32" and sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # Suppress noisy warnings from model internals (torch_dtype deprecation in
 # Jina's modeling code, flash_attn availability notice) — these are not
@@ -68,7 +74,7 @@ EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  "sentence-transformers/paraphra
 SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     "Qdrant/bm25")
 OLLAMA_URL       = os.getenv("OLLAMA_URL",       "http://10.5.32.17:11434/api/generate")
 OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     "llama3.1:latest")
-TOP_K_RESULTS        = int(os.getenv("TOP_K_RESULTS",    "10"))
+TOP_K_RESULTS        = int(os.getenv("TOP_K_RESULTS",    "15"))
 MIN_DENSE_SIMILARITY = float(os.getenv("MIN_DENSE_SIMILARITY", "0.42"))
 RERANKER_MODEL       = os.getenv("RERANKER_MODEL", "jinaai/jina-reranker-v2-base-multilingual")
 RERANK_TOP_N         = int(os.getenv("RERANK_TOP_N", "40"))
@@ -299,8 +305,8 @@ def _prepare_bm25_query(query: str) -> str:
         extra.extend(['casovy', 'plan', 'harmonogram', 'akademicky', 'rok'])
     return (query + ' ' + ' '.join(extra)).strip() if extra else query
 
-MAX_PER_SOURCE  = 2   # Max chunks per individual page (prevents one page taking 2 slots)
-MAX_PER_PROGRAM = 3   # Max chunks per study programme (prevents one programme flooding results)
+MAX_PER_SOURCE  = 3   # Max chunks per individual page
+MAX_PER_PROGRAM = 5   # Max chunks per study programme
 
 # Study programme names discovered from DB at startup (populated below).
 # Used by programme pinning to guarantee relevant chunks appear in results.
@@ -320,6 +326,7 @@ _CACHED_STUDY_OFFICE_POINTS:    list[_AuthorityPoint] = []
 _CACHED_ADMISSIONS_POINTS:      list[_AuthorityPoint] = []
 _CACHED_PROGRAM_POINTS:         list[_AuthorityPoint] = []
 _CACHED_ACADEMIC_CALENDAR_POINTS: list[_AuthorityPoint] = []
+_CACHED_STUDY_RULES_POINTS:      list[_AuthorityPoint] = []
 
 
 def _is_noisy_program_name(raw: str) -> bool:
@@ -933,6 +940,25 @@ def _is_primary_study_office_contact_chunk(payload: dict) -> bool:
     )
 
 
+_STUDY_RULES_DOC_IDS = ('mdocs_28619', 'mdocs_24604', 'mdocs_24197', 'mdocs_34002')
+
+def _is_study_rules_chunk(payload: dict) -> bool:
+    """True for PDF chunks containing credit-progression / study-rules info."""
+    if payload.get('source_type') != 'pdf':
+        return False
+    source = payload.get('source', '')
+    if any(doc_id in source for doc_id in _STUDY_RULES_DOC_IDS):
+        return True
+    text = _normalize_match_text(payload.get('text', ''))
+    title = _normalize_match_text(payload.get('title', ''))
+    haystack = title + ' ' + text
+    if 'kredit' in haystack and any(kw in haystack for kw in ('postup', 'rocnik', 'prubeh', 'kontrola')):
+        return True
+    if 'pravidla' in haystack and ('prubeh' in haystack or 'studi' in haystack):
+        return True
+    return False
+
+
 def _focus_study_office_candidates(query: str, points: list) -> list:
     if not _query_targets_study_office(query):
         return points
@@ -998,7 +1024,7 @@ def _merge_unique_points(*point_lists: list) -> list:
     return merged
 
 
-def _build_authority_cache(collection_count: int) -> tuple[list, list, list, list, list]:
+def _build_authority_cache(collection_count: int) -> tuple[list, list, list, list, list, list]:
     """One combined scroll — partitions ALL authority-relevant points into lists
     that replace per-query scrolls, and also extracts study programme names.
     Saves result to disk so subsequent restarts skip the scroll entirely
@@ -1007,6 +1033,7 @@ def _build_authority_cache(collection_count: int) -> tuple[list, list, list, lis
     admissions:   list[_AuthorityPoint] = []
     program:      list[_AuthorityPoint] = []
     calendar:     list[_AuthorityPoint] = []
+    study_rules:  list[_AuthorityPoint] = []
     programs_set: set[str] = set()
 
     print("   Indexing authority pages (first run or DB updated, please wait)...")
@@ -1042,6 +1069,8 @@ def _build_authority_cache(collection_count: int) -> tuple[list, list, list, lis
                     and 'plan' in _normalize_match_text(payload.get('title', ''))
                     and 'vyuk' in _normalize_match_text(payload.get('title', ''))):
                 calendar.append(entry)
+            if _is_study_rules_chunk(payload):
+                study_rules.append(entry)
             # Collect study programme names (same logic as _load_known_programs).
             raw = payload.get("program") or _extract_program(payload.get("title", ""))
             if raw and '*' not in raw and not raw.lower().startswith('specializace:'):
@@ -1077,6 +1106,7 @@ def _build_authority_cache(collection_count: int) -> tuple[list, list, list, lis
             "admissions":   [{"id": p.id, "payload": p.payload} for p in admissions],
             "program":      [{"id": p.id, "payload": p.payload} for p in program],
             "calendar":     [{"id": p.id, "payload": p.payload} for p in calendar],
+            "study_rules":  [{"id": p.id, "payload": p.payload} for p in study_rules],
             "programs":     programs_list,
         }
         _AUTHORITY_CACHE_FILE.write_text(
@@ -1085,11 +1115,11 @@ def _build_authority_cache(collection_count: int) -> tuple[list, list, list, lis
     except Exception as _e:
         print(f"   Warning: could not write authority cache: {_e}")
 
-    return study_office, admissions, program, calendar, programs_list
+    return study_office, admissions, program, calendar, study_rules, programs_list
 
 
-def _init_authority_cache() -> tuple[list, list, list, list, list]:
-    """Return (study_office, admissions, program, calendar, programs) lists.
+def _init_authority_cache() -> tuple[list, list, list, list, list, list]:
+    """Return (study_office, admissions, program, calendar, study_rules, programs) lists.
     Loads from the disk cache when valid; otherwise triggers a fresh scan.
     'programs' is the list of known study programme name strings."""
     collection_count = client.count(collection_name=COLLECTION_NAME).count
@@ -1097,24 +1127,25 @@ def _init_authority_cache() -> tuple[list, list, list, list, list]:
     if _AUTHORITY_CACHE_FILE.exists():
         try:
             data = json.loads(_AUTHORITY_CACHE_FILE.read_text(encoding="utf-8"))
-            if data.get("collection_count") == collection_count and "calendar" in data:
+            if data.get("collection_count") == collection_count and "calendar" in data and "study_rules" in data:
                 to_pts = lambda lst: [_AuthorityPoint(id=e["id"], payload=e["payload"]) for e in lst]
                 so  = to_pts(data["study_office"])
                 adm = to_pts(data["admissions"])
                 prg = to_pts(data["program"])
                 cal = to_pts(data["calendar"])
+                sr  = to_pts(data["study_rules"])
                 prg_names = data.get("programs") or []
                 if not prg_names:
                     # Old cache without programs — force rebuild
                     raise ValueError("no programs in cache")
-                print(f"   Authority cache: {len(so)} study-office | {len(adm)} admissions | {len(prg)} programme | {len(cal)} calendar points (from disk)")
-                return so, adm, prg, cal, prg_names
+                print(f"   Authority cache: {len(so)} study-office | {len(adm)} admissions | {len(prg)} programme | {len(cal)} calendar | {len(sr)} study-rules points (from disk)")
+                return so, adm, prg, cal, sr, prg_names
         except Exception:
             pass  # stale / corrupt — rebuild below
 
-    so, adm, prg, cal, prg_names = _build_authority_cache(collection_count)
-    print(f"   Authority cache: {len(so)} study-office | {len(adm)} admissions | {len(prg)} programme | {len(cal)} calendar points (built)")
-    return so, adm, prg, cal, prg_names
+    so, adm, prg, cal, sr, prg_names = _build_authority_cache(collection_count)
+    print(f"   Authority cache: {len(so)} study-office | {len(adm)} admissions | {len(prg)} programme | {len(cal)} calendar | {len(sr)} study-rules points (built)")
+    return so, adm, prg, cal, sr, prg_names
 
 
 def _load_study_office_authority_points(query: str) -> list:
@@ -1201,6 +1232,50 @@ def _load_stipendia_authority_points(query: str) -> list:
         specificity = 0 if '/stipendia/' in src else 1
         chunk = int(p.get('chunk_index', 0) or 0)
         return (specificity, chunk)
+
+    return sorted(collected, key=_key)
+
+
+def _query_targets_study_rules(query: str) -> bool:
+    """True when the query asks about credit requirements / study progression rules."""
+    n = _normalize_match_text(query)
+    if 'kredit' in n and any(kw in n for kw in ('postup', 'rocnik', 'potrebuj', 'minim', 'kolik', 'pocet')):
+        return True
+    if 'postup' in n and any(kw in n for kw in ('rocnik', 'studium', 'studi', 'dalsi')):
+        return True
+    if any(kw in n for kw in ('prubeh', 'pravidla', 'kontrola')) and 'studi' in n:
+        return True
+    if 'podmink' in n and any(kw in n for kw in ('postup', 'kredit', 'rocnik')):
+        return True
+    return False
+
+
+def _load_study_rules_authority_points(query: str) -> list:
+    """Inject study-rules chunks for credit/progression queries."""
+    if not _query_targets_study_rules(query):
+        return []
+
+    source_counts: dict[str, int] = {}
+    collected = []
+    for point in _CACHED_STUDY_RULES_POINTS:
+        payload = point.payload or {}
+        source = payload.get('source', '')
+        if source_counts.get(source, 0) >= 4:
+            continue
+        source_counts[source] = source_counts.get(source, 0) + 1
+        collected.append(point)
+
+    def _key(pt):
+        p = pt.payload or {}
+        text = _normalize_match_text(p.get('text', ''))
+        # Prefer chunks mentioning multiple credit thresholds (30 AND 80)
+        has_both = 0 if ('30' in text and '80' in text and 'kredit' in text) else (
+            1 if (('30' in text or '80' in text or '180' in text) and 'kredit' in text) else 2
+        )
+        # Prefer newer academic year
+        year = -int(p.get('academic_year_start', 0) or 0)
+        chunk = int(p.get('chunk_index', 0) or 0)
+        return (has_both, year, chunk)
 
     return sorted(collected, key=_key)
 
@@ -1521,6 +1596,7 @@ print("🔄 Načítám cache autoritativních stránek a studijních programů..
     _CACHED_ADMISSIONS_POINTS,
     _CACHED_PROGRAM_POINTS,
     _CACHED_ACADEMIC_CALENDAR_POINTS,
+    _CACHED_STUDY_RULES_POINTS,
     _FAI_PROGRAMS,
 ) = _init_authority_cache()
 print(f"✅ Cache připravena ({len(_FAI_PROGRAMS)} studijních programů)  ⏱ {time.perf_counter()-_t:.1f}s")
@@ -1561,7 +1637,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     # When the query also mentions a specific topic (stipendia, přijímací řízení…),
     # keep the full result set so both the topic page and the office hours page fit.
     if _query_targets_study_office(query) and not _query_has_specific_topic(query):
-        n_results = min(n_results, 6)
+        n_results = min(n_results, 8)
 
     _t_search = time.perf_counter()
 
@@ -1668,6 +1744,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         _load_admissions_authority_points(query),
         _load_program_authority_points(query),
         _load_program_list_authority_points(query),
+        _load_study_rules_authority_points(query),
     ]
     _authority_ids = {pt.id for lst in _authority_lists for pt in lst}
     ranked_points = _merge_unique_points(
@@ -1712,18 +1789,19 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     for point in ranked_points:
         source   = point.payload.get('source', '')
         prog_key = _prog_key(_payload_program(point.payload))
+        is_authority = hasattr(point, 'id') and point.id in _authority_ids
 
         # Calendar events get a higher per-source cap for calendar queries
         source_cap = MAX_PER_SOURCE
         if _is_cal_query and point.payload.get('content_kind') == 'calendar_event':
             source_cap = 5
-        if seen_sources.get(source, 0) >= source_cap:
+        if seen_sources.get(source, 0) >= source_cap and not is_authority:
             continue
         # The queried programme gets n_results slots; all others share MAX_PER_PROGRAM
         # Program overview chunks bypass the per-programme cap only for program-list queries
         cap = n_results if (q_prog_key and prog_key == q_prog_key) else MAX_PER_PROGRAM
         is_overview = _is_program_list_query and (point.payload or {}).get('document_kind') == 'study_program'
-        if prog_key and not is_overview and seen_programs.get(prog_key, 0) >= cap:
+        if prog_key and not is_overview and not is_authority and seen_programs.get(prog_key, 0) >= cap:
             continue
 
         seen_sources[source]   = seen_sources.get(source, 0) + 1
@@ -2156,8 +2234,8 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
         "stream": stream,
         "options": {
             "temperature": 0.1,
-            "num_predict": 800,
-            "num_ctx": 8192,
+            "num_predict": 1200,
+            "num_ctx": 16384,
             "top_p": 0.9,
             "repeat_penalty": 1.1,
         }
@@ -2212,11 +2290,12 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
         return f"❌ Chyba: {e}"
 
 
-def chat(user_input: str) -> tuple[str, list[dict]]:
+def chat(user_input: str, documents: list[dict] | None = None) -> tuple[str, list[dict]]:
     """Hlavní RAG funkce - vyhledá dokumenty a vygeneruje odpověď."""
 
     # 1. Vyhledej relevantní dokumenty (hybrid search + CE reranking)
-    documents = search_documents(user_input)
+    if documents is None:
+        documents = search_documents(user_input)
 
     # 2. Off-topic gate: if the best CE reranker score is below threshold,
     #    the query is unrelated to FAI content — skip LLM call entirely.

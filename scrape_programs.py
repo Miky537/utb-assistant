@@ -213,7 +213,8 @@ def _program_chunk_id(p: dict) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", p["name"].lower().strip())
     slug = slug.strip("-")[:60]
     degree = p["degree"].replace(".", "").lower()
-    return f"program_{slug}_{degree}"
+    lang = "en" if p.get("language", "").lower() in ("en", "angličtina", "english") else "cs"
+    return f"program_{slug}_{degree}_{lang}"
 
 
 def build_program_chunks() -> list[dict]:
@@ -224,7 +225,10 @@ def build_program_chunks() -> list[dict]:
     upsert pipeline.
     """
     raw = fetch_programs()
-    programs = _merge_languages(raw)
+    # Keep each language variant as a separate chunk for cleaner embeddings.
+    # (Previously merged via _merge_languages, but mixed-language chunks
+    # dilute vector similarity for monolingual queries.)
+    programs = raw
 
     documents = []
     for p in programs:
@@ -240,7 +244,7 @@ def build_program_chunks() -> list[dict]:
             "source": p["detail_url"] or PROGRAMS_URL,
             "source_type": "web",
             "url": p["detail_url"] or PROGRAMS_URL,
-            "language": "cs",
+            "language": "en" if p.get("language", "").lower() in ("en", "angličtina", "english") else "cs",
             "document_kind": "study_program",
             "page_category": "study_program",
             "program": (
