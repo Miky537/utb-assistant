@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 # Test 1: Parser functions directly
-from update_pipeline import (
+from text_utils import (
     _is_calendar_pdf, _parse_czech_date, _format_czech_date,
     _classify_calendar_event, _parse_calendar_events,
     _calendar_event_to_sentence,

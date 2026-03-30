@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""
+Query intent detection for the RAG chatbot.
+All _query_* functions that analyze what the user is asking about.
+"""
+
+import functools
+import json
+import re
+
+import requests
+
+from config import (
+    embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
+    _FAI_PROGRAMS, OLLAMA_URL, OLLAMA_MODEL,
+    simplemma, _SIMPLEMMA_AVAILABLE,
+)
+
+
+# =============================================================================
+# QUERY EXPANSION & BM25 NORMALIZATION
+# =============================================================================
+
+def expand_query(query: str) -> str:
+    """
+    Use the LLM to expand the query with synonyms and related terms.
+    Returns a JSON array of 3-5 Czech terms, joined with spaces and
+    concatenated with the original query for dense embedding.
+    Falls back to the original query on any error or invalid JSON.
+    """
+    prompt = (
+        "Vrať JSON pole 3-5 českých synonym nebo příbuzných výrazů pro vyhledávání v databázi FAI UTB. "
+        "Pouze JSON pole, žádný jiný text.\n"
+        'Příklady:\n'
+        'Dotaz: Kdy je zápis → ["zápis předmětů", "termín zápisu", "registrace předmětů", "rozvrh", "enrolment"]\n'
+        'Dotaz: Stipendium → ["stipendijní řád", "prospěchové stipendium", "ubytovací příspěvek", "finanční podpora"]\n'
+        'Dotaz: Úřední hodiny → ["otevírací doba", "studijní oddělení", "kdy přijít", "kontakt sekretariát"]\n\n'
+        f'Dotaz: {query} →'
+    )
+    try:
+        resp = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": OLLAMA_MODEL,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0, "num_predict": 60, "stop": ["\n", "Dotaz:"]}
+            },
+            timeout=5
+        )
+        if resp.status_code == 200:
+            raw = resp.json().get("response", "").strip()
+            # Extract JSON array from response (model may add leading/trailing chars)
+            start = raw.find("[")
+            end = raw.rfind("]")
+            if start != -1 and end > start:
+                terms = json.loads(raw[start:end + 1])
+                if isinstance(terms, list) and terms:
+                    expansion = " ".join(str(t) for t in terms if t)
+                    if expansion:
+                        return expansion
+    except Exception:
+        pass
+    return query
+
+
+# Inflected Czech forms → nominative, appended to BM25 query so both forms match
+_CZECH_NORM: dict[str, str] = {
+    'bakalářského': 'bakalářský', 'bakalářskému': 'bakalářský',
+    'bakalářskou': 'bakalářský', 'bakalářském': 'bakalářský',
+    'bakalářských': 'bakalářský',
+    'magisterského': 'magisterský', 'magisterskému': 'magisterský',
+    'magisterském': 'magisterský', 'magisterských': 'magisterský',
+    'navazujícího': 'navazující', 'navazujícímu': 'navazující',
+    'navazujícím': 'navazující', 'navazujících': 'navazující',
+    'ročníku': 'ročník', 'ročníkem': 'ročník', 'ročníky': 'ročník',
+    'semestru': 'semestr', 'semestrem': 'semestr',
+    'studia': 'studium', 'studijního': 'studijní', 'studijním': 'studijní',
+    'předmětu': 'předmět', 'předmětem': 'předmět',
+    'předmětů': 'předmět',
+    'programu': 'program', 'programů': 'program',
+    'oboru': 'obor', 'oborem': 'obor', 'oborů': 'obor',
+    'kreditu': 'kredit', 'kreditů': 'kredit', 'kreditem': 'kredit', 'kreditech': 'kredit',
+}
+
+
+def _prepare_bm25_query(query: str) -> str:
+    """Append base (lemma) forms of inflected Czech words for better BM25 recall.
+
+    Uses simplemma for full morphological lemmatization when available,
+    falling back to the hand-coded _CZECH_NORM dict otherwise.
+    """
+    q_lower = query.lower()
+    extra = []
+    extra_set = set()
+    for token in re.split(r'\W+', q_lower):
+        if not token:
+            continue
+        base = _CZECH_NORM.get(token)
+        if base and base not in q_lower:
+            extra_set.add(base)
+        if _SIMPLEMMA_AVAILABLE:
+            lemma = simplemma.lemmatize(token, lang='cs')
+            if lemma and lemma != token and lemma not in q_lower:
+                extra_set.add(lemma)
+    extra = list(extra_set)
+    normalized = _normalize_match_text(query)
+    if 'studijni oddeleni' in normalized or 'student affairs' in normalized:
+        extra.extend(['studijni', 'oddeleni'])
+        if 'kontakt' in normalized or 'telefon' in normalized or 'email' in normalized or 'mail' in normalized:
+            extra.extend(['kontakty', 'telefon', 'email', 'studium@fai.utb.cz'])
+        if 'uredni hodiny' in normalized or 'oteviraci' in normalized or 'opening hours' in normalized:
+            extra.extend(['uredni', 'hodiny', 'oteviraci', 'doba'])
+    if any(token in normalized for token in (
+        'prijimaci',
+        'prijimacky',
+        'podminky pro prijeti',
+        'podminky prijeti',
+        'prihlaska',
+        'uchazec',
+    )):
+        extra.extend(['prijimaci', 'rizeni', 'podminky', 'prijeti'])
+        if 'magister' in normalized or 'navazujic' in normalized:
+            extra.extend(['magisterske', 'studium'])
+        if 'bakalar' in normalized:
+            extra.extend(['bakalarske', 'studium'])
+        if 'doktor' in normalized or 'phd' in normalized:
+            extra.extend(['doktorske', 'studium'])
+    # Study interruption / termination: "ukončit" is too generic, boost the specific page
+    if ('ukoncen' in normalized or 'ukoncit' in normalized) and 'studi' in normalized:
+        extra.extend(['zanechání', 'zanechat', 'žádost'])
+    if 'prerus' in normalized and 'studi' in normalized:
+        extra.extend(['přerušení', 'žádost', 'přerušit'])
+    # Academic calendar: PDF text uses ZS/LS abbreviations
+    if 'zimni' in normalized or 'zimniho' in normalized:
+        extra.extend(['ZS', 'zimni semestr'])
+    if 'letni' in normalized or 'letniho' in normalized:
+        extra.extend(['LS', 'letni semestr'])
+    if 'semestr' in normalized and any(t in normalized for t in ('zacina', 'zacatek', 'zahajeni', 'konec', 'kdy', 'termin', 'datum')):
+        extra.extend(['casovy', 'plan', 'harmonogram', 'akademicky', 'rok'])
+    return (query + ' ' + ' '.join(extra)).strip() if extra else query
+
+
+# =============================================================================
+# STRING MATCHING HELPERS
+# =============================================================================
+
+def _levenshtein(a: str, b: str) -> int:
+    """Levenshtein edit distance for short strings."""
+    if len(a) < len(b):
+        return _levenshtein(b, a)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a):
+        curr = [i + 1]
+        for j, cb in enumerate(b):
+            curr.append(min(
+                prev[j + 1] + 1,       # deletion
+                curr[j] + 1,            # insertion
+                prev[j] + (ca != cb),   # substitution
+            ))
+        prev = curr
+    return prev[-1]
+
+
+def _prefix_match_fuzzy(a: str, b: str) -> bool:
+    """Check if two tokens match via fuzzy prefix comparison."""
+    if len(a) < 4 or len(b) < 4:
+        return False
+    for pa_len in range(4, min(8, len(a) + 1)):
+        for pb_len in range(max(4, pa_len - 1), min(pa_len + 2, len(b) + 1)):
+            if _levenshtein(a[:pa_len], b[:pb_len]) <= 1:
+                return True
+    return False
+
+
+# =============================================================================
+# PROGRAMME DETECTION
+# =============================================================================
+
+def _is_noisy_program_name(raw: str) -> bool:
+    normalized = _normalize_match_text(raw)
+    return any(token in normalized for token in (
+        'forma studia',
+        'akademicky rok',
+        'full-time',
+        'part-time',
+        'bakalarsk',
+        'magistersk',
+        'doktorsk',
+        'prezencni',
+        'kombinovan',
+    ))
+
+
+def _extract_program(title: str) -> str:
+    """Return the main study programme name from a document title, or '' for non-plan docs."""
+    if "Studijní program:" in title:
+        return title.split("Studijní program:")[1].split("|")[0].strip()[:60]
+    return ""
+
+
+@functools.lru_cache(maxsize=32)
+def _query_program(query: str) -> str:
+    """
+    Return the FAI programme name found in the query, or ''.
+    Uses token-stem prefix matching (first 7 chars) so inflected Czech forms
+    match nominative programme names without any hardcoded morphology tables.
+    """
+    q_tokens = {t for t in re.split(r'\W+', _normalize_match_text(query)) if t}
+    best_program = ""
+    best_score = (0.0, 0, 0)
+    for prog in _FAI_PROGRAMS:
+        prog_norm = _normalize_match_text(prog)
+        if _is_noisy_program_name(prog_norm):
+            continue
+        prog_tokens = [t for t in re.split(r'\W+', prog_norm) if len(t) > 3]
+        if not prog_tokens:
+            continue
+        matched = sum(
+            any(qt.startswith(t[:6]) or t.startswith(qt[:6])
+                or _prefix_match_fuzzy(qt, t)
+                for qt in q_tokens if len(qt) > 2)
+            for t in prog_tokens
+        )
+        if matched == 0:
+            continue
+        score = (matched / len(prog_tokens), matched, len(prog_norm))
+        if score > best_score:
+            best_program = prog
+            best_score = score
+    return best_program if best_score[0] >= 0.6 or best_score[1] >= 2 else ""
+
+
+# =============================================================================
+# STUDY YEAR & DEGREE LEVEL DETECTION
+# =============================================================================
+
+@functools.lru_cache(maxsize=32)
+def _query_study_year(query: str) -> int:
+    normalized = _normalize_match_text(query)
+    match = re.search(r'\b([1-6])\.?\s*roc', normalized)
+    if match:
+        return int(match.group(1))
+
+    word_markers = {
+        1: ('prvn', 'first'),
+        2: ('druh', 'second'),
+        3: ('tret', 'third'),
+        4: ('ctvrt', 'fourth'),
+        5: ('pat', 'fifth'),
+        6: ('sest', 'sixth'),
+    }
+    for year, markers in word_markers.items():
+        if any(marker in normalized for marker in markers):
+            return year
+    return 0
+
+
+@functools.lru_cache(maxsize=32)
+def _query_degree_level(query: str) -> str:
+    normalized = _normalize_match_text(query)
+    if any(token in normalized for token in ('magister', 'magist', 'navazujic', 'navaz')):
+        return 'masters'
+    if any(token in normalized for token in ('bakalar', 'bakal', ' bc ', ' bc.')):
+        return 'bachelors'
+    if any(token in normalized for token in ('doktor', 'dokt', 'phd', 'ph.d')):
+        return 'doctoral'
+    return ''
+
+
+def _query_study_form(query: str) -> str:
+    normalized = _normalize_match_text(query)
+    if any(token in normalized for token in ('kombinovan', 'kombi', 'combined', 'part-time', 'part time')):
+        return 'combined'
+    if any(token in normalized for token in ('prezenc', 'presenc', 'full-time', 'full time', 'denni')):
+        return 'full_time'
+    return ''
+
+
+# =============================================================================
+# SUBJECT / TABLE DETECTION
+# =============================================================================
+
+@functools.lru_cache(maxsize=32)
+def _query_asks_subject_list(query: str) -> bool:
+    # "zápis předmětů" is enrollment, not a subject-list query
+    if _query_has_any(query, ('zapis predm', 'predzapis predm', 'zapis do predm')):
+        return False
+    if _query_has_any(query, (
+        'jake jsou predmety',
+        'jake predmety',
+        'seznam predmetu',
+        'povinne predmety',
+        'predmety v',
+        'predm',
+        'povin',
+    )):
+        return True
+    normalized = _normalize_match_text(query)
+    return (
+        _query_program(query) != '' and
+        _query_study_year(query) > 0 and
+        _query_degree_level(query) != '' and
+        'kredit' not in normalized
+    )
+
+
+@functools.lru_cache(maxsize=32)
+def _query_looks_tabular(query: str) -> bool:
+    q = _normalize_match_text(query)
+    hints = (
+        'predmet', 'predmety', 'predm', 'kredit', 'kredity',
+        'ukoncen', 'rocnik', 'roc', 'semestr', 'hodin',
+    )
+    return any(hint in q for hint in hints)
+
+
+# =============================================================================
+# EMBEDDING-BASED INTENT DETECTION
+# =============================================================================
+
+_SPECIFIC_TOPIC_ANCHORS = [
+    "stipendium stipendijní řád finanční podpora prospěchové ubytovací",
+    "přijímací řízení přihlašování ke studiu podmínky přijetí uchazeč",
+    "ubytování na koleji koleje",
+    "zápis předmětů rozvrh semestr IS",
+    "index výpis studijních výsledků potvrzení o studiu",
+    "státní závěrečná zkouška bakalářská diplomová práce obhajoba",
+    "poplatky za studium školné",
+]
+_specific_topic_vecs = None
+_SPECIFIC_TOPIC_THRESHOLD = 0.45
+
+
+@functools.lru_cache(maxsize=32)
+def _query_has_specific_topic(query: str) -> bool:
+    """True when the query is semantically closer to a concrete agenda topic
+    than to generic study-office navigation."""
+    global _specific_topic_vecs
+    if _specific_topic_vecs is None:
+        _specific_topic_vecs = embedding_model.encode(_SPECIFIC_TOPIC_ANCHORS)
+    q_vec = embedding_model.encode([query])[0]
+    sims = _specific_topic_vecs @ q_vec
+    return float(sims.max()) > _SPECIFIC_TOPIC_THRESHOLD
+
+
+_OFFICE_HOURS_ANCHORS = [
+    "úřední hodiny studijního oddělení",
+    "kdy je studijní oddělení otevřeno",
+    "kdy mám přijít na studijní oddělení",
+    "otevírací doba studijního oddělení",
+    "v jakou dobu mohu navštívit",
+    "office hours opening times",
+]
+_office_hours_vecs = None
+_OFFICE_HOURS_THRESHOLD = 0.42
+
+_CONTACT_ANCHORS = [
+    "kontakt na studijní oddělení",
+    "telefon a email studijního oddělení",
+    "kontaktní informace studijního oddělení",
+    "jak se spojit se studijním oddělením",
+]
+_contact_vecs = None
+_CONTACT_THRESHOLD = 0.40
+
+# Per-call query vector cache
+_last_intent_query: str | None = None
+_last_intent_vec = None
+
+
+def _get_intent_vec(query: str):
+    """Return the dense vector for *query*, re-using the cached value when
+    the same query is passed multiple times within one search call."""
+    global _last_intent_query, _last_intent_vec
+    if _last_intent_query != query:
+        _last_intent_query = query
+        _last_intent_vec = embedding_model.encode([query])[0]
+    return _last_intent_vec
+
+
+# =============================================================================
+# STUDY OFFICE INTENT
+# =============================================================================
+
+@functools.lru_cache(maxsize=32)
+def _query_targets_study_office(query: str) -> bool:
+    """True when the query targets the study office as its subject."""
+    normalized = _normalize_match_text(query)
+    if 'studijn' in normalized and 'oddeleni' in normalized:
+        return True
+    if re.search(r'\bna studijn', normalized):
+        return True
+    return _query_has_any(query, ('student affairs', 'studium@fai.utb.cz'))
+
+
+@functools.lru_cache(maxsize=32)
+def _query_asks_office_hours(query: str) -> bool:
+    """True when the query asks about opening hours or when to visit."""
+    global _office_hours_vecs
+    if _office_hours_vecs is None:
+        _office_hours_vecs = embedding_model.encode(_OFFICE_HOURS_ANCHORS)
+    if float((_office_hours_vecs @ _get_intent_vec(query)).max()) > _OFFICE_HOURS_THRESHOLD:
+        return True
+    return _query_has_any(query, ('uredni hodiny', 'office hours', 'opening hours'))
+
+
+def _query_asks_contact(query: str) -> bool:
+    """True when the query explicitly asks for contact information."""
+    global _contact_vecs
+    if _contact_vecs is None:
+        _contact_vecs = embedding_model.encode(_CONTACT_ANCHORS)
+    if float((_contact_vecs @ _get_intent_vec(query)).max()) > _CONTACT_THRESHOLD:
+        return True
+    return _query_has_any(query, ('studium@fai.utb.cz', 'it@fai.utb.cz', 'kontakt'))
+
+
+@functools.lru_cache(maxsize=32)
+def _query_mentions_temporary_period(query: str) -> bool:
+    return _query_has_any(query, (
+        'prazdnin',
+        'letn',
+        'cervenec',
+        'srpen',
+        'vanoc',
+        'svat',
+        'zima',
+        'winter',
+        'summer',
+        'holiday',
+        'holidays',
+    ))
+
+
+# =============================================================================
+# SEMESTER / CALENDAR INTENT
+# =============================================================================
+
+_SEMESTER_DATE_KEYWORDS = frozenset({
+    'zacina', 'zacatek', 'zahajeni', 'konec', 'konci', 'kdy',
+    'termin', 'datum', 'zacne', 'probihaji', 'probiha',
+    'zkouskove', 'zapoctove', 'harmonogram', 'casovy', 'plan',
+    'when', 'start', 'begin', 'end',
+    'odpada',
+    'prazdniny', 'promoce',
+})
+_SEMESTER_SUBJECT_KEYWORDS = frozenset({
+    'zimni', 'letni', 'semestr', 'akademicky', 'rok', 'vyuka',
+    'zkouskove', 'zapoctove', 'harmonogram',
+    'odpada', 'prazdniny', 'promoce',
+    'zapis', 'predzapis', 'predmet',
+})
+
+
+@functools.lru_cache(maxsize=32)
+def _query_asks_semester_dates(query: str) -> bool:
+    """Return True when the query is asking about semester/academic-year schedule dates."""
+    normalized = _normalize_match_text(query)
+    tokens = set(re.split(r'\W+', normalized))
+    return bool(tokens & _SEMESTER_SUBJECT_KEYWORDS) and bool(tokens & _SEMESTER_DATE_KEYWORDS)
+
+
+# =============================================================================
+# ADMISSIONS INTENT
+# =============================================================================
+
+def _query_targets_admissions(query: str) -> bool:
+    normalized = _normalize_match_text(query)
+    if any(token in normalized for token in (
+        'prijimaci',
+        'prijimacky',
+        'prihlas',
+        'uchazec',
+        'prijeni',
+    )):
+        return True
+    if 'podmink' in normalized and any(t in normalized for t in ('prijet', 'prijimac', 'prijeni')):
+        return True
+    return False
+
+
+@functools.lru_cache(maxsize=32)
+def _admissions_target_path(query: str) -> str:
+    if not _query_targets_admissions(query):
+        return ''
+    return {
+        'masters': '/studium/prijimaci-rizeni/magisterske-studium/',
+        'bachelors': '/studium/prijimaci-rizeni/bakalarske-studium/',
+        'doctoral': '/studium/prijimaci-rizeni/doktorske-studium/',
+    }.get(_query_degree_level(query), '/studium/prijimaci-rizeni/')
+
+
+@functools.lru_cache(maxsize=32)
+def _study_office_target_path(query: str) -> str:
+    if not _query_targets_study_office(query):
+        return ''
+    if _query_mentions_temporary_period(query):
+        return ''
+    if _query_asks_office_hours(query):
+        return '/studium/studijni-oddeleni/uredni-hodiny/'
+    if _query_asks_contact(query):
+        return '/studium/studijni-oddeleni/kontakty/'
+    return '/studium/studijni-oddeleni/'
+
+
+# =============================================================================
+# SCHOLARSHIP / STUDY RULES / PROGRAM LIST INTENT
+# =============================================================================
+
+def _query_targets_stipendia(query: str) -> bool:
+    """True when the query is about scholarships (stipendia)."""
+    normalized = _normalize_match_text(query)
+    return 'stipend' in normalized
+
+
+def _query_targets_study_rules(query: str) -> bool:
+    """True when the query asks about credit requirements / study progression rules."""
+    n = _normalize_match_text(query)
+    if 'kredit' in n and any(kw in n for kw in ('postup', 'rocnik', 'potrebuj', 'minim', 'kolik', 'pocet')):
+        return True
+    if 'postup' in n and any(kw in n for kw in ('rocnik', 'studium', 'studi', 'dalsi')):
+        return True
+    if any(kw in n for kw in ('prubeh', 'pravidla', 'kontrola')) and 'studi' in n:
+        return True
+    if 'podmink' in n and any(kw in n for kw in ('postup', 'kredit', 'rocnik')):
+        return True
+    return False
+
+
+@functools.lru_cache(maxsize=32)
+def _query_asks_news(query: str) -> bool:
+    """True when the query explicitly asks for news or announcements."""
+    return _query_has_any(query, ('aktualit', 'novinky', 'oznameni', 'news', 'informace o fai'))
+
+
+@functools.lru_cache(maxsize=32)
+def _query_academic_year(query: str) -> int:
+    """Return the start year of an academic year explicitly mentioned in the query (e.g. 2025 for '2025/26'), or 0."""
+    match = re.search(r'\b(20\d{2})\s*[/\-]\s*(20\d{2})\b', query)
+    if match:
+        start = int(match.group(1))
+        end = int(match.group(2))
+        if end == start + 1:
+            return start
+    return 0
+
+
+@functools.lru_cache(maxsize=32)
+def _query_asks_program_list(query: str) -> bool:
+    """Detect queries asking for a list of study programs at FAI."""
+    q = _normalize_match_text(query)
+    has_program_word = any(kw in q for kw in (
+        'program', 'obor', 'studovat', 'studium', 'nabiz', 'nabid',
+        'moznost', 'mozno', 'specializac',
+    ))
+    has_list_intent = any(kw in q for kw in (
+        'jake', 'jaky', 'ktere', 'vsechny', 'seznam', 'nabiz', 'nabid',
+        'prehled', 'mozno', 'moznost', 'co se da', 'co lze', 'co mohu',
+        'vyber', 'existuj',
+    ))
+    has_fai = any(kw in q for kw in ('fai', 'fakult', 'utb'))
+    return has_program_word and (has_list_intent or has_fai)

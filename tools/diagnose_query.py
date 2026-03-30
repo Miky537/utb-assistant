@@ -8,8 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 warnings.filterwarnings('ignore')
 
-QUERY      = "Jaké jsou podmínky pro přijení na navazující studium magisterského oboru SWI?"
-TARGET_DOC = "magisterske-studium"
+QUERY      = "Jak přerušit studium na FAI UTB?"
+TARGET_DOC = "preruseni-studia"
 
 print(f"Query  : {QUERY}")
 print(f"Target : {TARGET_DOC}")
@@ -17,15 +17,24 @@ print()
 
 # ── 1. Import bot (loads models + DB) ────────────────────────────────────────
 print("Loading bot...")
-from rag_chatbot import (
-    _FAI_PROGRAMS, _query_program, _query_study_year, _query_degree_level,
-    _query_asks_subject_list, _extract_program, _payload_program,
-    _payload_matches_program, _payload_matches_study_year, _payload_matches_degree_level,
-    _payload_year_start, _normalize_match_text, _candidate_sort_key,
-    _load_program_authority_points, _focus_program_candidates,
-    search_documents, client, COLLECTION_NAME,
-    embedding_model, sparse_model, expand_query, _prepare_bm25_query,
+from config import (
+    _FAI_PROGRAMS, _normalize_match_text,
+    client, COLLECTION_NAME, embedding_model, sparse_model,
 )
+from intent import (
+    _query_program, _query_study_year, _query_degree_level,
+    _query_asks_subject_list, _extract_program,
+    expand_query, _prepare_bm25_query,
+)
+from authority import (
+    _payload_program, _payload_matches_program,
+    _payload_matches_study_year, _payload_matches_degree_level,
+    _payload_year_start, _candidate_sort_key,
+    _load_program_authority_points, _focus_program_candidates,
+)
+from search import search_documents
+# Trigger authority cache init
+import rag_chatbot  # noqa: F401
 from qdrant_client.models import FusionQuery, Fusion, Prefetch, SparseVector
 
 print()
