@@ -39,6 +39,128 @@ from search import search_documents
 
 
 # =============================================================================
+# OLLAMA DIAGNOSTICS
+# =============================================================================
+
+# Build the /api/tags URL from the configured Ollama endpoint
+def _ollama_tags_url() -> str:
+    if "/api/generate" in OLLAMA_URL:
+        return OLLAMA_URL.replace("/api/generate", "/api/tags")
+    return OLLAMA_URL.rstrip("/") + "/api/tags"
+
+
+# Build the /api/chat URL from the configured Ollama endpoint
+def _ollama_chat_url() -> str:
+    if "/api/generate" in OLLAMA_URL:
+        return OLLAMA_URL.replace("/api/generate", "/api/chat")
+    return OLLAMA_URL.rstrip("/") + "/api/chat"
+
+
+# Extract model names from the /api/tags response
+def _available_ollama_models(tags_payload: dict) -> list[str]:
+    models = []
+    for item in tags_payload.get("models", []) or []:
+        name = str(item.get("name", "")).strip()
+        if name:
+            models.append(name)
+    return models
+
+
+# Format a list of model names for display, truncating if too many
+def _format_model_list(model_names: list[str], max_items: int = 6) -> str:
+    if not model_names:
+        return "žádné modely"
+    shown = ", ".join(model_names[:max_items])
+    if len(model_names) > max_items:
+        shown += f", ... (+{len(model_names) - max_items} dalších)"
+    return shown
+
+
+# Get the error message from an Ollama API error response
+def _extract_ollama_error(response: requests.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return response.text[:200].strip()
+    error = str(payload.get("error", "")).strip()
+    if error:
+        return error
+    return str(payload)[:200]
+
+
+# Format a user-friendly error message from an Ollama API failure
+def _format_ollama_api_error(response: requests.Response) -> str:
+    error_text = _extract_ollama_error(response)
+    error_lower = error_text.lower()
+    if "model" in error_lower and "not found" in error_lower:
+        return (
+            f"❌ Model '{OLLAMA_MODEL}' na Ollama serveru neexistuje. "
+            f"Zkontroluj nastavení OLLAMA_MODEL nebo dostupné modely na serveru."
+        )
+    return f"Chyba API: {response.status_code} — {error_text}"
+
+
+# Check if the Ollama server is reachable and the configured model is available
+def _check_ollama_status(timeout: float = 3.0) -> dict:
+    tags_url = _ollama_tags_url()
+    try:
+        response = requests.get(tags_url, timeout=timeout)
+    except requests.exceptions.ConnectionError as exc:
+        return {
+            "reachable": False,
+            "reason": "connection",
+            "message": f"Nelze se připojit na {tags_url} ({exc})",
+            "models": [],
+            "model_available": False,
+        }
+    except requests.exceptions.Timeout:
+        return {
+            "reachable": False,
+            "reason": "timeout",
+            "message": f"Timeout při spojení s {tags_url}",
+            "models": [],
+            "model_available": False,
+        }
+    except requests.exceptions.RequestException as exc:
+        return {
+            "reachable": False,
+            "reason": "request_error",
+            "message": f"Chyba komunikace s {tags_url}: {exc}",
+            "models": [],
+            "model_available": False,
+        }
+
+    if response.status_code != 200:
+        return {
+            "reachable": False,
+            "reason": "http_error",
+            "message": f"LLM server odpověděl HTTP {response.status_code}: {_extract_ollama_error(response)}",
+            "models": [],
+            "model_available": False,
+        }
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        return {
+            "reachable": False,
+            "reason": "invalid_json",
+            "message": f"LLM server vrátil neplatnou odpověď z /api/tags ({exc})",
+            "models": [],
+            "model_available": False,
+        }
+
+    models = _available_ollama_models(payload)
+    return {
+        "reachable": True,
+        "reason": "ok",
+        "message": "LLM server dostupný",
+        "models": models,
+        "model_available": OLLAMA_MODEL in models,
+    }
+
+
+# =============================================================================
 # AUTHORITY CACHE INIT
 # =============================================================================
 
@@ -68,26 +190,28 @@ print(f"🚀 Celková inicializace: {time.perf_counter()-_startup_t0:.1f}s")
 # LLM connectivity check & warm-up
 _t = time.perf_counter()
 print(f"🔄 Testuji připojení k LLM ({OLLAMA_URL})...")
-try:
-    _llm_resp = requests.get(OLLAMA_URL.replace("/api/generate", "/api/tags"), timeout=3)
-    if _llm_resp.status_code == 200:
-        print(f"✅ LLM dostupný  ⏱ {time.perf_counter()-_t:.2f}s\n")
-    else:
-        print(f"⚠️  LLM server odpovídá ale vrátil {_llm_resp.status_code}  ⏱ {time.perf_counter()-_t:.2f}s\n")
-except Exception as _e:
-    print(f"❌ LLM NEDOSTUPNÝ ({_e})  ⏱ {time.perf_counter()-_t:.2f}s")
-    print(f"   → Odpovídání nebude fungovat. Zkontroluj VPN a Ollama server.\n")
+_ollama_status = _check_ollama_status()
+if not _ollama_status["reachable"]:
+    print(f"❌ LLM NEDOSTUPNÝ ({_ollama_status['message']})  ⏱ {time.perf_counter()-_t:.2f}s")
+    print("   → Odpovídání nebude fungovat. Zkontroluj VPN, endpoint a Ollama server.\n")
+elif not _ollama_status["model_available"]:
+    print(f"⚠️  LLM server dostupný, ale model '{OLLAMA_MODEL}' nebyl nalezen  ⏱ {time.perf_counter()-_t:.2f}s")
+    print(f"   → Dostupné modely: {_format_model_list(_ollama_status['models'])}\n")
 else:
+    print(f"✅ LLM dostupný a model '{OLLAMA_MODEL}' existuje  ⏱ {time.perf_counter()-_t:.2f}s\n")
     _t = time.perf_counter()
     print(f"🔄 Zahřívám LLM model ({OLLAMA_MODEL})...")
     try:
-        requests.post(
+        _warmup_resp = requests.post(
             OLLAMA_URL,
             json={"model": OLLAMA_MODEL, "prompt": "Hi", "stream": False,
                   "options": {"num_predict": 1}},
             timeout=30,
         )
-        print(f"   ✅ Model připraven  ⏱ {time.perf_counter()-_t:.1f}s\n")
+        if _warmup_resp.status_code == 200:
+            print(f"   ✅ Model připraven  ⏱ {time.perf_counter()-_t:.1f}s\n")
+        else:
+            print(f"   ⚠️  Warm-up selhal ({_format_ollama_api_error(_warmup_resp)})\n")
     except Exception as _we:
         print(f"   ⚠️  Warm-up selhal ({_we}) — první dotaz může být pomalejší\n")
 
@@ -96,8 +220,33 @@ else:
 # CONTEXT FORMATTING
 # =============================================================================
 
+# Remove near-duplicate chunks so the LLM sees diverse context, not 10 copies of the same text
+def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 0.85) -> list[dict]:
+    kept = []
+    kept_word_sets: list[set] = []
+    for doc in documents:
+        words = set(doc.get('text', '').lower().split())
+        if not words:
+            kept.append(doc)
+            kept_word_sets.append(words)
+            continue
+        is_dup = False
+        for prev_words in kept_word_sets:
+            if not prev_words:
+                continue
+            overlap = len(words & prev_words) / min(len(words), len(prev_words))
+            if overlap >= similarity_threshold:
+                is_dup = True
+                break
+        if not is_dup:
+            kept.append(doc)
+            kept_word_sets.append(words)
+    return kept
+
+
+# Format retrieved documents into a text context for the LLM prompt
 def format_context(documents: list[dict]) -> str:
-    """Formátuje nalezené dokumenty do kontextu pro LLM."""
+    documents = _deduplicate_documents(documents)
     context_parts = []
     doc_num = 0
     i = 0
@@ -128,9 +277,9 @@ def format_context(documents: list[dict]) -> str:
 
             rows = []
             for d in group:
-                first = next((l for l in d.get('text', '').splitlines() if l.strip()), '')
-                if first:
-                    rows.append(first)
+                text = d.get('text', '').strip()
+                if text:
+                    rows.append(text)
 
             legend   = "\nPředměty:"
             rows_text = '\n'.join(rows)
@@ -144,8 +293,18 @@ def format_context(documents: list[dict]) -> str:
         source_type = doc.get('source_type', '')
         type_label = 'webová stránka' if source_type == 'web' else 'PDF dokument'
         ref = doc.get('url') or doc.get('source', '')
+        # Append #page=N for PDFs so the link jumps to the right page
+        if ref and source_type == 'pdf' and doc.get('page_number'):
+            ref = f"{ref}#page={doc['page_number']}"
         ref_line = f"\nZdroj ({type_label}): {ref}" if ref else f"\nZdroj ({type_label})"
         meta_lines = []
+        if doc.get('section_heading'):
+            meta_lines.append(f"Sekce: {doc['section_heading']}")
+        # Show chunk position so LLM knows if it's a fragment
+        total = doc.get('total_chunks') or 1
+        idx = doc.get('chunk_index') or 0
+        if total > 1:
+            meta_lines.append(f"Část: {idx + 1}/{total}")
         if doc.get('program'):
             meta_lines.append(f"Studijní program: {doc['program']}")
         if doc.get('academic_year'):
@@ -154,6 +313,20 @@ def format_context(documents: list[dict]) -> str:
             meta_lines.append(f"Strana: {doc['page_number']}")
         if doc.get('table_header'):
             meta_lines.append(f"Hlavička tabulky: {doc['table_header']}")
+        # Calendar event metadata
+        content_kind = doc.get('content_kind', '')
+        if content_kind == 'calendar_event':
+            if doc.get('date_start'):
+                date_range = doc['date_start']
+                if doc.get('date_end'):
+                    date_range += f" – {doc['date_end']}"
+                meta_lines.append(f"Datum: {date_range}")
+            if doc.get('semester'):
+                sem_label = 'zimní semestr' if doc['semester'] == 'winter' else 'letní semestr'
+                meta_lines.append(f"Semestr: {sem_label}")
+        # Contact info label
+        if content_kind in ('contact_card', 'contact_group'):
+            meta_lines.append("Typ: kontaktní informace")
         if doc.get('page_category'):
             meta_lines.append(f"Kategorie: {doc['page_category']}")
         date_val = (doc.get('modified_at') or doc.get('published_at') or '')[:10]
@@ -170,8 +343,8 @@ def format_context(documents: list[dict]) -> str:
 # LLM INTERFACE
 # =============================================================================
 
+# Send a query to Ollama with context and return the response (supports streaming)
 def ask_ollama(prompt: str, context: str, stream: bool = False, low_confidence: bool = False) -> str:
-    """Pošle dotaz do Ollama a vrátí odpověď. Při stream=True tiskne tokeny průběžně."""
 
     system_prompt = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
 
@@ -204,7 +377,7 @@ DOTAZ: {prompt}
 {low_confidence_note}
 Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
 
-    chat_url = OLLAMA_URL.replace("/api/generate", "/api/chat")
+    chat_url = _ollama_chat_url()
     payload = {
         "model": OLLAMA_MODEL,
         "messages": [
@@ -229,7 +402,7 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
             _first_token_time = None
             with requests.post(chat_url, json=payload, stream=True, timeout=60) as resp:
                 if resp.status_code != 200:
-                    return f"Chyba API: {resp.status_code}"
+                    return _format_ollama_api_error(resp)
                 for raw_line in resp.iter_lines():
                     if not raw_line:
                         continue
@@ -259,10 +432,10 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
                     return f"⚠️ Prázdná odpověď od modelu. Ollama: {err}"
                 return text
             else:
-                return f"Chyba API: {response.status_code} — {response.text[:200]}"
+                return _format_ollama_api_error(response)
 
     except requests.exceptions.ConnectionError:
-        return "❌ Nelze se připojit k Ollama. Běží 'ollama serve'?"
+        return f"❌ Nelze se připojit k Ollama endpointu {chat_url}. Zkontroluj VPN a Ollama server."
     except requests.exceptions.Timeout:
         return "❌ Timeout - model odpovídá příliš dlouho"
     except Exception as e:
@@ -270,11 +443,36 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
 
 
 # =============================================================================
+# SOURCE LINKS
+# =============================================================================
+
+# Build a "Zdroje:" section from the documents used in context
+def _append_source_links(answer: str, documents: list[dict]) -> str:
+    if not documents or answer.startswith("❌") or answer.startswith("⚠️"):
+        return answer
+    sources = []
+    seen_urls = set()
+    for doc in documents:
+        url = doc.get('url') or doc.get('source', '')
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        title = doc.get('title', 'Zdroj')
+        page = doc.get('page_number')
+        if page and doc.get('source_type') == 'pdf':
+            url = f"{url}#page={page}"
+        sources.append(f"- [{title}]({url})")
+    if sources:
+        return answer + "\n\n**Zdroje:**\n" + "\n".join(sources[:5])
+    return answer
+
+
+# =============================================================================
 # CHAT FUNCTION
 # =============================================================================
 
+# Main RAG function: search for relevant docs and generate an LLM answer
 def chat(user_input: str, documents: list[dict] | None = None) -> tuple[str, list[dict]]:
-    """Hlavní RAG funkce - vyhledá dokumenty a vygeneruje odpověď."""
 
     if documents is None:
         documents = search_documents(user_input)
@@ -302,6 +500,9 @@ def chat(user_input: str, documents: list[dict] | None = None) -> tuple[str, lis
     context = format_context(documents)
     answer = ask_ollama(user_input, context, low_confidence=low_confidence)
 
+    # Append source links to the answer so the user gets references
+    answer = _append_source_links(answer, documents)
+
     return answer, documents
 
 
@@ -309,6 +510,7 @@ def chat(user_input: str, documents: list[dict] | None = None) -> tuple[str, lis
 # MAIN LOOP
 # =============================================================================
 
+# Interactive CLI loop: read user questions, search, answer
 def main():
     print("="*60)
     print("🎓 FAI UTB Asistent")

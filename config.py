@@ -60,7 +60,6 @@ except ImportError:
 # CONFIGURATION CONSTANTS
 # =============================================================================
 
-QDRANT_DB_PATH   = os.getenv("QDRANT_DB_PATH",   "qdrant_database")
 QDRANT_URL       = os.getenv("QDRANT_URL")
 COLLECTION_NAME  = os.getenv("COLLECTION_NAME",  "fai_utb")
 EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
@@ -68,7 +67,6 @@ SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     "Qdrant/bm25")
 OLLAMA_URL       = os.getenv("OLLAMA_URL",       "http://10.5.32.17:11434/api/generate")
 OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     "llama3.1:latest")
 TOP_K_RESULTS        = int(os.getenv("TOP_K_RESULTS",    "15"))
-MIN_DENSE_SIMILARITY = float(os.getenv("MIN_DENSE_SIMILARITY", "0.42"))
 RERANKER_MODEL       = os.getenv("RERANKER_MODEL", "jinaai/jina-reranker-v2-base-multilingual")
 RERANK_TOP_N         = int(os.getenv("RERANK_TOP_N", "20"))
 MIN_CE_RELEVANCE     = float(os.getenv("MIN_CE_RELEVANCE", "0.15"))  # warn LLM below this
@@ -80,12 +78,14 @@ MAX_PER_PROGRAM = 5   # Max chunks per study programme
 # Search tuning
 DENSE_PREFETCH_LIMIT   = int(os.getenv("DENSE_PREFETCH_LIMIT",  "300"))
 SPARSE_PREFETCH_LIMIT  = int(os.getenv("SPARSE_PREFETCH_LIMIT", "500"))
+ADMIN_WEB_PREFETCH_LIMIT = int(os.getenv("ADMIN_WEB_PREFETCH_LIMIT", "200"))
+ADMIN_SPARSE_PREFETCH_LIMIT = int(os.getenv("ADMIN_SPARSE_PREFETCH_LIMIT", "120"))
 RRF_LIMIT_MULTIPLIER   = int(os.getenv("RRF_LIMIT_MULTIPLIER",  "8"))
 CONTACT_PREFETCH_LIMIT = int(os.getenv("CONTACT_PREFETCH_LIMIT", "30"))
 CONTACT_RESULT_LIMIT   = int(os.getenv("CONTACT_RESULT_LIMIT",   "5"))
 CALENDAR_SOURCE_CAP    = int(os.getenv("CALENDAR_SOURCE_CAP",    "5"))
-CE_CONTEXT_MARGIN      = float(os.getenv("CE_CONTEXT_MARGIN",  "0.25"))
-CE_EXTRA_MARGIN        = float(os.getenv("CE_EXTRA_MARGIN",    "0.35"))
+CE_CONTEXT_MARGIN      = float(os.getenv("CE_CONTEXT_MARGIN",  "0.30"))
+CE_EXTRA_MARGIN        = float(os.getenv("CE_EXTRA_MARGIN",    "0.40"))
 CE_ABS_FLOOR           = float(os.getenv("CE_ABS_FLOOR",       "0.20"))
 
 # =============================================================================
@@ -123,6 +123,7 @@ _CACHED_STUDY_RULES_POINTS:       list[_AuthorityPoint] = []
 # SHARED UTILITY FUNCTIONS
 # =============================================================================
 
+# Strip diacritics and lowercase for fuzzy matching
 @functools.lru_cache(maxsize=4096)
 def _normalize_match_text(text: str) -> str:
     normalized = unicodedata.normalize('NFKD', text or '')
@@ -130,11 +131,13 @@ def _normalize_match_text(text: str) -> str:
     return normalized.lower()
 
 
+# Check if any of the needle substrings appear in the normalized query
 def _query_has_any(query: str, needles: tuple[str, ...]) -> bool:
     normalized = _normalize_match_text(query)
     return any(needle in normalized for needle in needles)
 
 
+# Build a combined normalized string from url+source+title for matching
 def _payload_locator(payload: dict) -> str:
     return ' '.join(
         _normalize_match_text(str(payload.get(key, '')))
@@ -142,6 +145,7 @@ def _payload_locator(payload: dict) -> str:
     )
 
 
+# Merge multiple point lists, keeping only the first occurrence of each ID
 def _merge_unique_points(*point_lists: list) -> list:
     merged = []
     seen_ids = set()
@@ -245,12 +249,13 @@ print(f"   ⏱ reranker: {time.perf_counter()-_t:.1f}s")
 
 _t = time.perf_counter()
 print("🔄 Připojuji se k Qdrant...")
-if QDRANT_URL:
-    client = QdrantClient(url=QDRANT_URL)
-    print(f"   Režim: server ({QDRANT_URL})")
-else:
-    client = QdrantClient(path=QDRANT_DB_PATH)
-    print(f"   Režim: lokální soubor ({QDRANT_DB_PATH})")
+if not QDRANT_URL:
+    print("⚠️  QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
+    print("   Spusťte: docker compose up -d qdrant")
+    print("   Nebo nastavte QDRANT_URL v .env souboru.")
+    sys.exit(1)
+client = QdrantClient(url=QDRANT_URL)
+print(f"   Režim: server ({QDRANT_URL})")
 total_chunks = client.count(collection_name=COLLECTION_NAME).count
 print(f"✅ Načteno {total_chunks} chunků (indexovaných úryvků) z databáze")
 print(f"   ⏱ Qdrant init: {time.perf_counter()-_t:.1f}s\n")
