@@ -213,6 +213,7 @@ TESTS = [
         "name": "Přijímací řízení — jak podat přihlášku",
         "query": "Jak podat přihlášku ke studiu na FAI?",
         "source_must_include": [("source", "prijimaci-rizeni")],
+        "source_must_not_dominate": ("document_kind", "study_program"),
     },
     {
         "name": "Přijímací řízení — deadline přihlášky Bc.",
@@ -225,6 +226,7 @@ TESTS = [
         "name": "Stipendia — jak požádat",
         "query": "Jak požádat o stipendium na FAI?",
         "source_must_include": [("source", "stipendia")],
+        "source_must_not_dominate": ("document_kind", "study_program"),
     },
     {
         "name": "Stipendia — typy",
@@ -288,6 +290,7 @@ TESTS = [
             [("source", "mdocs_2036")],
             [("source", "mdocs_16280")],
         ],
+        "source_must_not_dominate": ("document_kind", "study_program"),
         "answer_any_of": [
             "IS-STAG",
             "IS/STAG",
@@ -298,6 +301,7 @@ TESTS = [
     {
         "name": "Studijní oddělení — změna studijního programu",
         "query": "Jak změnit studijní program nebo obor?",
+        "source_must_not_dominate": ("document_kind", "study_program"),
     },
 
     # ══ STUDY PROGRAMMES ══════════════════════════════════════════════════════
@@ -399,6 +403,7 @@ TESTS = [
             [("title", "přerušení studia")],
             [("title", "preruseni")],
         ],
+        "source_must_not_dominate": ("document_kind", "study_program"),
     },
     {
         #https://fai.utb.cz/student/prakticke-odkazy/informace-pro-studenty-1-rocniku/rady-studentum/zadost-o-ukonceni-zanechani-studia/
@@ -410,8 +415,52 @@ TESTS = [
             [("title", "ukončení")],
             [("title", "zanechání studia")],
         ],
+        "source_must_not_dominate": ("document_kind", "study_program"),
         "answer_must_contain": ["studijní oddělení"],
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
+    },
+    {
+        "name": "Přerušení studia — short",
+        "query": "jak přerušit studium",
+        "source_any_of": [
+            [("source", "zadost-o-preruseni-studia")],
+            [("source", "mdocs_31773")],
+            [("title", "přerušení studia")],
+            [("title", "preruseni")],
+        ],
+        "source_must_not_dominate": ("document_kind", "study_program"),
+    },
+    {
+        "name": "Ukončení studia — short",
+        "query": "jak ukončit studium",
+        "source_any_of": [
+            [("source", "zadost-o-ukonceni-zanechani-studia")],
+            [("source", "mdocs_34405")],
+            [("title", "ukončení")],
+            [("title", "zanechání studia")],
+        ],
+        "source_must_not_dominate": ("document_kind", "study_program"),
+    },
+    {
+        "name": "Žádost o přerušení studia",
+        "query": "Žádost o přerušení studia",
+        "source_any_of": [
+            [("source", "zadost-o-preruseni-studia")],
+            [("source", "mdocs_31773")],
+            [("title", "přerušení studia")],
+        ],
+        "source_must_not_dominate": ("post_type", "post"),
+    },
+    {
+        "name": "Žádost o ukončení studia",
+        "query": "Žádost o ukončení studia",
+        "source_any_of": [
+            [("source", "zadost-o-ukonceni-zanechani-studia")],
+            [("source", "mdocs_34405")],
+            [("title", "ukončení")],
+            [("title", "zanechání studia")],
+        ],
+        "source_must_not_dominate": ("post_type", "post"),
     },
     {
         "name": "Kombinovaná forma studia",
@@ -519,12 +568,13 @@ TESTS = [
 DOMINATE_THRESHOLD = 0.40  # >40% of results from wrong programme → FAIL
 
 
+# Check if a document field contains a substring (case-insensitive)
 def _matches(doc: dict, field: str, substr: str) -> bool:
     return substr.lower() in str(doc.get(field, "")).lower()
 
 
+# Get the programme name from the chunk title (before the first "|")
 def _primary_programme(doc: dict) -> str:
-    """Return the primary study programme name (text before first '|' after 'Studijní program:')."""
     title = doc.get("title", "")
     for prefix in ("Studijní program:", "Studijni program:", "Study Programme:", "Study Program:"):
         if prefix in title:
@@ -537,8 +587,8 @@ def _primary_programme(doc: dict) -> str:
     return ""
 
 
+# Verify that retrieved docs satisfy the test's source constraints
 def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
-    """Returns (passed, list_of_failure_messages)."""
     failures = []
 
     # 1. primary_must_include — at least one doc has this as its PRIMARY programme
@@ -611,11 +661,12 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
     return len(failures) == 0, failures
 
 
+# Normalize answer for comparison: lowercase, collapse whitespace
 def _normalize_answer(text: str) -> str:
-    """Normalize answer text for comparison: lowercase + collapse whitespace variants."""
     return text.lower().replace('\u00a0', ' ').replace('\u202f', ' ')
 
 
+# Check if the LLM answer contains required strings and lacks forbidden ones
 def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
     failures = []
     a_lower = _normalize_answer(answer)
@@ -650,12 +701,14 @@ def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
 LOG_DIR = "test_logs"
 
 
+# Write test results to a log file
 def _write_log(lines: list[str], log_path: str) -> None:
     os.makedirs(LOG_DIR, exist_ok=True)
     with open(log_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 
+# Run all test cases: check retrieval quality and optionally LLM answers
 def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
     selected = [t for t in TESTS if filter_str.lower() in t["name"].lower()]
     if not selected:

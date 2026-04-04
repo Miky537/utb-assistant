@@ -83,7 +83,7 @@ from text_utils import (
     clean_text, is_meaningful,
     _normalize_tags, _is_document_wrapper,
     _extract_academic_year, _academic_year_start, _extract_program_name,
-    _page_category, _is_archive_page,
+    _page_category, _is_archive_page, _is_low_priority_page,
     lemmatize_text,
 )
 from pdf_extraction import load_pdfs
@@ -94,14 +94,13 @@ from chunking import _build_document_chunks, _chunk_metadata
 # KONFIGURACE
 # =============================================================================
 
-QDRANT_DB_PATH = "qdrant_database"
 COLLECTION_NAME = "fai_utb"
 DENSE_MODEL = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
 DENSE_SIZE = 768
 SPARSE_MODEL = "Qdrant/bm25"
 
-BATCH_SIZE = 256
-CHUNK_SCHEMA_VERSION = 2
+BATCH_SIZE = 128
+CHUNK_SCHEMA_VERSION = 3
 
 INDEXABLE_WEB_POST_TYPES = {
     "page",
@@ -115,8 +114,8 @@ INDEXABLE_WEB_POST_TYPES = {
 # POMOCNÉ FUNKCE
 # =============================================================================
 
+# Pick CUDA or CPU for embedding models
 def select_embedding_device() -> tuple[str, str]:
-    """Prefer CUDA when PyTorch supports it; otherwise fall back to CPU."""
     forced_device = os.getenv("EMBEDDING_DEVICE", "").strip().lower()
     torch_cuda_version = getattr(getattr(torch, "version", None), "cuda", None) if torch else None
 
@@ -139,17 +138,19 @@ def select_embedding_device() -> tuple[str, str]:
 EMBEDDING_DEVICE, EMBEDDING_DEVICE_REASON = select_embedding_device()
 
 
+# MD5 hash of text content (for change detection)
 def hash_text(text: str) -> str:
     return hashlib.md5(text.encode()).hexdigest()
 
 
+# MD5 hash of a JSON-serializable value
 def hash_payload(value) -> str:
     serialized = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.md5(serialized.encode('utf-8')).hexdigest()
 
 
+# Deterministic UUID from a string ID (stable across runs)
 def stable_uuid(string_id: str) -> str:
-    """Deterministické UUID z řetězcového ID — stabilní přes všechny běhy."""
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, string_id))
 
 
@@ -157,6 +158,7 @@ def stable_uuid(string_id: str) -> str:
 # NAČÍTÁNÍ WEBOVÉHO OBSAHU
 # =============================================================================
 
+# Load web content from JSON export and build document dicts
 def load_web_content(content_file: Path) -> list[dict]:
     if not content_file.exists():
         print(f"⚠️  Soubor {content_file} neexistuje")
@@ -214,6 +216,7 @@ def load_web_content(content_file: Path) -> list[dict]:
             'page_category': page_cat,
             'is_news': page_cat == 'news' or post_type == 'post',
             'is_archive': _is_archive_page(url, title),
+            'is_low_priority': _is_low_priority_page(url, title, page_cat),
         }
         if html_tables:
             doc['tables'] = html_tables
@@ -235,6 +238,7 @@ def load_web_content(content_file: Path) -> list[dict]:
 # QDRANT — SPRÁVA KOLEKCE
 # =============================================================================
 
+# Create the Qdrant collection if it doesn't exist yet
 def get_or_create_collection(client: QdrantClient, collection_name: str):
     existing = [c.name for c in client.get_collections().collections]
 
@@ -254,8 +258,8 @@ def get_or_create_collection(client: QdrantClient, collection_name: str):
         print(f"✅ Připojeno ke kolekci: {collection_name}")
 
 
+# Get all existing {string_id: content_hash} pairs from the collection
 def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str, str]:
-    """Vrátí {string_id: content_hash} pro všechny body v kolekci."""
     hashes = {}
     offset = None
 
@@ -283,6 +287,7 @@ def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str,
 # EMBEDDING A UKLÁDÁNÍ
 # =============================================================================
 
+# Chunk documents, embed them, and upsert only changed ones into Qdrant
 def process_documents(
     documents: list[dict],
     dense_model: SentenceTransformer,
@@ -291,7 +296,6 @@ def process_documents(
     collection_name: str,
     existing_hashes: dict[str, str]
 ) -> tuple[int, int, int, set[str]]:
-    """Build stable, metadata-rich chunks and upsert only changed payloads."""
     all_chunks = []
     all_chunk_ids = set()
 
@@ -380,13 +384,13 @@ def process_documents(
     return added, updated, skipped, all_chunk_ids
 
 
+# Delete chunks that are no longer in the current data export
 def delete_removed_chunks(
     client: QdrantClient,
     collection_name: str,
     existing_hashes: dict[str, str],
     current_chunk_ids: set[str]
 ) -> int:
-    """Smaže chunky dokumentů, které již nejsou v aktuálním exportu."""
     to_delete = [
         stable_uuid(sid)
         for sid in existing_hashes
@@ -409,6 +413,7 @@ def delete_removed_chunks(
 # TEST VYHLEDÁVÁNÍ
 # =============================================================================
 
+# Run a few test queries to verify the collection works
 def test_search(
     client: QdrantClient,
     dense_model: SentenceTransformer,
@@ -458,6 +463,7 @@ def test_search(
 # MAIN
 # =============================================================================
 
+# CLI entry point: parse args, load data, process docs, clean up stale chunks
 def main():
     parser = argparse.ArgumentParser(
         description='Qdrant RAG pipeline pro FAI UTB (inkrementální aktualizace)'
@@ -466,8 +472,8 @@ def main():
                         help='Cesta k usable_content.json (ES export)')
     parser.add_argument('--pdfs', default='downloaded_pdfs',
                         help='Složka s PDF soubory')
-    parser.add_argument('--output', default=QDRANT_DB_PATH,
-                        help='Cesta k Qdrant databázi')
+    parser.add_argument('--output', default='qdrant_database',
+                        help='Cesta k Qdrant databázi (nepoužívá se, DB je v Dockeru)')
     parser.add_argument('--collection', default=COLLECTION_NAME,
                         help='Název kolekce')
     parser.add_argument('--reset', action='store_true',
@@ -488,12 +494,12 @@ def main():
 
     # Připojení k Qdrant
     qdrant_url = os.getenv("QDRANT_URL")
-    if qdrant_url:
-        print(f"\n💾 Připojuji se k Qdrant serveru: {qdrant_url}")
-        client = QdrantClient(url=qdrant_url)
-    else:
-        print(f"\n💾 Připojuji se k Qdrant (lokální soubor): {args.output}")
-        client = QdrantClient(path=args.output)
+    if not qdrant_url:
+        print("⚠️  QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
+        print("   Spusťte: docker compose up -d qdrant")
+        sys.exit(1)
+    print(f"\n💾 Připojuji se k Qdrant serveru: {qdrant_url}")
+    client = QdrantClient(url=qdrant_url, timeout=300)
 
     if args.reset:
         print("⚠️  Reset: mažu existující kolekci...")

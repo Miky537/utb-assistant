@@ -1,11 +1,9 @@
 """
 Document chunking: build metadata-rich chunks from documents for Qdrant indexing.
-
-Extracted from update_pipeline.py during Phase 3 code simplification.
 """
 
 from text_utils import (
-    clean_text, chunk_text,
+    clean_text, chunk_text, SECTION_CHUNK_SIZE,
     _extract_academic_year, _academic_year_start,
     parse_contact_cards, parse_contact_group_cards,
     _parse_calendar_events,
@@ -28,13 +26,8 @@ TABLE_GROUP_MAX_ROWS = 15
 # CHUNK PREFIX BUILDER
 # =============================================================================
 
+# Build a text prefix (title, programme, year) prepended to each chunk for better embeddings
 def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
-    """Build a concise text prefix for a chunk.
-
-    Only include fields that help the embedding model understand the content.
-    page_category, post_type, tag_text, and URL slug are payload-only metadata
-    and do NOT belong in the embedded text.
-    """
     lines = []
     if doc.get('title'):
         lines.append(f"Název: {doc['title']}")
@@ -55,14 +48,8 @@ def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
 # PERSON HISTORY SPLITTER
 # =============================================================================
 
+# Split a single-person org page into "current contact" and "predecessor history" chunks
 def _try_split_person_history(text: str, page_title: str) -> list[dict] | None:
-    """
-    For a single-person org page (exactly 1 Telefon: + history markers like
-    'Druhým jmenovaným…'), split the blob into two clean chunks:
-      'current' — contact card with role sentence and contacts
-      'history' — predecessor list with year ranges
-    Returns None when the pattern is not detected.
-    """
     if text.count('Telefon:') != 1:
         return None
     hist_match = _HISTORY_SPLIT_RE.search(text)
@@ -129,6 +116,7 @@ def _try_split_person_history(text: str, page_title: str) -> list[dict] | None:
 # MAIN CHUNK BUILDER
 # =============================================================================
 
+# Main function: split a document into chunks (contacts, calendar, tables, or narrative)
 def _build_document_chunks(doc: dict) -> list[dict]:
     raw_chunks = []
 
@@ -229,7 +217,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
             sec_prefix = _build_chunk_prefix(sec_doc)
             sec_year_label = _extract_academic_year(sec_text)
             sec_year_start = _academic_year_start(sec_year_label) if sec_year_label else 0
-            for chunk_index, chunk in enumerate(chunk_text(sec_text)):
+            for chunk_index, chunk in enumerate(chunk_text(sec_text, chunk_size=SECTION_CHUNK_SIZE)):
                 chunk_value = clean_text(
                     '\n\n'.join(part for part in (sec_prefix, chunk) if part),
                     preserve_lines=True,
@@ -356,6 +344,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
 # CHUNK METADATA
 # =============================================================================
 
+# Build the metadata dict for a single chunk (source, title, language, etc.)
 def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: dict) -> dict:
     meta = {
         'source': doc['source'],
@@ -379,6 +368,7 @@ def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: 
         'section_heading',
         'is_news',
         'is_archive',
+        'is_low_priority',
         'tag_text',
         'page_category',
     )

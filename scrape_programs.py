@@ -1,19 +1,11 @@
 #!/usr/bin/env python3
 """
 Scrape FAI UTB study programs from the university program finder and produce
-artificial chunks ready for Qdrant ingestion.
+chunks ready for Qdrant ingestion. Each program becomes one chunk with all key info.
 
-Each program becomes ONE chunk with all key info (name, degree, form, language,
-description, detail URL) so that retrieval hits a single authoritative source
-instead of scattered fragments across many web pages.
-
-Usage (standalone test):
-    python scrape_programs.py          # prints chunks to stdout
-    python scrape_programs.py --json   # prints JSON list
-
-Called from update_pipeline.py as:
-    from scrape_programs import build_program_chunks
-    docs = build_program_chunks()
+Usage:
+    python scrape_programs.py          # print chunks to stdout
+    python scrape_programs.py --json   # print JSON list
 """
 
 import argparse
@@ -47,8 +39,8 @@ DEGREE_MAP = {
 
 # ── HTML parsing ────────────────────────────────────────────────────────────
 
+# Extract a field value from the info sidebar (e.g. "Program: ...")
 def _extract_info_field(info_div: BeautifulSoup, label: str) -> str:
-    """Extract text next to a <strong>Label:</strong> inside the info sidebar."""
     strong = info_div.find("strong", string=re.compile(rf"^\s*{re.escape(label)}\s*:"))
     if not strong:
         return ""
@@ -64,8 +56,8 @@ def _extract_info_field(info_div: BeautifulSoup, label: str) -> str:
     return ""
 
 
+# Parse one program section from the HTML into a dict with name, degree, form, etc.
 def _parse_section(section) -> dict | None:
-    """Parse one <section class='specialization-item'> into a dict."""
     # ── Name ────
     h3 = section.find("h3")
     if not h3:
@@ -117,8 +109,8 @@ def _parse_section(section) -> dict | None:
     }
 
 
+# Fetch the UTB program listing page and parse all program sections
 def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
-    """Fetch the program listing page and return parsed program dicts."""
     resp = requests.get(url, timeout=REQUEST_TIMEOUT)
     resp.raise_for_status()
     resp.encoding = resp.apparent_encoding or "utf-8"
@@ -137,8 +129,8 @@ def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
 
 # ── Merge CZ/EN duplicates ─────────────────────────────────────────────────
 
+# Merge CZ and EN variants of the same program into one entry
 def _merge_languages(programs: list[dict]) -> list[dict]:
-    """Merge rows that differ only in language (CZ vs EN variant) into one."""
     merged: dict[str, dict] = {}
 
     for p in programs:
@@ -172,8 +164,8 @@ def _merge_languages(programs: list[dict]) -> list[dict]:
 
 # ── Build artificial chunks ─────────────────────────────────────────────────
 
+# Build the chunk text for one program (name, degree, form, description, URL)
 def _program_chunk_text(p: dict) -> str:
-    """Build a single chunk text block for one program."""
     lines = []
 
     # Title line
@@ -208,8 +200,8 @@ def _program_chunk_text(p: dict) -> str:
     return "\n".join(lines)
 
 
+# Build a stable string ID for deduplication across pipeline runs
 def _program_chunk_id(p: dict) -> str:
-    """Build a stable string ID for the chunk."""
     slug = re.sub(r"[^a-z0-9]+", "-", p["name"].lower().strip())
     slug = slug.strip("-")[:60]
     degree = p["degree"].replace(".", "").lower()
@@ -217,13 +209,8 @@ def _program_chunk_id(p: dict) -> str:
     return f"program_{slug}_{degree}_{lang}"
 
 
+# Fetch all programs and build document dicts ready for Qdrant ingestion
 def build_program_chunks() -> list[dict]:
-    """Fetch programs and return document dicts ready for process_documents().
-
-    Each dict follows the same schema as load_web_content / load_pdfs output
-    in update_pipeline.py so it can be processed by the same chunking and
-    upsert pipeline.
-    """
     raw = fetch_programs()
     # Keep each language variant as a separate chunk for cleaner embeddings.
     # (Previously merged via _merge_languages, but mixed-language chunks

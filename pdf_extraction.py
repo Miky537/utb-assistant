@@ -1,7 +1,5 @@
 """
 PDF text/table extraction, formatting, caching, and loading.
-
-Extracted from update_pipeline.py during Phase 3 code simplification.
 """
 
 import json
@@ -63,14 +61,14 @@ _STUDY_PLAN_ROW_RE = re.compile(
 # TABLE HELPERS
 # =============================================================================
 
+# True if the table header contains subject code + credits columns (study plan)
 def _is_study_plan_table(header_text: str) -> bool:
-    """True when the table looks like a Czech study plan (has Zkratka + Kredity columns)."""
     h = header_text.lower()
     return 'zkratka' in h and ('kredity' in h or 'kr.' in h)
 
 
+# Format a study plan table row into a readable subject line with credits and semester
 def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
-    """Build a subject-centric chunk text for a study-plan table row."""
     plain = raw_row
     if header_text and plain.startswith(header_text):
         plain = plain[len(header_text):].lstrip(': ')
@@ -108,15 +106,18 @@ def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
     return '\n'.join(line for line in [line1, line2] if line)
 
 
+# Clean a single table cell value
 def _clean_table_cell(cell) -> str:
     return clean_text(str(cell).replace('\n', ' '), keep_pipes=True) if cell is not None else ''
 
 
+# Expand abbreviated column headers (e.g. "kr." -> "Kredity")
 def _normalize_table_header(cell: str, index: int) -> str:
     key = cell.strip().lower().rstrip(':')
     return _HEADER_EXPAND.get(key, cell.strip() or f"Sloupec {index + 1}")
 
 
+# Parse raw table data into header string + list of row dicts with labeled text
 def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
     rows_raw = [[_clean_table_cell(c) for c in row] for row in (table_data or [])]
     rows_raw = [row for row in rows_raw if any(row)]
@@ -151,14 +152,15 @@ def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
     return header_text, rows
 
 
+# Convert table data to plain text (header + rows)
 def _table_to_text(table_data: list) -> str:
-    """Override the legacy formatter with a row-aware representation."""
     header_text, rows = _table_to_rows(table_data)
     lines = [header_text] if header_text else []
     lines.extend(row['text'] for row in rows)
     return '\n'.join(line for line in lines if line)
 
 
+# Get the first short line as a section heading
 def _extract_section_heading(text: str) -> str:
     for line in clean_text(text, preserve_lines=True).splitlines():
         line = line.strip()
@@ -171,8 +173,8 @@ def _extract_section_heading(text: str) -> str:
 # PDF TEXT EXTRACTION (char-level reconstruction)
 # =============================================================================
 
+# Detect bold/italic from a PDF font name string
 def _detect_char_style(fontname: str) -> tuple[bool, bool]:
-    """Return (is_bold, is_italic) from a PDF fontname string."""
     fn = fontname.lower()
     is_bold = 'bold' in fn or fn.endswith('bd') or ',bold' in fn or '-bd' in fn
     is_italic = ('italic' in fn or 'oblique' in fn
@@ -181,8 +183,8 @@ def _detect_char_style(fontname: str) -> tuple[bool, bool]:
     return is_bold, is_italic
 
 
+# Check if an RGB color is red (used for highlighting in PDFs)
 def _is_red_color(color) -> bool:
-    """True if the non_stroking_color looks red (RGB with high R, low G/B)."""
     if not color or not isinstance(color, (list, tuple)):
         return False
     if len(color) >= 3:
@@ -191,8 +193,8 @@ def _is_red_color(color) -> bool:
     return False
 
 
+# Reconstruct page text from individual characters, adding markdown bold/italic/headings
 def _extract_text_with_formatting(page) -> str:
-    """Reconstruct page text from character-level data with markdown formatting."""
     chars = page.chars
     if not chars:
         return page.extract_text() or ''
@@ -312,8 +314,8 @@ def _extract_text_with_formatting(page) -> str:
 # PDF PAGE EXTRACTION
 # =============================================================================
 
+# Extract text and tables from a single PDF page
 def _extract_page_payload(page, page_number: int) -> dict:
-    """Extract narrative text and structured table rows from one PDF page."""
     try:
         table_objects = page.find_tables()
     except Exception:
@@ -384,8 +386,8 @@ def _extract_page_payload(page, page_number: int) -> dict:
 # PDF URL / FILENAME MAPPING
 # =============================================================================
 
+# Convert a PDF URL to the local filename used by the downloader
 def _url_to_pdf_filename(url: str) -> str:
-    """Derive the local filename that newPdfDownload.py would assign to this URL."""
     parsed = urlparse(url)
     if 'mdocs-file=' in parsed.query:
         for part in parsed.query.split('&'):
@@ -400,8 +402,8 @@ def _url_to_pdf_filename(url: str) -> str:
     return filename
 
 
+# Build a mapping from local PDF filenames to their original URLs
 def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
-    """Return {filename: original_url} built from pdf_urls.txt."""
     if not pdf_urls_file.exists():
         return {}
     url_map: dict[str, str] = {}
@@ -416,8 +418,8 @@ def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
 # PDF TITLE EXTRACTION
 # =============================================================================
 
+# Extract a descriptive title from the first lines of PDF text
 def _pdf_title_from_text(text: str, fallback: str) -> str:
-    """Extract a meaningful, program-specific title from PDF text."""
     lines = [ln.strip() for ln in text.split('\n') if ln.strip()]
 
     def _extend(idx: int) -> str:
@@ -478,8 +480,8 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
 _PAGE_SEP = '\f'
 
 
+# Extract all pages from a PDF file (with disk caching)
 def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
-    """Extract per-page JSON payloads from a PDF, with caching."""
     cache_path = pdf_path.with_suffix('.cache.json')
 
     if cache_path.exists() and cache_path.stat().st_mtime >= pdf_path.stat().st_mtime:
@@ -508,8 +510,8 @@ def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
     return pages
 
 
+# Process a single PDF: extract pages and build document payloads with metadata
 def _process_one_pdf(args: tuple) -> list[dict]:
-    """Build one document payload per PDF page with structured metadata."""
     pdf_path, source_url = args
     try:
         pages = _extract_pdf_pages(pdf_path)
@@ -571,6 +573,7 @@ def _process_one_pdf(args: tuple) -> list[dict]:
     return docs
 
 
+# Load all PDFs from a directory, process them in parallel, return document dicts
 def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = Path('fai_analysis_output/pdf_urls.txt')) -> list[dict]:
     if not HAS_PDFPLUMBER:
         return []

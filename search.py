@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hybrid search (dense + BM25, RRF fusion) with CE reranking for the RAG chatbot.
+Hybrid search (dense + BM25 with RRF fusion) and cross-encoder reranking for the RAG chatbot.
 """
 
 import re
@@ -14,7 +14,9 @@ from config import (
     client, COLLECTION_NAME, qdrant_models,
     FusionQuery, Fusion, Prefetch, SparseVector,
     TOP_K_RESULTS, RERANK_TOP_N, MAX_PER_SOURCE, MAX_PER_PROGRAM,
-    DENSE_PREFETCH_LIMIT, SPARSE_PREFETCH_LIMIT, RRF_LIMIT_MULTIPLIER,
+    DENSE_PREFETCH_LIMIT, SPARSE_PREFETCH_LIMIT,
+    ADMIN_WEB_PREFETCH_LIMIT, ADMIN_SPARSE_PREFETCH_LIMIT,
+    RRF_LIMIT_MULTIPLIER,
     CONTACT_PREFETCH_LIMIT, CONTACT_RESULT_LIMIT, CALENDAR_SOURCE_CAP,
     CE_CONTEXT_MARGIN, CE_EXTRA_MARGIN, CE_ABS_FLOOR,
     _SearchResults, _normalize_match_text, _payload_locator, _merge_unique_points,
@@ -25,6 +27,7 @@ from intent import (
     _query_program, _query_degree_level, _query_study_year,
     _query_asks_subject_list, _query_asks_semester_dates,
     _query_asks_office_hours, _query_asks_program_list,
+    _query_is_administrative_howto,
     _study_office_target_path, _admissions_target_path,
     _query_mentions_temporary_period,
     _query_asks_news, _query_academic_year,
@@ -32,10 +35,12 @@ from intent import (
 from text_utils import lemmatize_text
 from authority import (
     _candidate_sort_key,
+    _query_overlap_score,
     _payload_program, _payload_matches_program,
     _payload_year_start, _payload_matches_degree_level,
     _payload_matches_study_year, _payload_study_form_penalty,
     _payload_page_distance_penalty,
+    _payload_is_quality_web_page,
     _ORG_PAGE_CATEGORIES,
     _load_study_office_authority_points,
     _load_stipendia_authority_points,
@@ -49,10 +54,11 @@ from authority import (
 )
 
 
+# Run hybrid search (dense + BM25 + RRF fusion), rerank, apply authority injection, return top docs
 def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
-    """Vyhledá relevantní dokumenty pomocí hybrid search (dense + BM25, RRF fúze)."""
     if _query_targets_study_office(query) and not _query_has_specific_topic(query):
         n_results = min(n_results, 8)
+    admin_query = _query_is_administrative_howto(query)
 
     _t_search = time.perf_counter()
 
@@ -84,33 +90,64 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             match=qdrant_models.MatchValue(value=True),
         )]
     )
+    web_page_filter = None
     _t = time.perf_counter()
+    sparse_limit = ADMIN_SPARSE_PREFETCH_LIMIT if admin_query else SPARSE_PREFETCH_LIMIT
+    prefetches = [
+        Prefetch(query=dense_vec, using="dense", limit=DENSE_PREFETCH_LIMIT,
+                 filter=_archive_filter),
+        Prefetch(
+            query=SparseVector(
+                indices=sparse_vec.indices.tolist(),
+                values=sparse_vec.values.tolist()
+            ),
+            using="sparse",
+            limit=sparse_limit,
+            filter=_archive_filter,
+        ),
+        Prefetch(
+            query=SparseVector(
+                indices=sparse_lemma_vec.indices.tolist(),
+                values=sparse_lemma_vec.values.tolist()
+            ),
+            using="sparse_lemma",
+            limit=sparse_limit,
+            filter=_archive_filter,
+        ),
+    ]
+    if admin_query:
+        web_page_filter = qdrant_models.Filter(
+            must=[
+                qdrant_models.FieldCondition(
+                    key="source_type",
+                    match=qdrant_models.MatchValue(value="web"),
+                ),
+                qdrant_models.FieldCondition(
+                    key="post_type",
+                    match=qdrant_models.MatchValue(value="page"),
+                ),
+                qdrant_models.FieldCondition(
+                    key="document_kind",
+                    match=qdrant_models.MatchValue(value="web_page"),
+                ),
+            ],
+            must_not=[qdrant_models.FieldCondition(
+                key="is_archive",
+                match=qdrant_models.MatchValue(value=True),
+            )] if not _wants_archive else None,
+        )
+        prefetches.append(
+            Prefetch(query=dense_vec, using="dense", limit=ADMIN_WEB_PREFETCH_LIMIT,
+                     filter=web_page_filter)
+        )
+    rrf_limit = n_results * RRF_LIMIT_MULTIPLIER
+    if admin_query:
+        rrf_limit = max(rrf_limit, ADMIN_WEB_PREFETCH_LIMIT)
     results = client.query_points(
         collection_name=COLLECTION_NAME,
-        prefetch=[
-            Prefetch(query=dense_vec, using="dense", limit=DENSE_PREFETCH_LIMIT,
-                     filter=_archive_filter),
-            Prefetch(
-                query=SparseVector(
-                    indices=sparse_vec.indices.tolist(),
-                    values=sparse_vec.values.tolist()
-                ),
-                using="sparse",
-                limit=SPARSE_PREFETCH_LIMIT,
-                filter=_archive_filter,
-            ),
-            Prefetch(
-                query=SparseVector(
-                    indices=sparse_lemma_vec.indices.tolist(),
-                    values=sparse_lemma_vec.values.tolist()
-                ),
-                using="sparse_lemma",
-                limit=SPARSE_PREFETCH_LIMIT,
-                filter=_archive_filter,
-            ),
-        ],
+        prefetch=prefetches,
         query=FusionQuery(fusion=Fusion.RRF),
-        limit=n_results * RRF_LIMIT_MULTIPLIER,
+        limit=rrf_limit,
         with_payload=True
     )
     if VERBOSE: print(f"   ⏱ RRF hybrid search ({len(results.points)} candidates): {time.perf_counter()-_t:.2f}s")
@@ -154,21 +191,43 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     contact_points = contact_results.points
     if VERBOSE: print(f"   ⏱ contact search: {time.perf_counter()-_t:.2f}s")
 
-    all_candidates = list(results.points)
-    seen_ids = {pt.id for pt in all_candidates}
-    for pt in contact_points:
-        if pt.id not in seen_ids:
-            all_candidates.append(pt)
+    admin_web_points = []
+    if admin_query and web_page_filter is not None:
+        _t = time.perf_counter()
+        admin_web_results = client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=dense_vec,
+            using="dense",
+            query_filter=web_page_filter,
+            limit=ADMIN_WEB_PREFETCH_LIMIT,
+            with_payload=True,
+        )
+        admin_web_points = admin_web_results.points
+        if VERBOSE: print(f"   ⏱ admin web search: {time.perf_counter()-_t:.2f}s")
+
+    if admin_web_points:
+        all_candidates = _merge_unique_points(admin_web_points, results.points, contact_points)
+    else:
+        all_candidates = _merge_unique_points(results.points, contact_points)
 
     # Cross-encoder reranking
+    # Admin queries previously scored up to ADMIN_WEB_PREFETCH_LIMIT (200) candidates,
+    # which took 8-10s.  Capping at 50 is enough to find quality web pages while
+    # keeping latency under ~2s on GPU.
+    _ADMIN_RERANK_CAP = 50
     ce_scores: dict | None = None
     _t = time.perf_counter()
     if _RERANKER_AVAILABLE and all_candidates:
-        pool = all_candidates[:RERANK_TOP_N]
-        pairs = [(query, (pt.payload.get('text', '') or '')) for pt in pool]
+        rerank_limit = RERANK_TOP_N
+        if admin_query:
+            rerank_limit = max(rerank_limit, _ADMIN_RERANK_CAP)
+        pool = all_candidates[:rerank_limit]
+        pairs = [(query, (pt.payload.get('text', '') or '')[:512]) for pt in pool]
         raw_scores = reranker.predict(pairs, show_progress_bar=False)
         ce_scores = {pt.id: float(s) for pt, s in zip(pool, raw_scores)}
-    if VERBOSE: print(f"   ⏱ CE reranking ({len(all_candidates)} candidates, top {RERANK_TOP_N} scored): {time.perf_counter()-_t:.2f}s")
+    if VERBOSE:
+        scored_n = min(len(all_candidates), rerank_limit) if all_candidates else 0
+        print(f"   ⏱ CE reranking ({len(all_candidates)} candidates, top {scored_n} scored): {time.perf_counter()-_t:.2f}s")
 
     # Sort + authority injection
     _t = time.perf_counter()
@@ -352,6 +411,24 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             non_office = [pt for pt in diverse if pt.payload.get('source', '') != office_source]
             diverse = office_chunks + non_office[:2]
 
+    if admin_query:
+        strong_admin_pages = [
+            pt for pt in ranked_points
+            if _payload_is_quality_web_page(pt.payload or {})
+            and (
+                _query_overlap_score(query, (pt.payload or {}).get('title', '')) > 0
+                or _query_overlap_score(query, (pt.payload or {}).get('url', '') + ' ' + (pt.payload or {}).get('source', '')) > 0
+            )
+        ]
+        if strong_admin_pages:
+            filtered = [
+                pt for pt in diverse
+                if pt.payload.get('post_type') != 'post'
+                and pt.payload.get('document_kind') != 'study_program'
+            ]
+            if filtered:
+                diverse = filtered
+
     # News-post filter
     org_page_point = next(
         (pt for pt in ranked_points
@@ -436,6 +513,13 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             'academic_year': point.payload.get('academic_year', ''),
             'table_header': point.payload.get('table_header', ''),
             'page_category': point.payload.get('page_category', ''),
+            'chunk_index': point.payload.get('chunk_index', 0),
+            'total_chunks': point.payload.get('total_chunks', 1),
+            'section_heading': point.payload.get('section_heading', ''),
+            'event_type': point.payload.get('event_type', ''),
+            'date_start': point.payload.get('date_start', ''),
+            'date_end': point.payload.get('date_end', ''),
+            'semester': point.payload.get('semester', ''),
         }
 
     # CE-based context pruning
@@ -453,10 +537,10 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         _best_ce = max(ce_scores.values())
         _ce_floor = _best_ce - CE_CONTEXT_MARGIN
         _ce_floor_extra = _best_ce - CE_EXTRA_MARGIN
-        _ce_floor_authority = _best_ce - (CE_EXTRA_MARGIN + 0.10)
+        # _ce_floor_authority removed — authority chunks are now always kept (line 539)
         diverse = [
             pt for pt in diverse
-            if (pt.id in _authority_ids and ce_scores.get(pt.id, -999) >= _ce_floor_authority)
+            if pt.id in _authority_ids  # always keep — authority chunks are pre-curated for relevance
             or (pt.id in _extra_scored_ids and pt.id not in _authority_ids
                 and ce_scores.get(pt.id, -999) >= _ce_floor_extra)
             or (pt.id not in _extra_scored_ids and ce_scores.get(pt.id, -999) >= _ce_floor)
@@ -475,8 +559,84 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         _best_survivor = max(_pre_ce_diverse, key=lambda pt: ce_scores.get(pt.id, -999))
         diverse = [_best_survivor]
 
+    # ── CE-aware source expansion ──────────────────────────────────────────
+    # The initial diversity cap (MAX_PER_SOURCE) was designed before CE
+    # pruning existed.  It ensures broad source coverage but can starve
+    # comprehensive sources (e.g. a full admissions page) of context.
+    #
+    # After CE pruning has removed low-quality chunks, we check if any
+    # source already represented in the results has additional chunks in
+    # ranked_points that also score above the CE floor.  If so, we re-admit
+    # them — the CE score acts as a dynamic, quality-based cap instead of
+    # the hard number.
+    #
+    # This is safe because:
+    #   • Only sources already in results are expanded (proven relevant).
+    #   • Each extra chunk must pass the CE floor (proven quality).
+    #   • Truly irrelevant sources stay at MAX_PER_SOURCE or less.
+    # ───────────────────────────────────────────────────────────────────────
+    if ce_scores and _RERANKER_AVAILABLE:
+        _surviving_sources: set[str] = set()
+        for pt in diverse:
+            _surviving_sources.add(pt.payload.get('source', ''))
+
+        _diverse_ids = {pt.id for pt in diverse}
+        _expansion: list = []
+        _ce_expand_floor = max(_best_ce - CE_CONTEXT_MARGIN, CE_ABS_FLOOR)
+        _expand_budget = max(0, n_results - len(diverse))  # don't exceed n_results total
+
+        # Collect candidates from existing sources, split into already-scored and needs-scoring
+        _already_scored: list = []
+        _to_score_pts: list = []
+        _to_score_pairs: list = []
+        for pt in ranked_points:
+            if pt.id in _diverse_ids:
+                continue
+            src = pt.payload.get('source', '')
+            if src not in _surviving_sources:
+                continue
+            if pt.id in ce_scores:
+                if ce_scores[pt.id] >= _ce_expand_floor:
+                    _already_scored.append(pt)
+            else:
+                _to_score_pts.append(pt)
+                _to_score_pairs.append((query, (pt.payload.get('text', '') or '')[:512]))
+
+        # Batch-score unscored candidates (one inference call instead of N serial calls)
+        if _to_score_pairs:
+            _scores = reranker.predict(_to_score_pairs, show_progress_bar=False)
+            for pt, s in zip(_to_score_pts, _scores):
+                ce_scores[pt.id] = float(s)
+
+        # Merge: already-scored first (preserve ranked_points order), then newly scored
+        for pt in _already_scored:
+            if len(_expansion) >= _expand_budget:
+                break
+            _expansion.append(pt)
+            _diverse_ids.add(pt.id)
+        for pt in _to_score_pts:
+            if len(_expansion) >= _expand_budget:
+                break
+            if ce_scores.get(pt.id, -999) >= _ce_expand_floor:
+                _expansion.append(pt)
+                _diverse_ids.add(pt.id)
+
+        if _expansion:
+            diverse.extend(_expansion)
+            if VERBOSE:
+                print(f"   ⏱ source expansion: +{len(_expansion)} chunks from existing sources")
+
     if ce_scores:
-        diverse.sort(key=lambda pt: -ce_scores.get(pt.id, -999))
+        # Band-based sort: CE zaokrouhleno na pásy 0.1, uvnitř pásma vyhraje novější rok.
+        # Zabraňuje situaci, kdy starší verze dokumentu (z jiného roku) předbíhá novější
+        # jen kvůli zanedbatelnému rozdílu CE skóre.
+        # Authority chunks appear first so their curated, topic-specific content
+        # frames the answer before regular search results.
+        diverse.sort(key=lambda pt: (
+            0 if pt.id in _authority_ids else 1,            # authority first
+            round(-ce_scores.get(pt.id, -999) * 10),   # primárně: CE pás 0.1 (nižší = lepší)
+            -_payload_year_start(pt.payload or {}),      # sekundárně: novější rok napřed
+        ))
 
     if len(diverse) == 1 and ce_scores:
         sole_score = ce_scores.get(diverse[0].id, -999)
