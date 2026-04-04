@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Authority cache, payload helpers, ranking, and candidate loading for the RAG chatbot.
-Handles authoritative page detection, authority cache building, and candidate sort key.
+Handles detection of authoritative pages, cache building, and the main candidate sort key.
 """
 
 import hashlib
@@ -24,9 +24,10 @@ from intent import (
     _query_asks_office_hours, _query_asks_contact,
     _query_asks_semester_dates, _query_targets_admissions,
     _query_targets_stipendia, _query_targets_study_rules,
-    _query_asks_program_list,
+    _query_asks_program_list, _query_is_administrative_howto,
     _admissions_target_path, _study_office_target_path,
     _query_has_specific_topic, _extract_program, _is_noisy_program_name,
+    _prefix_match_fuzzy,
 )
 
 
@@ -34,10 +35,58 @@ from intent import (
 # PAYLOAD HELPER FUNCTIONS
 # =============================================================================
 
+# Get the programme name from payload (or extract it from the title)
 def _payload_program(payload: dict) -> str:
     return payload.get('program') or _extract_program(payload.get('title', ''))
 
 
+_ADMIN_QUERY_STOPWORDS = frozenset({
+    'jak', 'co', 'kde', 'kam', 'na', 'do', 'o', 'v', 've', 'u', 'z', 'se',
+    'a', 'i', 'fai', 'utb', 'studium', 'studia', 'student', 'studenti',
+    'podat', 'ziskat', 'zmenit', 'vyridit', 'delat',
+})
+
+
+# Split normalized text into tokens longer than 2 chars
+def _match_tokens(normalized_text: str) -> list[str]:
+    return [t for t in re.split(r'\W+', normalized_text) if len(t) > 2]
+
+
+# Count how many query tokens have a fuzzy prefix match in the text
+def _query_overlap_score(query: str, text: str) -> int:
+    q_norm = _normalize_match_text(query)
+    t_norm = _normalize_match_text(text)
+    if not q_norm or not t_norm:
+        return 0
+    q_tokens = [
+        token for token in _match_tokens(q_norm)
+        if token not in _ADMIN_QUERY_STOPWORDS
+    ]
+    if not q_tokens:
+        return 0
+    text_tokens = _match_tokens(t_norm)
+    score = 0
+    for q_token in q_tokens:
+        if any(
+            text_token.startswith(q_token[:6])
+            or q_token.startswith(text_token[:6])
+            or _prefix_match_fuzzy(q_token, text_token)
+            for text_token in text_tokens
+        ):
+            score += 1
+    return score
+
+
+# True if the chunk comes from a proper web page (not a post or PDF)
+def _payload_is_quality_web_page(payload: dict) -> bool:
+    return (
+        payload.get('source_type') == 'web'
+        and payload.get('post_type') == 'page'
+        and payload.get('document_kind') == 'web_page'
+    )
+
+
+# Check if the chunk belongs to the given study programme
 def _payload_matches_program(payload: dict, q_program: str) -> bool:
     return (
         bool(q_program) and
@@ -48,6 +97,7 @@ def _payload_matches_program(payload: dict, q_program: str) -> bool:
 _ORG_PAGE_CATEGORIES = frozenset({'faculty_organs', 'staff'})
 
 
+# Extract the academic year start from the chunk (for freshness sorting)
 def _payload_year_start(payload: dict) -> int:
     chunk_year = payload.get('chunk_year_start')
     if chunk_year:
@@ -78,6 +128,7 @@ def _payload_year_start(payload: dict) -> int:
     return int(match.group(1)) if match else 0
 
 
+# Check if the chunk text mentions the requested degree level (Bc./Mgr./Ph.D.)
 def _payload_matches_degree_level(payload: dict, degree_level: str) -> bool:
     if not degree_level:
         return True
@@ -117,6 +168,7 @@ def _payload_matches_degree_level(payload: dict, degree_level: str) -> bool:
     return any(marker in haystack for marker in markers.get(degree_level, ()))
 
 
+# Check if the chunk mentions the requested study year (e.g. "2. ročník")
 def _payload_matches_study_year(payload: dict, study_year: int) -> bool:
     if not study_year:
         return True
@@ -130,6 +182,7 @@ def _payload_matches_study_year(payload: dict, study_year: int) -> bool:
     )
 
 
+# Detect study form from chunk text: 'combined', 'full_time', or ''
 def _payload_study_form(payload: dict) -> str:
     haystack = ' '.join((
         _payload_locator(payload),
@@ -143,6 +196,7 @@ def _payload_study_form(payload: dict) -> str:
     return ''
 
 
+# Penalize chunks that don't match the requested study form
 def _payload_study_form_penalty(payload: dict, query: str) -> int:
     requested_form = _query_study_form(query)
     payload_form = _payload_study_form(payload)
@@ -157,6 +211,7 @@ def _payload_study_form_penalty(payload: dict, query: str) -> int:
     return 0
 
 
+# Penalize PDF pages far from the expected page for the study year
 def _payload_page_distance_penalty(payload: dict, study_year: int) -> int:
     if not study_year or payload.get('source_type') != 'pdf':
         return 0
@@ -181,6 +236,7 @@ _STUDY_OFFICE_AUTHORITY_PATHS = (
 )
 
 
+# True if this chunk is from a known study office page on the FAI website
 def _is_authoritative_study_office_page(payload: dict) -> bool:
     if payload.get('source_type') != 'web':
         return False
@@ -188,12 +244,14 @@ def _is_authoritative_study_office_page(payload: dict) -> bool:
     return any(path in locator for path in _STUDY_OFFICE_AUTHORITY_PATHS)
 
 
+# True if this chunk is from the admissions section of the website
 def _is_authoritative_admissions_page(payload: dict) -> bool:
     if payload.get('source_type') != 'web':
         return False
     return '/studium/prijimaci-rizeni/' in _payload_locator(payload)
 
 
+# True if this is a temporary notice about study office closures/changes
 def _is_temporary_study_office_notice(payload: dict) -> bool:
     if payload.get('post_type') != 'post':
         return False
@@ -217,6 +275,7 @@ def _is_temporary_study_office_notice(payload: dict) -> bool:
     ))
 
 
+# True if this chunk contains the main study office contact info (email, head)
 def _is_primary_study_office_contact_chunk(payload: dict) -> bool:
     text = _normalize_match_text(payload.get('text', ''))
     return (
@@ -228,8 +287,8 @@ def _is_primary_study_office_contact_chunk(payload: dict) -> bool:
 _STUDY_RULES_DOC_IDS = ('mdocs_28619', 'mdocs_24604', 'mdocs_24197', 'mdocs_34002')
 
 
+# True if this chunk contains credit requirements or study progression rules
 def _is_study_rules_chunk(payload: dict) -> bool:
-    """True for PDF chunks containing credit-progression / study-rules info."""
     if payload.get('source_type') != 'pdf':
         return False
     source = payload.get('source', '')
@@ -249,6 +308,7 @@ def _is_study_rules_chunk(payload: dict) -> bool:
 # FOCUS FUNCTIONS
 # =============================================================================
 
+# Keep only study office pages when the query is about the study office
 def _focus_study_office_candidates(query: str, points: list) -> list:
     if not _query_targets_study_office(query):
         return points
@@ -268,6 +328,7 @@ def _focus_study_office_candidates(query: str, points: list) -> list:
     return focused or points
 
 
+# Prioritize chunks matching the requested programme, degree, and year
 def _focus_program_candidates(query: str, points: list) -> list:
     q_program = _query_program(query)
     if not q_program:
@@ -305,12 +366,8 @@ def _focus_program_candidates(query: str, points: list) -> list:
 # AUTHORITY CACHE BUILDING
 # =============================================================================
 
+# Hash all point IDs in the collection to detect if the DB has changed
 def _collection_fingerprint() -> str:
-    """Compute a lightweight fingerprint of all point IDs in the collection.
-
-    Scrolls IDs only (no payload/vectors) and hashes them.
-    This detects content changes even when the document count stays the same.
-    """
     all_ids: list[str] = []
     offset = None
     while True:
@@ -329,14 +386,15 @@ def _collection_fingerprint() -> str:
     return hashlib.md5(','.join(all_ids).encode()).hexdigest()
 
 
+# Scroll through all chunks and sort them into authority category lists
 def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, list, list]:
-    """One combined scroll — partitions ALL authority-relevant points into lists."""
     study_office: list[_AuthorityPoint] = []
     admissions:   list[_AuthorityPoint] = []
     program:      list[_AuthorityPoint] = []
     calendar:     list[_AuthorityPoint] = []
     study_rules:  list[_AuthorityPoint] = []
-    programs_set: set[str] = set()
+    canonical_programs: set[str] = set()  # from scrape_programs.py (study_program chunks)
+    all_programs: set[str] = set()        # from all chunks (fallback)
 
     print("   Indexing authority pages (first run or DB updated, please wait)...")
     _pdf_by_source: dict[str, list[_AuthorityPoint]] = {}
@@ -374,10 +432,12 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
             raw = payload.get("program") or _extract_program(payload.get("title", ""))
             if raw and '*' not in raw and not raw.lower().startswith('specializace:'):
                 if not _is_noisy_program_name(raw):
-                    raw = re.sub(r'\s+[Ss]pecializace.*', '', raw).strip()
-                    base = re.sub(r'\s+\d+\.ro\w*.*', '', raw).strip().lower()
-                    if len(base) > 4 and not _is_noisy_program_name(base):
-                        programs_set.add(base)
+                    raw_clean = re.sub(r'\s+[Ss]pecializace.*', '', raw).strip()
+                    base = re.sub(r'\s+\d+\.ro\w*.*', '', raw_clean).strip()
+                    if len(base) > 4 and not _is_noisy_program_name(base.lower()):
+                        all_programs.add(base.lower())
+                        if payload.get('document_kind') == 'study_program':
+                            canonical_programs.add(base)
         if next_offset is None:
             break
         offset = next_offset
@@ -393,7 +453,12 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
                     cal_ids.add(entry.id)
     del _pdf_by_source
 
-    programs_list = sorted(programs_set, key=len, reverse=True)
+    # Prefer canonical names from scraped study_program chunks (proper case);
+    # fall back to all-chunks names if no study_program chunks exist in DB
+    programs_list = sorted(
+        canonical_programs if canonical_programs else all_programs,
+        key=len, reverse=True,
+    )
 
     try:
         cache_data = {
@@ -414,8 +479,8 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
     return study_office, admissions, program, calendar, study_rules, programs_list
 
 
+# Load authority cache from disk if valid, otherwise rebuild it
 def _init_authority_cache() -> tuple[list, list, list, list, list, list]:
-    """Return (study_office, admissions, program, calendar, study_rules, programs) lists."""
     fingerprint = _collection_fingerprint()
 
     if _AUTHORITY_CACHE_FILE.exists():
@@ -445,6 +510,7 @@ def _init_authority_cache() -> tuple[list, list, list, list, list, list]:
 # AUTHORITY POINT LOADERS
 # =============================================================================
 
+# Get authoritative study office chunks for injection into search results
 def _load_study_office_authority_points(query: str) -> list:
     if not _query_targets_study_office(query):
         return []
@@ -497,8 +563,8 @@ def _load_study_office_authority_points(query: str) -> list:
     return sorted(collected, key=_authority_key)
 
 
+# Get scholarship-related chunks for injection into results
 def _load_stipendia_authority_points(query: str) -> list:
-    """Inject stipendia pages from the study-office cache for scholarship queries."""
     if not _query_targets_stipendia(query):
         return []
 
@@ -520,8 +586,8 @@ def _load_stipendia_authority_points(query: str) -> list:
     return sorted(collected, key=_key)
 
 
+# Get study rules / credit requirement chunks for injection
 def _load_study_rules_authority_points(query: str) -> list:
-    """Inject study-rules chunks for credit/progression queries."""
     if not _query_targets_study_rules(query):
         return []
 
@@ -548,6 +614,7 @@ def _load_study_rules_authority_points(query: str) -> list:
     return sorted(collected, key=_key)
 
 
+# Get admissions page chunks matching the requested degree level
 def _load_admissions_authority_points(query: str) -> list:
     target_path = _admissions_target_path(query)
     if not target_path:
@@ -591,6 +658,7 @@ def _load_admissions_authority_points(query: str) -> list:
     return sorted(collected, key=_authority_key)
 
 
+# Get study programme chunks matching the detected programme, degree, and year
 def _load_program_authority_points(query: str) -> list:
     q_program = _query_program(query)
     if not q_program:
@@ -634,8 +702,8 @@ def _load_program_authority_points(query: str) -> list:
     return sorted(collected, key=_authority_key)
 
 
+# Return all programme overview chunks when the user asks "what can I study?"
 def _load_program_list_authority_points(query: str) -> list:
-    """Return all scraped program overview chunks for 'list programs' queries."""
     if not _query_asks_program_list(query):
         return []
     if _query_program(query):
@@ -652,8 +720,8 @@ def _load_program_list_authority_points(query: str) -> list:
     return collected
 
 
+# Return academic calendar chunks for the current year, sorted by relevance
 def _load_academic_calendar_authority_points(query: str = '') -> list:
-    """Return chunks from the current academic year's 'Časový plán výuky' PDF."""
     import datetime
     now = datetime.date.today()
     current_year_start = now.year if now.month >= 9 else now.year - 1
@@ -698,6 +766,8 @@ def _load_academic_calendar_authority_points(query: str = '') -> list:
 # CANDIDATE SORT KEY
 # =============================================================================
 
+# Build a multi-criteria sort key tuple for ranking search candidates
+# Lower values = better rank. Factors: authority, language, CE score, freshness, etc.
 def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tuple:
     payload = point.payload or {}
     authority_penalty = 0
@@ -765,17 +835,58 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
               and payload.get('content_kind') != 'contact_page')
         else 0
     )
+    # Soft penalty pro procedurální/governance dokumenty (senát, kolegium, zápisy ze zasedání).
+    # Hodnota 2 = zobrazí se, ale až za normálními výsledky.
+    low_priority_penalty = 2 if payload.get('is_low_priority') else 0
+    admin_query = _query_is_administrative_howto(query)
+    admin_post_penalty = 0
+    admin_program_penalty = 0
+    admin_quality_penalty = 0
+    admin_generic_page_penalty = 0
+    admin_pdf_noise_penalty = 0
+    admin_title_bonus = 0
+    admin_slug_bonus = 0
+    admin_intro_bonus = 0
+    if admin_query:
+        title_overlap = _query_overlap_score(query, payload.get('title', ''))
+        slug_overlap = _query_overlap_score(query, payload.get('url', '') + ' ' + payload.get('source', ''))
+        intro_overlap = _query_overlap_score(query, (payload.get('text', '') or '')[:280])
+        is_quality_page = _payload_is_quality_web_page(payload)
+        is_study_program = payload.get('document_kind') == 'study_program'
+        admin_post_penalty = 1 if payload.get('post_type') == 'post' else 0
+        admin_program_penalty = 1 if is_study_program and not _query_asks_program_list(query) and not q_program else 0
+        admin_quality_penalty = 0 if is_quality_page else 1
+        admin_generic_page_penalty = (
+            1 if is_quality_page and title_overlap == 0 and slug_overlap == 0 and intro_overlap == 0
+            else 0
+        )
+        admin_pdf_noise_penalty = (
+            1 if payload.get('source_type') == 'pdf' and title_overlap == 0 and slug_overlap == 0 and intro_overlap <= 1
+            else 0
+        )
+        admin_title_bonus = -title_overlap
+        admin_slug_bonus = -slug_overlap
+        admin_intro_bonus = -intro_overlap
     if ce_scores is not None:
-        ce_rank = -int(ce_scores.get(point.id, -999.0))
+        ce_rank = -float(ce_scores.get(point.id, -999.0))
         return (
             authority_penalty,
             admissions_penalty,
             temporary_penalty,
             language_penalty,
             calendar_penalty,
+            admin_post_penalty,
+            admin_program_penalty,
+            admin_quality_penalty,
+            admin_generic_page_penalty,
+            admin_pdf_noise_penalty,
+            admin_title_bonus,
+            admin_slug_bonus,
+            admin_intro_bonus,
             ce_rank,
             year_bonus,
             history_penalty,
+            low_priority_penalty,
             program_penalty,
             degree_penalty,
             study_year_penalty,
@@ -791,8 +902,17 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
         temporary_penalty,
         language_penalty,
         calendar_penalty,
+        admin_post_penalty,
+        admin_program_penalty,
+        admin_quality_penalty,
+        admin_generic_page_penalty,
+        admin_pdf_noise_penalty,
+        admin_title_bonus,
+        admin_slug_bonus,
+        admin_intro_bonus,
         year_bonus,
         history_penalty,
+        low_priority_penalty,
         program_penalty,
         degree_penalty,
         study_year_penalty,

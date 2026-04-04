@@ -21,13 +21,9 @@ from config import (
 # QUERY EXPANSION & BM25 NORMALIZATION
 # =============================================================================
 
+# Ask the LLM for 3-5 Czech synonyms to enrich the dense embedding query
+@functools.lru_cache(maxsize=64)
 def expand_query(query: str) -> str:
-    """
-    Use the LLM to expand the query with synonyms and related terms.
-    Returns a JSON array of 3-5 Czech terms, joined with spaces and
-    concatenated with the original query for dense embedding.
-    Falls back to the original query on any error or invalid JSON.
-    """
     prompt = (
         "Vrať JSON pole 3-5 českých synonym nebo příbuzných výrazů pro vyhledávání v databázi FAI UTB. "
         "Pouze JSON pole, žádný jiný text.\n"
@@ -84,12 +80,8 @@ _CZECH_NORM: dict[str, str] = {
 }
 
 
+# Append lemmatized forms of Czech words so BM25 matches more inflections
 def _prepare_bm25_query(query: str) -> str:
-    """Append base (lemma) forms of inflected Czech words for better BM25 recall.
-
-    Uses simplemma for full morphological lemmatization when available,
-    falling back to the hand-coded _CZECH_NORM dict otherwise.
-    """
     q_lower = query.lower()
     extra = []
     extra_set = set()
@@ -126,11 +118,8 @@ def _prepare_bm25_query(query: str) -> str:
             extra.extend(['bakalarske', 'studium'])
         if 'doktor' in normalized or 'phd' in normalized:
             extra.extend(['doktorske', 'studium'])
-    # Study interruption / termination: "ukončit" is too generic, boost the specific page
-    if ('ukoncen' in normalized or 'ukoncit' in normalized) and 'studi' in normalized:
-        extra.extend(['zanechání', 'zanechat', 'žádost'])
-    if 'prerus' in normalized and 'studi' in normalized:
-        extra.extend(['přerušení', 'žádost', 'přerušit'])
+    if _query_is_administrative_howto(query):
+        extra.extend(['zadost', 'formular', 'protokol', 'postup', 'studijni oddeleni'])
     # Academic calendar: PDF text uses ZS/LS abbreviations
     if 'zimni' in normalized or 'zimniho' in normalized:
         extra.extend(['ZS', 'zimni semestr'])
@@ -145,8 +134,8 @@ def _prepare_bm25_query(query: str) -> str:
 # STRING MATCHING HELPERS
 # =============================================================================
 
+# Compute edit distance between two strings (used for fuzzy matching)
 def _levenshtein(a: str, b: str) -> int:
-    """Levenshtein edit distance for short strings."""
     if len(a) < len(b):
         return _levenshtein(b, a)
     if not b:
@@ -164,8 +153,8 @@ def _levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
+# Check if two tokens share a similar prefix (tolerance of 1 edit)
 def _prefix_match_fuzzy(a: str, b: str) -> bool:
-    """Check if two tokens match via fuzzy prefix comparison."""
     if len(a) < 4 or len(b) < 4:
         return False
     for pa_len in range(4, min(8, len(a) + 1)):
@@ -179,6 +168,7 @@ def _prefix_match_fuzzy(a: str, b: str) -> bool:
 # PROGRAMME DETECTION
 # =============================================================================
 
+# Filter out generic metadata strings that look like program names but aren't
 def _is_noisy_program_name(raw: str) -> bool:
     normalized = _normalize_match_text(raw)
     return any(token in normalized for token in (
@@ -194,20 +184,16 @@ def _is_noisy_program_name(raw: str) -> bool:
     ))
 
 
+# Extract the programme name from a document title like "Studijní program: XY | ..."
 def _extract_program(title: str) -> str:
-    """Return the main study programme name from a document title, or '' for non-plan docs."""
     if "Studijní program:" in title:
         return title.split("Studijní program:")[1].split("|")[0].strip()[:60]
     return ""
 
 
 @functools.lru_cache(maxsize=32)
+# Find which FAI study programme the user is asking about (fuzzy token matching)
 def _query_program(query: str) -> str:
-    """
-    Return the FAI programme name found in the query, or ''.
-    Uses token-stem prefix matching (first 7 chars) so inflected Czech forms
-    match nominative programme names without any hardcoded morphology tables.
-    """
     q_tokens = {t for t in re.split(r'\W+', _normalize_match_text(query)) if t}
     best_program = ""
     best_score = (0.0, 0, 0)
@@ -238,6 +224,7 @@ def _query_program(query: str) -> str:
 # =============================================================================
 
 @functools.lru_cache(maxsize=32)
+# Detect which study year (1-6) the query mentions, or 0 if none
 def _query_study_year(query: str) -> int:
     normalized = _normalize_match_text(query)
     match = re.search(r'\b([1-6])\.?\s*roc', normalized)
@@ -259,6 +246,7 @@ def _query_study_year(query: str) -> int:
 
 
 @functools.lru_cache(maxsize=32)
+# Detect degree level from query: 'bachelors', 'masters', 'doctoral', or ''
 def _query_degree_level(query: str) -> str:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in ('magister', 'magist', 'navazujic', 'navaz')):
@@ -270,6 +258,7 @@ def _query_degree_level(query: str) -> str:
     return ''
 
 
+# Detect study form: 'combined', 'full_time', or ''
 def _query_study_form(query: str) -> str:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in ('kombinovan', 'kombi', 'combined', 'part-time', 'part time')):
@@ -284,6 +273,7 @@ def _query_study_form(query: str) -> str:
 # =============================================================================
 
 @functools.lru_cache(maxsize=32)
+# True if the user is asking for a list of subjects in a study plan
 def _query_asks_subject_list(query: str) -> bool:
     # "zápis předmětů" is enrollment, not a subject-list query
     if _query_has_any(query, ('zapis predm', 'predzapis predm', 'zapis do predm')):
@@ -294,7 +284,6 @@ def _query_asks_subject_list(query: str) -> bool:
         'seznam predmetu',
         'povinne predmety',
         'predmety v',
-        'predm',
         'povin',
     )):
         return True
@@ -308,6 +297,7 @@ def _query_asks_subject_list(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
+# True if the query mentions subjects/credits/semesters — likely needs table data
 def _query_looks_tabular(query: str) -> bool:
     q = _normalize_match_text(query)
     hints = (
@@ -333,11 +323,52 @@ _SPECIFIC_TOPIC_ANCHORS = [
 _specific_topic_vecs = None
 _SPECIFIC_TOPIC_THRESHOLD = 0.45
 
+_ADMIN_ACTION_PHRASES = (
+    'jak podat',
+    'jak pozadat',
+    'jak prerusit',
+    'jak ukoncit',
+    'jak zanechat',
+    'jak zmenit',
+    'jak ziskat',
+    'jak vyridit',
+    'kam dorucit',
+    'kam odevzdat',
+    'co delat',
+    'zadost o',
+)
+_ADMIN_DOMAIN_MARKERS = (
+    'studi',
+    'student',
+    'studijni oddeleni',
+    'program',
+    'obor',
+    'prihlask',
+    'potvrzen',
+    'szz',
+    'bakalarsk',
+    'diplomov',
+    'praci',
+    'stipendi',
+    'ubytovac',
+    'formular',
+    'protokol',
+)
+
+
+@functools.lru_cache(maxsize=64)
+# True for "how to..." questions about student administration (forms, requests, etc.)
+def _query_is_administrative_howto(query: str) -> bool:
+    normalized = _normalize_match_text(query)
+    if any(phrase in normalized for phrase in _ADMIN_ACTION_PHRASES):
+        return any(marker in normalized for marker in _ADMIN_DOMAIN_MARKERS)
+    return False
+
 
 @functools.lru_cache(maxsize=32)
+# True when the query is about a specific topic (scholarships, admissions, etc.)
+# rather than a generic "study office" question — uses embedding similarity
 def _query_has_specific_topic(query: str) -> bool:
-    """True when the query is semantically closer to a concrete agenda topic
-    than to generic study-office navigation."""
     global _specific_topic_vecs
     if _specific_topic_vecs is None:
         _specific_topic_vecs = embedding_model.encode(_SPECIFIC_TOPIC_ANCHORS)
@@ -371,9 +402,8 @@ _last_intent_query: str | None = None
 _last_intent_vec = None
 
 
+# Get the dense vector for a query, cached so we don't re-encode the same string
 def _get_intent_vec(query: str):
-    """Return the dense vector for *query*, re-using the cached value when
-    the same query is passed multiple times within one search call."""
     global _last_intent_query, _last_intent_vec
     if _last_intent_query != query:
         _last_intent_query = query
@@ -386,8 +416,8 @@ def _get_intent_vec(query: str):
 # =============================================================================
 
 @functools.lru_cache(maxsize=32)
+# True if the user is asking about the study office specifically
 def _query_targets_study_office(query: str) -> bool:
-    """True when the query targets the study office as its subject."""
     normalized = _normalize_match_text(query)
     if 'studijn' in normalized and 'oddeleni' in normalized:
         return True
@@ -397,8 +427,8 @@ def _query_targets_study_office(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
+# True if the query asks about opening hours (uses embedding similarity + keywords)
 def _query_asks_office_hours(query: str) -> bool:
-    """True when the query asks about opening hours or when to visit."""
     global _office_hours_vecs
     if _office_hours_vecs is None:
         _office_hours_vecs = embedding_model.encode(_OFFICE_HOURS_ANCHORS)
@@ -407,8 +437,8 @@ def _query_asks_office_hours(query: str) -> bool:
     return _query_has_any(query, ('uredni hodiny', 'office hours', 'opening hours'))
 
 
+# True if the user wants contact info (email, phone, etc.)
 def _query_asks_contact(query: str) -> bool:
-    """True when the query explicitly asks for contact information."""
     global _contact_vecs
     if _contact_vecs is None:
         _contact_vecs = embedding_model.encode(_CONTACT_ANCHORS)
@@ -418,6 +448,7 @@ def _query_asks_contact(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
+# True if the query mentions holidays, summer, winter, etc.
 def _query_mentions_temporary_period(query: str) -> bool:
     return _query_has_any(query, (
         'prazdnin',
@@ -455,8 +486,8 @@ _SEMESTER_SUBJECT_KEYWORDS = frozenset({
 
 
 @functools.lru_cache(maxsize=32)
+# True if the query asks about semester start/end dates, exam periods, etc.
 def _query_asks_semester_dates(query: str) -> bool:
-    """Return True when the query is asking about semester/academic-year schedule dates."""
     normalized = _normalize_match_text(query)
     tokens = set(re.split(r'\W+', normalized))
     return bool(tokens & _SEMESTER_SUBJECT_KEYWORDS) and bool(tokens & _SEMESTER_DATE_KEYWORDS)
@@ -466,6 +497,7 @@ def _query_asks_semester_dates(query: str) -> bool:
 # ADMISSIONS INTENT
 # =============================================================================
 
+# True if the query is about admissions / application process
 def _query_targets_admissions(query: str) -> bool:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in (
@@ -482,6 +514,7 @@ def _query_targets_admissions(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
+# Return the expected URL path for the admissions page based on degree level
 def _admissions_target_path(query: str) -> str:
     if not _query_targets_admissions(query):
         return ''
@@ -493,6 +526,7 @@ def _admissions_target_path(query: str) -> str:
 
 
 @functools.lru_cache(maxsize=32)
+# Return the expected study office URL path (hours, contacts, or general)
 def _study_office_target_path(query: str) -> str:
     if not _query_targets_study_office(query):
         return ''
@@ -509,14 +543,14 @@ def _study_office_target_path(query: str) -> str:
 # SCHOLARSHIP / STUDY RULES / PROGRAM LIST INTENT
 # =============================================================================
 
+# True if the query is about scholarships
 def _query_targets_stipendia(query: str) -> bool:
-    """True when the query is about scholarships (stipendia)."""
     normalized = _normalize_match_text(query)
     return 'stipend' in normalized
 
 
+# True if the query asks about credit requirements or study progression rules
 def _query_targets_study_rules(query: str) -> bool:
-    """True when the query asks about credit requirements / study progression rules."""
     n = _normalize_match_text(query)
     if 'kredit' in n and any(kw in n for kw in ('postup', 'rocnik', 'potrebuj', 'minim', 'kolik', 'pocet')):
         return True
@@ -530,14 +564,14 @@ def _query_targets_study_rules(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
+# True if the query asks for news or announcements
 def _query_asks_news(query: str) -> bool:
-    """True when the query explicitly asks for news or announcements."""
     return _query_has_any(query, ('aktualit', 'novinky', 'oznameni', 'news', 'informace o fai'))
 
 
 @functools.lru_cache(maxsize=32)
+# Extract academic year from query (e.g. "2025/26" -> 2025), or 0 if not found
 def _query_academic_year(query: str) -> int:
-    """Return the start year of an academic year explicitly mentioned in the query (e.g. 2025 for '2025/26'), or 0."""
     match = re.search(r'\b(20\d{2})\s*[/\-]\s*(20\d{2})\b', query)
     if match:
         start = int(match.group(1))
@@ -548,17 +582,26 @@ def _query_academic_year(query: str) -> int:
 
 
 @functools.lru_cache(maxsize=32)
+# True if the user wants a list of available study programs
 def _query_asks_program_list(query: str) -> bool:
-    """Detect queries asking for a list of study programs at FAI."""
     q = _normalize_match_text(query)
     has_program_word = any(kw in q for kw in (
-        'program', 'obor', 'studovat', 'studium', 'nabiz', 'nabid',
-        'moznost', 'mozno', 'specializac',
+        'program', 'obor', 'studovat', 'nabiz', 'nabid', 'specializac',
     ))
     has_list_intent = any(kw in q for kw in (
         'jake', 'jaky', 'ktere', 'vsechny', 'seznam', 'nabiz', 'nabid',
         'prehled', 'mozno', 'moznost', 'co se da', 'co lze', 'co mohu',
         'vyber', 'existuj',
     ))
-    has_fai = any(kw in q for kw in ('fai', 'fakult', 'utb'))
-    return has_program_word and (has_list_intent or has_fai)
+    explicit_study_list = (
+        'studium' in q and any(kw in q for kw in (
+            'moznosti studia',
+            'jake moznosti studia',
+            'co lze studovat',
+            'co muzu studovat',
+            'co se da studovat',
+            'prehled studia',
+            'prehled moznosti studia',
+        ))
+    )
+    return (has_program_word and has_list_intent) or explicit_study_list
