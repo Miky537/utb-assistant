@@ -10,6 +10,15 @@ import re
 
 import requests
 
+from constants import (
+    SPECIFIC_TOPIC_THRESHOLD  as _SPECIFIC_TOPIC_THRESHOLD,
+    OFFICE_HOURS_THRESHOLD    as _OFFICE_HOURS_THRESHOLD,
+    CONTACT_QUERY_THRESHOLD   as _CONTACT_THRESHOLD,
+    EXPAND_QUERY_TIMEOUT,
+    EXPAND_QUERY_MAX_TOKENS,
+    E5_QUERY_PREFIX,
+    E5_PASSAGE_PREFIX,
+)
 from config import (
     embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
     _FAI_PROGRAMS, OLLAMA_URL, OLLAMA_MODEL,
@@ -40,9 +49,9 @@ def expand_query(query: str) -> str:
                 "model": OLLAMA_MODEL,
                 "prompt": prompt,
                 "stream": False,
-                "options": {"temperature": 0, "num_predict": 60, "stop": ["\n", "Dotaz:"]}
+                "options": {"temperature": 0, "num_predict": EXPAND_QUERY_MAX_TOKENS, "stop": ["\n", "Dotaz:"]}
             },
-            timeout=5
+            timeout=EXPAND_QUERY_TIMEOUT
         )
         if resp.status_code == 200:
             raw = resp.json().get("response", "").strip()
@@ -79,6 +88,11 @@ _CZECH_NORM: dict[str, str] = {
     'kreditu': 'kredit', 'kreditů': 'kredit', 'kreditem': 'kredit', 'kreditech': 'kredit',
 }
 
+_ORDINAL_LEMMA_TO_DIGIT = {
+    'první': '1', 'druhý': '2', 'třetí': '3',
+    'čtvrtý': '4', 'pátý': '5', 'šestý': '6',
+}
+
 
 # Append lemmatized forms of Czech words so BM25 matches more inflections
 def _prepare_bm25_query(query: str) -> str:
@@ -95,6 +109,9 @@ def _prepare_bm25_query(query: str) -> str:
             lemma = simplemma.lemmatize(token, lang='cs')
             if lemma and lemma != token and lemma not in q_lower:
                 extra_set.add(lemma)
+            digit = _ORDINAL_LEMMA_TO_DIGIT.get(lemma or token)
+            if digit:
+                extra_set.add(digit)
     extra = list(extra_set)
     normalized = _normalize_match_text(query)
     if 'studijni oddeleni' in normalized or 'student affairs' in normalized:
@@ -321,7 +338,6 @@ _SPECIFIC_TOPIC_ANCHORS = [
     "poplatky za studium školné",
 ]
 _specific_topic_vecs = None
-_SPECIFIC_TOPIC_THRESHOLD = 0.45
 
 _ADMIN_ACTION_PHRASES = (
     'jak podat',
@@ -356,10 +372,20 @@ _ADMIN_DOMAIN_MARKERS = (
 )
 
 
+# "kde najdu/stáhnu/získám" uses a narrower set of markers to avoid false positives
+# on queries like "kde najdu rozvrh pro svůj studijní program"
+_KDE_FIND_PHRASES = ('kde najdu', 'kde stahnu', 'kde ziskam')
+_KDE_FIND_MARKERS = (
+    'formular', 'dokument', 'zadost', 'potvrzen', 'protokol', 'sablon',
+)
+
+
 @functools.lru_cache(maxsize=64)
 # True for "how to..." questions about student administration (forms, requests, etc.)
 def _query_is_administrative_howto(query: str) -> bool:
     normalized = _normalize_match_text(query)
+    if any(phrase in normalized for phrase in _KDE_FIND_PHRASES):
+        return any(marker in normalized for marker in _KDE_FIND_MARKERS)
     if any(phrase in normalized for phrase in _ADMIN_ACTION_PHRASES):
         return any(marker in normalized for marker in _ADMIN_DOMAIN_MARKERS)
     return False
@@ -371,8 +397,9 @@ def _query_is_administrative_howto(query: str) -> bool:
 def _query_has_specific_topic(query: str) -> bool:
     global _specific_topic_vecs
     if _specific_topic_vecs is None:
-        _specific_topic_vecs = embedding_model.encode(_SPECIFIC_TOPIC_ANCHORS)
-    q_vec = embedding_model.encode([query])[0]
+        _specific_topic_vecs = embedding_model.encode(
+            [E5_PASSAGE_PREFIX + a for a in _SPECIFIC_TOPIC_ANCHORS])
+    q_vec = embedding_model.encode([E5_QUERY_PREFIX + query])[0]
     sims = _specific_topic_vecs @ q_vec
     return float(sims.max()) > _SPECIFIC_TOPIC_THRESHOLD
 
@@ -386,7 +413,6 @@ _OFFICE_HOURS_ANCHORS = [
     "office hours opening times",
 ]
 _office_hours_vecs = None
-_OFFICE_HOURS_THRESHOLD = 0.42
 
 _CONTACT_ANCHORS = [
     "kontakt na studijní oddělení",
@@ -395,7 +421,6 @@ _CONTACT_ANCHORS = [
     "jak se spojit se studijním oddělením",
 ]
 _contact_vecs = None
-_CONTACT_THRESHOLD = 0.40
 
 # Per-call query vector cache
 _last_intent_query: str | None = None
@@ -407,7 +432,7 @@ def _get_intent_vec(query: str):
     global _last_intent_query, _last_intent_vec
     if _last_intent_query != query:
         _last_intent_query = query
-        _last_intent_vec = embedding_model.encode([query])[0]
+        _last_intent_vec = embedding_model.encode([E5_QUERY_PREFIX + query])[0]
     return _last_intent_vec
 
 
@@ -431,7 +456,8 @@ def _query_targets_study_office(query: str) -> bool:
 def _query_asks_office_hours(query: str) -> bool:
     global _office_hours_vecs
     if _office_hours_vecs is None:
-        _office_hours_vecs = embedding_model.encode(_OFFICE_HOURS_ANCHORS)
+        _office_hours_vecs = embedding_model.encode(
+            [E5_PASSAGE_PREFIX + a for a in _OFFICE_HOURS_ANCHORS])
     if float((_office_hours_vecs @ _get_intent_vec(query)).max()) > _OFFICE_HOURS_THRESHOLD:
         return True
     return _query_has_any(query, ('uredni hodiny', 'office hours', 'opening hours'))
@@ -441,7 +467,8 @@ def _query_asks_office_hours(query: str) -> bool:
 def _query_asks_contact(query: str) -> bool:
     global _contact_vecs
     if _contact_vecs is None:
-        _contact_vecs = embedding_model.encode(_CONTACT_ANCHORS)
+        _contact_vecs = embedding_model.encode(
+            [E5_PASSAGE_PREFIX + a for a in _CONTACT_ANCHORS])
     if float((_contact_vecs @ _get_intent_vec(query)).max()) > _CONTACT_THRESHOLD:
         return True
     return _query_has_any(query, ('studium@fai.utb.cz', 'it@fai.utb.cz', 'kontakt'))
@@ -547,6 +574,12 @@ def _study_office_target_path(query: str) -> str:
 def _query_targets_stipendia(query: str) -> bool:
     normalized = _normalize_match_text(query)
     return 'stipend' in normalized
+
+
+# True if the query is about tuition fees / study fees
+def _query_targets_fees(query: str) -> bool:
+    n = _normalize_match_text(query)
+    return 'poplatek' in n or 'poplatky' in n or 'skolne' in n
 
 
 # True if the query asks about credit requirements or study progression rules

@@ -41,7 +41,8 @@ try:
     from qdrant_client.models import (
         Distance, FusionQuery, Fusion,
         PointIdsList, PointStruct,
-        Prefetch, SparseIndexParams,
+        Prefetch, ScalarQuantization, ScalarQuantizationConfig, ScalarType,
+        SparseIndexParams,
         SparseVector, SparseVectorParams,
         VectorParams,
     )
@@ -87,20 +88,24 @@ from text_utils import (
     lemmatize_text,
 )
 from pdf_extraction import load_pdfs
-from chunking import _build_document_chunks, _chunk_metadata
+from chunking import _build_document_chunks, _chunk_metadata, expand_to_children
 
 
 # =============================================================================
 # KONFIGURACE
 # =============================================================================
 
-COLLECTION_NAME = "fai_utb"
-DENSE_MODEL = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-DENSE_SIZE = 768
-SPARSE_MODEL = "Qdrant/bm25"
-
-BATCH_SIZE = 128
-CHUNK_SCHEMA_VERSION = 3
+from constants import (
+    COLLECTION_NAME,
+    EMBEDDING_MODEL_NAME as DENSE_MODEL,
+    DENSE_VECTOR_SIZE    as DENSE_SIZE,
+    SPARSE_MODEL_NAME    as SPARSE_MODEL,
+    INDEXING_BATCH_SIZE   as BATCH_SIZE,
+    CHUNK_SCHEMA_VERSION,
+    E5_PASSAGE_PREFIX,
+    E5_QUERY_PREFIX,
+    E5_MAX_SEQ_LENGTH,
+)
 
 INDEXABLE_WEB_POST_TYPES = {
     "page",
@@ -252,7 +257,13 @@ def get_or_create_collection(client: QdrantClient, collection_name: str):
             sparse_vectors_config={
                 "sparse":       SparseVectorParams(index=SparseIndexParams()),
                 "sparse_lemma": SparseVectorParams(index=SparseIndexParams()),
-            }
+            },
+            quantization_config=ScalarQuantization(
+                scalar=ScalarQuantizationConfig(
+                    type=ScalarType.INT8,
+                    always_ram=True,
+                ),
+            ),
         )
     else:
         print(f"✅ Připojeno ke kolekci: {collection_name}")
@@ -345,7 +356,8 @@ def process_documents(
         batch_texts_list = list(batch_texts)
         lemmatized_texts = [lemmatize_text(t) for t in batch_texts_list]
 
-        dense_embs = dense_model.encode(batch_texts_list, batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
+        prefixed_texts = [E5_PASSAGE_PREFIX + t for t in batch_texts_list]
+        dense_embs = dense_model.encode(prefixed_texts, batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
         sparse_embs = list(sparse_model.embed(batch_texts_list))
         sparse_lemma_embs = list(sparse_model.embed(lemmatized_texts))
 
@@ -431,7 +443,7 @@ def test_search(
 
     for query in queries:
         print(f"\n🔍 '{query}'")
-        dense_vec = dense_model.encode([query]).tolist()[0]
+        dense_vec = dense_model.encode([E5_QUERY_PREFIX + query]).tolist()[0]
         sparse_vec = list(sparse_model.embed([query]))[0]
 
         results = client.query_points(
@@ -488,6 +500,7 @@ def main():
     print("\n🤖 Načítám dense embedding model...")
     print(f"   Dense device: {EMBEDDING_DEVICE} ({EMBEDDING_DEVICE_REASON})")
     dense_model = SentenceTransformer(DENSE_MODEL, device=EMBEDDING_DEVICE)
+    dense_model.max_seq_length = E5_MAX_SEQ_LENGTH
 
     print("🤖 Načítám sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)

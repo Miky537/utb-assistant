@@ -27,6 +27,7 @@ try:
     from qdrant_client.models import (
         Distance, FusionQuery, Fusion,
         PointStruct, Prefetch,
+        ScalarQuantization, ScalarQuantizationConfig, ScalarType,
         SparseIndexParams, SparseVector,
         SparseVectorParams, VectorParams,
     )
@@ -43,10 +44,16 @@ except ImportError as e:
 # KONFIGURACE
 # =============================================================================
 
-EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-DENSE_SIZE = 768
-SPARSE_MODEL = "Qdrant/bm25"
-MIN_CONTENT_LENGTH = 100  # Minimální délka textu (po vyčištění) pro zařazení
+import sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from constants import (
+    EMBEDDING_MODEL_NAME as EMBEDDING_MODEL,
+    DENSE_VECTOR_SIZE    as DENSE_SIZE,
+    SPARSE_MODEL_NAME    as SPARSE_MODEL,
+    MIN_CONTENT_LENGTH,
+    E5_PASSAGE_PREFIX,
+    E5_QUERY_PREFIX,
+)
 
 
 def hash_text(text: str) -> str:
@@ -212,7 +219,13 @@ def build_clean_database(
     client.create_collection(
         collection_name=collection_name,
         vectors_config={"dense": VectorParams(size=DENSE_SIZE, distance=Distance.COSINE)},
-        sparse_vectors_config={"sparse": SparseVectorParams(index=SparseIndexParams())}
+        sparse_vectors_config={"sparse": SparseVectorParams(index=SparseIndexParams())},
+        quantization_config=ScalarQuantization(
+            scalar=ScalarQuantizationConfig(
+                type=ScalarType.INT8,
+                always_ram=True,
+            ),
+        ),
     )
 
     # Připrav chunky
@@ -254,7 +267,8 @@ def build_clean_database(
         batch = all_chunks[i:i + batch_size]
         batch_ids, batch_texts, batch_metas = zip(*batch)
 
-        dense_embs = dense_model.encode(list(batch_texts), show_progress_bar=False).tolist()
+        prefixed_texts = [E5_PASSAGE_PREFIX + t for t in batch_texts]
+        dense_embs = dense_model.encode(prefixed_texts, show_progress_bar=False).tolist()
         sparse_embs = list(sparse_model.embed(list(batch_texts)))
 
         points = []
@@ -295,7 +309,7 @@ def test_search(client: QdrantClient, dense_model: SentenceTransformer,
     for query in queries:
         print(f"\n🔍 '{query}'")
 
-        dense_vec = dense_model.encode([query]).tolist()[0]
+        dense_vec = dense_model.encode([E5_QUERY_PREFIX + query]).tolist()[0]
         sparse_vec = list(sparse_model.embed([query]))[0]
 
         results = client.query_points(

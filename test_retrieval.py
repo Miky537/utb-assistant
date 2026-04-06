@@ -276,8 +276,12 @@ TESTS = [
         # not part of UTB FAI
         "name": "Ubytování — cena koleje",
         "query": "Kolik stojí ubytování na koleji UTB?",
-        "answer_must_contain": ["nemám v databázi dostatek informací"],
-        "warn_only": True,
+        "source_any_of": [
+            [("source", "ubytovani")],
+            [("title", "Ubytování")],
+            [("title", "kolej")],
+        ],
+        "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 
     # ══ STUDY OFFICE — further queries ════════════════════════════════════════
@@ -378,21 +382,22 @@ TESTS = [
 
     # ══ STUDY RULES ═══════════════════════════════════════════════════════════
     {
-        ### it cant be found on UTB FAI
+        # Content about opakování předmětu not available on FAI website
         "name": "Opakování předmětu",
         "query": "Jak funguje opakování předmětu na FAI?",
         "source_any_of": [
-            [("source", "mdocs_34330")],
-            [("source", "mdocs_33272")],
             [("title", "opakov")],
             [("title", "studijní a zkušební řád")],
+            [("title", "Pravidla průběhu studia")],
         ],
-        "warn_only": True,   # retrieval often returns course evaluations instead of study regulations
+        "warn_only": True,
     },
     {
+        # Content about exam failure rules not available on FAI website;
+        # mdocs_33272 was replaced with course feedback
         "name": "Nesplnění předmětu — co dělat",
         "query": "Co mám dělat když nesplním zápočet nebo zkoušku?",
-        "source_must_include": [("source", "mdocs_33272")],  # exam failure / remediation rules
+        "warn_only": True,
     },
     {
         "name": "Přerušení studia",
@@ -519,9 +524,9 @@ TESTS = [
         "name": "Dokumenty a formuláře",
         "query": "Kde najdu důležité dokumenty a formuláře pro studenty FAI?",
         "source_any_of": [
-            [("source", "mdocs_33270")],
-            [("source", "mdocs_21286")],
-            [("source", "mdocs_28019")],
+            [("source", "formulare-studijniho-oddeleni")],
+            [("source", "formulare-pro-studenty")],
+            [("title", "Formuláře")],
             [("title", "formulář")],
             [("title", "Přílohy")],
         ],
@@ -701,6 +706,28 @@ def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
 LOG_DIR = "test_logs"
 
 
+# Parse --test filter: supports numbers (5), ranges (5-10), names (kredit), or mix (5,kredit,20-25)
+def _select_tests(all_tests: list[tuple[int, dict]], filter_str: str) -> list[tuple[int, dict]]:
+    if not filter_str:
+        return all_tests
+    ids: set[int] = set()
+    name_filters: list[str] = []
+    for part in filter_str.split(','):
+        part = part.strip()
+        if re.match(r'^\d+$', part):
+            ids.add(int(part))
+        elif re.match(r'^\d+-\d+$', part):
+            lo, hi = part.split('-')
+            ids.update(range(int(lo), int(hi) + 1))
+        else:
+            name_filters.append(part.lower())
+    selected = []
+    for idx, t in all_tests:
+        if idx in ids or any(f in t["name"].lower() for f in name_filters):
+            selected.append((idx, t))
+    return selected
+
+
 # Write test results to a log file
 def _write_log(lines: list[str], log_path: str) -> None:
     os.makedirs(LOG_DIR, exist_ok=True)
@@ -710,7 +737,8 @@ def _write_log(lines: list[str], log_path: str) -> None:
 
 # Run all test cases: check retrieval quality and optionally LLM answers
 def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
-    selected = [t for t in TESTS if filter_str.lower() in t["name"].lower()]
+    all_tests = [(idx, t) for idx, t in enumerate(TESTS, 1)]
+    selected = _select_tests(all_tests, filter_str)
     if not selected:
         print(f"No tests match filter '{filter_str}'")
         return
@@ -726,12 +754,12 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
 
     results = []
     suite_start = time.time()
-    for i, test in enumerate(selected, 1):
+    for run_i, (test_id, test) in enumerate(selected, 1):
         name  = test["name"]
         query = test["query"]
         full_only = test.get("full_only", False)
 
-        print(f"[{i}/{len(selected)}] {name}")
+        print(f"[#{test_id} — {run_i}/{len(selected)}] {name}")
         print(f"       Query: {query}")
 
         passed   = True
@@ -771,7 +799,7 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
                 failures.extend(a_fail)
         elif full_only and not full:
             print("       Skipped (retrieval-only mode; run --full to test answer)")
-            results.append({"name": name, "status": "skip"})
+            results.append({"id": test_id, "name": name, "status": "skip"})
             print()
             continue
 
@@ -800,11 +828,11 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
                     print(f"          {line}")
 
         status = "pass" if passed else ("warn" if warn_only else "fail")
-        results.append({"name": name, "status": status, "t_retrieval": t_retrieval, "t_llm": t_llm})
+        results.append({"id": test_id, "name": name, "status": status, "t_retrieval": t_retrieval, "t_llm": t_llm})
 
         if log:
             icon = {"pass": "✅", "warn": "⚠ ", "fail": "❌"}.get(status, "  ")
-            log_lines.append(f"\n{icon} [{status.upper()}] {name}")
+            log_lines.append(f"\n{icon} [{status.upper()}] #{test_id} {name}")
             log_lines.append(f"   Dotaz:   {query}")
             if timing_str:
                 log_lines.append(f"   {timing_str.strip()}")
@@ -852,14 +880,14 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
         print("Failed tests:")
         for r in results:
             if r["status"] == "fail":
-                print(f"  • {r['name']}")
+                print(f"  • #{r['id']} {r['name']}   (re-run: --test {r['id']})")
     print("=" * 55)
 
     if warn_n:
         print("Warnings (known limitations):")
         for r in results:
             if r["status"] == "warn":
-                print(f"  • {r['name']}")
+                print(f"  • #{r['id']} {r['name']}")
 
     if log:
         log_lines.append(f"\n{'─' * 55}")
@@ -877,10 +905,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="FAI chatbot retrieval test suite")
     parser.add_argument("--no-full", dest="full", action="store_false", default=True,
                         help="Retrieval only — skip LLM answer checks")
-    parser.add_argument("--test",    default="",  help="Run only tests whose name contains this string")
+    parser.add_argument("--test",    default="",
+                        help="Filter: number (5), range (5-10), name substring (kredit), or mix (5,kredit,20-25)")
     parser.add_argument("--no-log",  dest="log",  action="store_false", default=True,
                         help="Do not write a log file")
+    parser.add_argument("--list",    action="store_true",
+                        help="List all tests with their numbers and exit")
     args = parser.parse_args()
+
+    if args.list:
+        for i, t in enumerate(TESTS, 1):
+            warn = "  [warn_only]" if t.get("warn_only") else ""
+            print(f"#{i:<3} {t['name']}{warn}")
+        sys.exit(0)
 
     ok = run_tests(full=args.full, filter_str=args.test, log=args.log)
     sys.exit(0 if ok else 1)

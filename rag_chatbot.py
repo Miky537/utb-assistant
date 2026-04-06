@@ -13,6 +13,7 @@ Požadavky:
 
 import os
 import time
+import unicodedata
 
 import requests
 
@@ -221,32 +222,85 @@ else:
 # =============================================================================
 
 # Remove near-duplicate chunks so the LLM sees diverse context, not 10 copies of the same text
+_SAME_SOURCE_DEDUP_THRESHOLD = 0.50
+
 def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 0.85) -> list[dict]:
     kept = []
     kept_word_sets: list[set] = []
+    kept_sources: list[str] = []
+    kept_program_names: set = set()
     for doc in documents:
         words = set(doc.get('text', '').lower().split())
         if not words:
             kept.append(doc)
             kept_word_sets.append(words)
+            kept_sources.append('')
             continue
+        # Study program chunks share a template so word-overlap dedup wrongly
+        # treats distinct programs as duplicates.  Dedup by program name instead
+        # (catches CZ/EN duplicates while keeping different programs).
+        if doc.get('document_kind') == 'study_program':
+            prog = doc.get('program', '')
+            if prog and prog in kept_program_names:
+                continue
+            kept.append(doc)
+            kept_word_sets.append(words)
+            kept_sources.append(doc.get('source', '').split('#')[0])
+            if prog:
+                kept_program_names.add(prog)
+            continue
+        doc_source_base = doc.get('source', '').split('#')[0]
         is_dup = False
-        for prev_words in kept_word_sets:
+        for j, prev_words in enumerate(kept_word_sets):
             if not prev_words:
                 continue
+            # Chunks from the same document (e.g. different pages of one PDF)
+            # cover overlapping content — use a tighter threshold.
+            threshold = similarity_threshold
+            if doc_source_base and doc_source_base == kept_sources[j]:
+                threshold = _SAME_SOURCE_DEDUP_THRESHOLD
             overlap = len(words & prev_words) / min(len(words), len(prev_words))
-            if overlap >= similarity_threshold:
+            if overlap >= threshold:
                 is_dup = True
                 break
         if not is_dup:
             kept.append(doc)
             kept_word_sets.append(words)
+            kept_sources.append(doc_source_base)
     return kept
+
+
+# Extract the structured header (before the first blank line) from program text
+def _program_header(text: str) -> str:
+    for idx, ch in enumerate(text):
+        if ch == '\n' and idx + 1 < len(text) and text[idx + 1] == '\n':
+            return text[:idx]
+    return text
 
 
 # Format retrieved documents into a text context for the LLM prompt
 def format_context(documents: list[dict]) -> str:
     documents = _deduplicate_documents(documents)
+
+    # When many study-program chunks are present (program-list scenario),
+    # merge them into one compact block so the LLM can list every programme
+    # without being overwhelmed by repetitive per-chunk boilerplate.
+    program_docs = [d for d in documents if d.get('document_kind') == 'study_program']
+    if len(program_docs) >= 5:
+        lines = []
+        for d in program_docs:
+            lines.append(_program_header(d.get('text', '')))
+        documents = [d for d in documents if d.get('document_kind') != 'study_program']
+        # Prepend the consolidated list as the first context block
+        documents.insert(0, {
+            'text': '\n\n'.join(lines),
+            'title': 'Přehled studijních programů FAI UTB',
+            'source': '',
+            'source_type': 'web',
+            'url': '',
+            'document_kind': '_merged_program_list',
+        })
+
     context_parts = []
     doc_num = 0
     i = 0
@@ -275,16 +329,46 @@ def format_context(documents: list[dict]) -> str:
                 meta_lines.append(f"Akademický rok: {doc['academic_year']}")
             meta_block = ''.join(f"\n{l}" for l in meta_lines)
 
-            rows = []
+            winter, summer, other = [], [], []
             for d in group:
                 text = d.get('text', '').strip()
-                if text:
-                    rows.append(text)
+                if not text:
+                    continue
+                text_lower = text.lower()
+                if 'zimní semestr' in text_lower or 'zimni semestr' in text_lower:
+                    winter.append(text)
+                elif 'letní semestr' in text_lower or 'letni semestr' in text_lower:
+                    summer.append(text)
+                else:
+                    other.append(text)
 
-            legend   = "\nPředměty:"
-            rows_text = '\n'.join(rows)
+            # Extract category from table header (e.g. "Povinné předměty")
+            table_header = doc.get('table_header', '')
+            category = ''
+            for kw in ('Povinné předměty', 'Povinně volitelné', 'Volitelné předměty'):
+                if kw.lower() in table_header.lower():
+                    category = kw
+                    break
+
+            parts_list = []
+            if category:
+                parts_list.append(f"\n{category}:")
+            if winter:
+                parts_list.append("\nZimní semestr:")
+                parts_list.append('\n'.join(winter))
+            if summer:
+                parts_list.append("\nLetní semestr:")
+                parts_list.append('\n'.join(summer))
+            if other:
+                if winter or summer:
+                    parts_list.append("\nOstatní:")
+                parts_list.append('\n'.join(other))
+            if not parts_list:
+                continue
+
+            rows_text = '\n'.join(parts_list)
             context_parts.append(
-                f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}{legend}\n{rows_text}"
+                f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}{rows_text}"
             )
             continue
 
@@ -340,11 +424,40 @@ def format_context(documents: list[dict]) -> str:
 
 
 # =============================================================================
+# CONVERSATION HISTORY
+# =============================================================================
+
+MAX_HISTORY = 3
+
+_CZECH_QUESTION_WORDS = frozenset({
+    'jak', 'kde', 'co', 'kdo', 'kdy', 'kolik', 'jake', 'jaky',
+    'jaka', 'ktery', 'ktera', 'ktere', 'proc', 'cim',
+})
+
+
+def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> str:
+    """If the query looks like a short follow-up, prepend the previous question."""
+    if not history:
+        return user_input
+    words = user_input.lower().split()
+    if len(words) > 6:
+        return user_input
+    stripped = unicodedata.normalize('NFKD', user_input.lower())
+    stripped = ''.join(ch for ch in stripped if not unicodedata.combining(ch))
+    if any(qw in stripped.split() for qw in _CZECH_QUESTION_WORDS):
+        return user_input
+    prev_question = history[-1][0]
+    return f"{prev_question} {user_input}"
+
+
+# =============================================================================
 # LLM INTERFACE
 # =============================================================================
 
 # Send a query to Ollama with context and return the response (supports streaming)
-def ask_ollama(prompt: str, context: str, stream: bool = False, low_confidence: bool = False) -> str:
+def ask_ollama(prompt: str, context: str, stream: bool = False,
+               low_confidence: bool = False,
+               history: list[tuple[str, str]] | None = None) -> str:
 
     system_prompt = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
 
@@ -378,12 +491,16 @@ DOTAZ: {prompt}
 Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
 
     chat_url = _ollama_chat_url()
+    messages = [{"role": "system", "content": system_prompt}]
+    if history:
+        for prev_q, prev_a in history:
+            messages.append({"role": "user", "content": prev_q})
+            messages.append({"role": "assistant", "content": prev_a})
+    messages.append({"role": "user", "content": user_message})
+
     payload = {
         "model": OLLAMA_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_message},
-        ],
+        "messages": messages,
         "stream": stream,
         "options": {
             "temperature": 0.1,
@@ -472,10 +589,12 @@ def _append_source_links(answer: str, documents: list[dict]) -> str:
 # =============================================================================
 
 # Main RAG function: search for relevant docs and generate an LLM answer
-def chat(user_input: str, documents: list[dict] | None = None) -> tuple[str, list[dict]]:
+def chat(user_input: str, documents: list[dict] | None = None,
+         history: list[tuple[str, str]] | None = None) -> tuple[str, list[dict]]:
 
+    search_query = _reformulate_followup(user_input, history) if history else user_input
     if documents is None:
-        documents = search_documents(user_input)
+        documents = search_documents(search_query)
 
     max_ce = getattr(documents, 'max_ce_score', None)
     if max_ce is not None and max_ce < MIN_CE_REJECT:
@@ -496,9 +615,14 @@ def chat(user_input: str, documents: list[dict] | None = None) -> tuple[str, lis
                 f"Upřesněte prosím, který program máte na mysli:\n{prog_list}",
                 documents,
             )
+        return (
+            "Na FAI existuje více studijních programů. "
+            "Upřesněte prosím název studijního programu, který vás zajímá.",
+            documents,
+        )
 
     context = format_context(documents)
-    answer = ask_ollama(user_input, context, low_confidence=low_confidence)
+    answer = ask_ollama(user_input, context, low_confidence=low_confidence, history=history)
 
     # Append source links to the answer so the user gets references
     answer = _append_source_links(answer, documents)
@@ -518,6 +642,8 @@ def main():
     print("Zeptej se na cokoliv ohledně studia na FAI.")
     print("Pro ukončení napiš 'quit' nebo 'exit'.\n")
 
+    conversation_history: list[tuple[str, str]] = []
+
     while True:
         try:
             user_input = input("👤 Ty: ").strip()
@@ -535,7 +661,11 @@ def main():
         print("\n🔍 Hledám relevantní informace...")
         _t_query = time.perf_counter()
 
-        documents = search_documents(user_input)
+        recent_history = conversation_history[-MAX_HISTORY:]
+        search_query = _reformulate_followup(user_input, recent_history)
+        if search_query != user_input:
+            print(f"   (reformulováno: {search_query})")
+        documents = search_documents(search_query)
 
         max_ce = getattr(documents, 'max_ce_score', None)
         low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
@@ -547,7 +677,7 @@ def main():
             answer = "Na tuto otázku nemám v databázi dostatek informací."
             sources = []
             print(f"\n🤖 Asistent: {answer}")
-        elif _query_asks_subject_list(user_input) and not _query_program(user_input):
+        elif _query_asks_subject_list(search_query) and not _query_program(search_query):
             programmes = {d.get('program') for d in documents if d.get('program')}
             if len(programmes) < 2:
                 programmes = set(_FAI_PROGRAMS)
@@ -565,7 +695,7 @@ def main():
                 print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")
                 _t = time.perf_counter()
                 print(f"\n🤖 Asistent: ", end="", flush=True)
-                answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence)
+                answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence, history=recent_history)
                 if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
                     print(answer)
                 print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
@@ -580,12 +710,13 @@ def main():
                     print(f"   [{_i}] {_d.get('title','')[:60]}  |  {_snippet}")
             _t = time.perf_counter()
             print(f"\n🤖 Asistent: ", end="", flush=True)
-            answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence)
+            answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence, history=recent_history)
             if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
                 print(answer)
             print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
             sources = documents
 
+        conversation_history.append((user_input, answer))
         print(f"   ⏱ QUERY TOTAL: {time.perf_counter()-_t_query:.2f}s")
 
         if sources:

@@ -58,35 +58,66 @@ except ImportError:
 
 # =============================================================================
 # CONFIGURATION CONSTANTS
+# Defaults live in constants.py; env vars override at runtime.
 # =============================================================================
 
-QDRANT_URL       = os.getenv("QDRANT_URL")
-COLLECTION_NAME  = os.getenv("COLLECTION_NAME",  "fai_utb")
-EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
-SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     "Qdrant/bm25")
-OLLAMA_URL       = os.getenv("OLLAMA_URL",       "http://10.5.32.17:11434/api/generate")
-OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     "llama3.1:latest")
-TOP_K_RESULTS        = int(os.getenv("TOP_K_RESULTS",    "15"))
-RERANKER_MODEL       = os.getenv("RERANKER_MODEL", "jinaai/jina-reranker-v2-base-multilingual")
-RERANK_TOP_N         = int(os.getenv("RERANK_TOP_N", "20"))
-MIN_CE_RELEVANCE     = float(os.getenv("MIN_CE_RELEVANCE", "0.15"))  # warn LLM below this
-MIN_CE_REJECT        = float(os.getenv("MIN_CE_REJECT",    "0.08"))  # hard reject below this
+from constants import (
+    COLLECTION_NAME      as _DEF_COLLECTION,
+    EMBEDDING_MODEL_NAME as _DEF_EMBEDDING,
+    SPARSE_MODEL_NAME    as _DEF_SPARSE,
+    RERANKER_MODEL_NAME  as _DEF_RERANKER,
+    RERANKER_MAX_LENGTH,
+    RERANKER_TEXT_CHARS,
+    OLLAMA_DEFAULT_URL,
+    OLLAMA_DEFAULT_MODEL,
+    TOP_K_RESULTS        as _DEF_TOP_K,
+    RERANK_TOP_N         as _DEF_RERANK_TOP_N,
+    ADMIN_RERANK_CAP,
+    MIN_CE_RELEVANCE     as _DEF_MIN_CE_REL,
+    MIN_CE_REJECT        as _DEF_MIN_CE_REJ,
+    MAX_PER_SOURCE,
+    MAX_PER_PROGRAM,
+    DENSE_PREFETCH_LIMIT       as _DEF_DENSE_PF,
+    SPARSE_PREFETCH_LIMIT      as _DEF_SPARSE_PF,
+    ADMIN_WEB_PREFETCH_LIMIT   as _DEF_ADMIN_WEB_PF,
+    ADMIN_SPARSE_PREFETCH_LIMIT as _DEF_ADMIN_SPARSE_PF,
+    RRF_LIMIT_MULTIPLIER       as _DEF_RRF_MULT,
+    CONTACT_PREFETCH_LIMIT     as _DEF_CONTACT_PF,
+    CONTACT_RESULT_LIMIT       as _DEF_CONTACT_RL,
+    CALENDAR_SOURCE_CAP        as _DEF_CAL_CAP,
+    CE_CONTEXT_MARGIN   as _DEF_CE_CTX,
+    CE_EXTRA_MARGIN     as _DEF_CE_EXTRA,
+    CE_ABS_FLOOR        as _DEF_CE_FLOOR,
+    E5_QUERY_PREFIX,
+    E5_PASSAGE_PREFIX,
+    E5_MAX_SEQ_LENGTH,
+    DENSE_VECTOR_SIZE,
+)
 
-MAX_PER_SOURCE  = 3   # Max chunks per individual page
-MAX_PER_PROGRAM = 5   # Max chunks per study programme
+QDRANT_URL       = os.getenv("QDRANT_URL")
+COLLECTION_NAME  = os.getenv("COLLECTION_NAME",  _DEF_COLLECTION)
+EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  _DEF_EMBEDDING)
+SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     _DEF_SPARSE)
+OLLAMA_URL       = os.getenv("OLLAMA_URL",       OLLAMA_DEFAULT_URL)
+OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     OLLAMA_DEFAULT_MODEL)
+TOP_K_RESULTS        = int(os.getenv("TOP_K_RESULTS",    str(_DEF_TOP_K)))
+RERANKER_MODEL       = os.getenv("RERANKER_MODEL", _DEF_RERANKER)
+RERANK_TOP_N         = int(os.getenv("RERANK_TOP_N", str(_DEF_RERANK_TOP_N)))
+MIN_CE_RELEVANCE     = float(os.getenv("MIN_CE_RELEVANCE", str(_DEF_MIN_CE_REL)))
+MIN_CE_REJECT        = float(os.getenv("MIN_CE_REJECT",    str(_DEF_MIN_CE_REJ)))
 
 # Search tuning
-DENSE_PREFETCH_LIMIT   = int(os.getenv("DENSE_PREFETCH_LIMIT",  "300"))
-SPARSE_PREFETCH_LIMIT  = int(os.getenv("SPARSE_PREFETCH_LIMIT", "500"))
-ADMIN_WEB_PREFETCH_LIMIT = int(os.getenv("ADMIN_WEB_PREFETCH_LIMIT", "200"))
-ADMIN_SPARSE_PREFETCH_LIMIT = int(os.getenv("ADMIN_SPARSE_PREFETCH_LIMIT", "120"))
-RRF_LIMIT_MULTIPLIER   = int(os.getenv("RRF_LIMIT_MULTIPLIER",  "8"))
-CONTACT_PREFETCH_LIMIT = int(os.getenv("CONTACT_PREFETCH_LIMIT", "30"))
-CONTACT_RESULT_LIMIT   = int(os.getenv("CONTACT_RESULT_LIMIT",   "5"))
-CALENDAR_SOURCE_CAP    = int(os.getenv("CALENDAR_SOURCE_CAP",    "5"))
-CE_CONTEXT_MARGIN      = float(os.getenv("CE_CONTEXT_MARGIN",  "0.30"))
-CE_EXTRA_MARGIN        = float(os.getenv("CE_EXTRA_MARGIN",    "0.40"))
-CE_ABS_FLOOR           = float(os.getenv("CE_ABS_FLOOR",       "0.20"))
+DENSE_PREFETCH_LIMIT   = int(os.getenv("DENSE_PREFETCH_LIMIT",  str(_DEF_DENSE_PF)))
+SPARSE_PREFETCH_LIMIT  = int(os.getenv("SPARSE_PREFETCH_LIMIT", str(_DEF_SPARSE_PF)))
+ADMIN_WEB_PREFETCH_LIMIT = int(os.getenv("ADMIN_WEB_PREFETCH_LIMIT", str(_DEF_ADMIN_WEB_PF)))
+ADMIN_SPARSE_PREFETCH_LIMIT = int(os.getenv("ADMIN_SPARSE_PREFETCH_LIMIT", str(_DEF_ADMIN_SPARSE_PF)))
+RRF_LIMIT_MULTIPLIER   = int(os.getenv("RRF_LIMIT_MULTIPLIER",  str(_DEF_RRF_MULT)))
+CONTACT_PREFETCH_LIMIT = int(os.getenv("CONTACT_PREFETCH_LIMIT", str(_DEF_CONTACT_PF)))
+CONTACT_RESULT_LIMIT   = int(os.getenv("CONTACT_RESULT_LIMIT",   str(_DEF_CONTACT_RL)))
+CALENDAR_SOURCE_CAP    = int(os.getenv("CALENDAR_SOURCE_CAP",    str(_DEF_CAL_CAP)))
+CE_CONTEXT_MARGIN      = float(os.getenv("CE_CONTEXT_MARGIN",  str(_DEF_CE_CTX)))
+CE_EXTRA_MARGIN        = float(os.getenv("CE_EXTRA_MARGIN",    str(_DEF_CE_EXTRA)))
+CE_ABS_FLOOR           = float(os.getenv("CE_ABS_FLOOR",       str(_DEF_CE_FLOOR)))
 
 # =============================================================================
 # SHARED TYPES
@@ -219,6 +250,7 @@ if RESOLVED_EMBEDDING_MODEL != EMBEDDING_MODEL:
     print(f"   Dense model z lokální cache: {RESOLVED_EMBEDDING_MODEL}")
 print(f"   Dense device: {EMBEDDING_DEVICE} ({EMBEDDING_DEVICE_REASON})")
 embedding_model = SentenceTransformer(RESOLVED_EMBEDDING_MODEL, device=EMBEDDING_DEVICE)
+embedding_model.max_seq_length = E5_MAX_SEQ_LENGTH
 print(f"   ⏱ dense model: {time.perf_counter()-_t:.1f}s")
 
 _t = time.perf_counter()
@@ -234,7 +266,7 @@ try:
     reranker = _CrossEncoder(
         _reranker_path,
         device=EMBEDDING_DEVICE,
-        max_length=1024,
+        max_length=RERANKER_MAX_LENGTH,
         trust_remote_code=True,
         model_kwargs={"dtype": "auto"},
         tokenizer_kwargs={"fix_mistral_regex": True},

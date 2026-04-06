@@ -9,6 +9,9 @@ import time
 # Set to False to suppress timing/debug output (e.g. during tests)
 VERBOSE = True
 
+from constants import RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, E5_QUERY_PREFIX
+from qdrant_client.models import SearchParams, QuantizationSearchParams
+
 from config import (
     embedding_model, sparse_model, reranker, _RERANKER_AVAILABLE,
     client, COLLECTION_NAME, qdrant_models,
@@ -20,6 +23,10 @@ from config import (
     CONTACT_PREFETCH_LIMIT, CONTACT_RESULT_LIMIT, CALENDAR_SOURCE_CAP,
     CE_CONTEXT_MARGIN, CE_EXTRA_MARGIN, CE_ABS_FLOOR,
     _SearchResults, _normalize_match_text, _payload_locator, _merge_unique_points,
+)
+
+_QUANTIZATION_SEARCH = SearchParams(
+    quantization=QuantizationSearchParams(rescore=True)
 )
 from intent import (
     expand_query, _prepare_bm25_query,
@@ -44,6 +51,7 @@ from authority import (
     _ORG_PAGE_CATEGORIES,
     _load_study_office_authority_points,
     _load_stipendia_authority_points,
+    _load_fees_authority_points,
     _load_admissions_authority_points,
     _load_program_authority_points,
     _load_program_list_authority_points,
@@ -69,7 +77,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         dense_query = query + "\n" + expansion if expansion != query else query
     else:
         dense_query = query
-    dense_vec = embedding_model.encode([dense_query]).tolist()[0]
+    dense_vec = embedding_model.encode([E5_QUERY_PREFIX + dense_query]).tolist()[0]
     if VERBOSE: print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
 
     # BM25 with Czech normalization + lemmatized variant
@@ -148,7 +156,8 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         prefetch=prefetches,
         query=FusionQuery(fusion=Fusion.RRF),
         limit=rrf_limit,
-        with_payload=True
+        with_payload=True,
+        search_params=_QUANTIZATION_SEARCH,
     )
     if VERBOSE: print(f"   ⏱ RRF hybrid search ({len(results.points)} candidates): {time.perf_counter()-_t:.2f}s")
 
@@ -187,6 +196,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         query=FusionQuery(fusion=Fusion.RRF),
         limit=CONTACT_RESULT_LIMIT,
         with_payload=True,
+        search_params=_QUANTIZATION_SEARCH,
     )
     contact_points = contact_results.points
     if VERBOSE: print(f"   ⏱ contact search: {time.perf_counter()-_t:.2f}s")
@@ -201,6 +211,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             query_filter=web_page_filter,
             limit=ADMIN_WEB_PREFETCH_LIMIT,
             with_payload=True,
+            search_params=_QUANTIZATION_SEARCH,
         )
         admin_web_points = admin_web_results.points
         if VERBOSE: print(f"   ⏱ admin web search: {time.perf_counter()-_t:.2f}s")
@@ -214,15 +225,14 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     # Admin queries previously scored up to ADMIN_WEB_PREFETCH_LIMIT (200) candidates,
     # which took 8-10s.  Capping at 50 is enough to find quality web pages while
     # keeping latency under ~2s on GPU.
-    _ADMIN_RERANK_CAP = 50
     ce_scores: dict | None = None
     _t = time.perf_counter()
     if _RERANKER_AVAILABLE and all_candidates:
         rerank_limit = RERANK_TOP_N
         if admin_query:
-            rerank_limit = max(rerank_limit, _ADMIN_RERANK_CAP)
+            rerank_limit = max(rerank_limit, ADMIN_RERANK_CAP)
         pool = all_candidates[:rerank_limit]
-        pairs = [(query, (pt.payload.get('text', '') or '')[:512]) for pt in pool]
+        pairs = [(query, (pt.payload.get('text', '') or '')[:RERANKER_TEXT_CHARS]) for pt in pool]
         raw_scores = reranker.predict(pairs, show_progress_bar=False)
         ce_scores = {pt.id: float(s) for pt, s in zip(pool, raw_scores)}
     if VERBOSE:
@@ -235,6 +245,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     _authority_lists = [
         _load_study_office_authority_points(query),
         _load_stipendia_authority_points(query),
+        _load_fees_authority_points(query),
         _load_admissions_authority_points(query),
         _load_program_authority_points(query),
         _load_program_list_authority_points(query),
@@ -268,7 +279,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     _is_cal_query = _query_asks_semester_dates(query)
     _is_program_list_query = _query_asks_program_list(query) and not q_program
     if _is_program_list_query:
-        n_results = max(n_results, 20)
+        n_results = max(n_results, 30)
     seen_sources:  dict[str, int] = {}
     seen_programs: dict[str, int] = {}
     diverse = []
@@ -522,25 +533,49 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             'semester': point.payload.get('semester', ''),
         }
 
-    # CE-based context pruning
+    # ── Batch-score all unscored chunks in one CE call ─────────────────────
+    # Previously this was 2 separate reranker.predict() calls: one for
+    # unscored chunks in `diverse` (authority/injected), another for source
+    # expansion candidates.  Merging into a single batch saves GPU overhead.
     _pre_ce_diverse = list(diverse)
     _extra_scored_ids: set = set()
+
     if ce_scores and _RERANKER_AVAILABLE:
-        _unscored = [pt for pt in diverse if pt.id not in ce_scores]
-        if _unscored:
-            _pairs = [(query, (pt.payload.get('text', '') or '')[:512]) for pt in _unscored]
-            _extra_scores = reranker.predict(_pairs, show_progress_bar=False)
-            for pt, s in zip(_unscored, _extra_scores):
+        # 1) Unscored chunks already in diverse (e.g. authority injections)
+        _unscored_diverse = [pt for pt in diverse if pt.id not in ce_scores]
+
+        # 2) Potential expansion candidates: unscored chunks from sources
+        #    already represented in diverse
+        _diverse_sources: set[str] = {pt.payload.get('source', '') for pt in diverse}
+        _diverse_ids_pre = {pt.id for pt in diverse}
+        _expand_pts: list = []
+        for pt in ranked_points:
+            if pt.id in _diverse_ids_pre or pt.id in ce_scores:
+                continue
+            if pt.payload.get('source', '') in _diverse_sources:
+                _expand_pts.append(pt)
+
+        # Single batched CE call for both groups
+        _all_to_score = _unscored_diverse + _expand_pts
+        if _all_to_score:
+            _t_ce2 = time.perf_counter()
+            _pairs = [(query, (pt.payload.get('text', '') or '')[:RERANKER_TEXT_CHARS]) for pt in _all_to_score]
+            _scores = reranker.predict(_pairs, show_progress_bar=False)
+            for pt, s in zip(_all_to_score, _scores):
                 ce_scores[pt.id] = float(s)
-                _extra_scored_ids.add(pt.id)
+            # Track which IDs came from outside the initial rerank pool
+            _extra_scored_ids = {pt.id for pt in _all_to_score}
+            if VERBOSE:
+                print(f"   ⏱ CE batch-score ({len(_all_to_score)} extra): {time.perf_counter()-_t_ce2:.2f}s")
+
+    # CE-based context pruning
     if ce_scores:
         _best_ce = max(ce_scores.values())
         _ce_floor = _best_ce - CE_CONTEXT_MARGIN
         _ce_floor_extra = _best_ce - CE_EXTRA_MARGIN
-        # _ce_floor_authority removed — authority chunks are now always kept (line 539)
         diverse = [
             pt for pt in diverse
-            if pt.id in _authority_ids  # always keep — authority chunks are pre-curated for relevance
+            if pt.id in _authority_ids
             or (pt.id in _extra_scored_ids and pt.id not in _authority_ids
                 and ce_scores.get(pt.id, -999) >= _ce_floor_extra)
             or (pt.id not in _extra_scored_ids and ce_scores.get(pt.id, -999) >= _ce_floor)
@@ -560,63 +595,23 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         diverse = [_best_survivor]
 
     # ── CE-aware source expansion ──────────────────────────────────────────
-    # The initial diversity cap (MAX_PER_SOURCE) was designed before CE
-    # pruning existed.  It ensures broad source coverage but can starve
-    # comprehensive sources (e.g. a full admissions page) of context.
-    #
-    # After CE pruning has removed low-quality chunks, we check if any
-    # source already represented in the results has additional chunks in
-    # ranked_points that also score above the CE floor.  If so, we re-admit
-    # them — the CE score acts as a dynamic, quality-based cap instead of
-    # the hard number.
-    #
-    # This is safe because:
-    #   • Only sources already in results are expanded (proven relevant).
-    #   • Each extra chunk must pass the CE floor (proven quality).
-    #   • Truly irrelevant sources stay at MAX_PER_SOURCE or less.
-    # ───────────────────────────────────────────────────────────────────────
+    # After CE pruning, re-admit chunks from surviving sources that scored
+    # above the CE floor.  All candidates are already scored by the batch
+    # call above — no additional reranker.predict() needed.
     if ce_scores and _RERANKER_AVAILABLE:
-        _surviving_sources: set[str] = set()
-        for pt in diverse:
-            _surviving_sources.add(pt.payload.get('source', ''))
-
+        _surviving_sources: set[str] = {pt.payload.get('source', '') for pt in diverse}
         _diverse_ids = {pt.id for pt in diverse}
         _expansion: list = []
         _ce_expand_floor = max(_best_ce - CE_CONTEXT_MARGIN, CE_ABS_FLOOR)
-        _expand_budget = max(0, n_results - len(diverse))  # don't exceed n_results total
+        _expand_budget = max(0, n_results - len(diverse))
 
-        # Collect candidates from existing sources, split into already-scored and needs-scoring
-        _already_scored: list = []
-        _to_score_pts: list = []
-        _to_score_pairs: list = []
         for pt in ranked_points:
+            if len(_expansion) >= _expand_budget:
+                break
             if pt.id in _diverse_ids:
                 continue
-            src = pt.payload.get('source', '')
-            if src not in _surviving_sources:
+            if pt.payload.get('source', '') not in _surviving_sources:
                 continue
-            if pt.id in ce_scores:
-                if ce_scores[pt.id] >= _ce_expand_floor:
-                    _already_scored.append(pt)
-            else:
-                _to_score_pts.append(pt)
-                _to_score_pairs.append((query, (pt.payload.get('text', '') or '')[:512]))
-
-        # Batch-score unscored candidates (one inference call instead of N serial calls)
-        if _to_score_pairs:
-            _scores = reranker.predict(_to_score_pairs, show_progress_bar=False)
-            for pt, s in zip(_to_score_pts, _scores):
-                ce_scores[pt.id] = float(s)
-
-        # Merge: already-scored first (preserve ranked_points order), then newly scored
-        for pt in _already_scored:
-            if len(_expansion) >= _expand_budget:
-                break
-            _expansion.append(pt)
-            _diverse_ids.add(pt.id)
-        for pt in _to_score_pts:
-            if len(_expansion) >= _expand_budget:
-                break
             if ce_scores.get(pt.id, -999) >= _ce_expand_floor:
                 _expansion.append(pt)
                 _diverse_ids.add(pt.id)

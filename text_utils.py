@@ -44,13 +44,15 @@ def lemmatize_text(text: str) -> str:
 
 
 # =============================================================================
-# CONSTANTS
+# CONSTANTS  (imported from constants.py — single source of truth)
 # =============================================================================
 
-MIN_CONTENT_LENGTH = 100
-CHUNK_SIZE = 300
-CHUNK_OVERLAP = 30
-SECTION_CHUNK_SIZE = 500
+from constants import (
+    MIN_CONTENT_LENGTH,
+    CHUNK_SIZE,
+    CHUNK_OVERLAP,
+    SECTION_CHUNK_SIZE,
+)
 
 
 # =============================================================================
@@ -502,6 +504,22 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
         return _split_into_sentence_chunks(blocks[0], chunk_size, overlap)
 
     return _chunk_blocks(blocks, chunk_size, overlap)
+
+
+# Split a single parent chunk into smaller child chunks for retrieval precision
+def split_into_children(parent_text: str,
+                        child_size: int = 120,
+                        child_overlap: int = 20) -> list[str]:
+    words = parent_text.split()
+    if len(words) <= child_size:
+        return [parent_text]
+    children: list[str] = []
+    start = 0
+    while start < len(words):
+        end = start + child_size
+        children.append(' '.join(words[start:end]))
+        start = end - child_overlap
+    return children
 
 
 # =============================================================================

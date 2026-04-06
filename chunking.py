@@ -3,7 +3,7 @@ Document chunking: build metadata-rich chunks from documents for Qdrant indexing
 """
 
 from text_utils import (
-    clean_text, chunk_text, SECTION_CHUNK_SIZE,
+    clean_text, chunk_text, split_into_children, SECTION_CHUNK_SIZE,
     _extract_academic_year, _academic_year_start,
     parse_contact_cards, parse_contact_group_cards,
     _parse_calendar_events,
@@ -16,10 +16,10 @@ from pdf_extraction import (
 
 
 # =============================================================================
-# CONSTANTS
+# CONSTANTS  (imported from constants.py — single source of truth)
 # =============================================================================
 
-TABLE_GROUP_MAX_ROWS = 15
+from constants import TABLE_GROUP_MAX_ROWS
 
 
 # =============================================================================
@@ -388,3 +388,53 @@ def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: 
             del meta[key]
 
     return meta
+
+
+# =============================================================================
+# PARENT → CHILD EXPANSION
+# =============================================================================
+
+# Chunk types that are already atomic and should NOT be split into children
+_ATOMIC_CONTENT_KINDS = frozenset({
+    'calendar_event',
+    'contact_page', 'contact_card', 'contact_group',
+    'html_table_group', 'html_table_row', 'pdf_table_row',
+})
+
+
+def expand_to_children(raw_chunks: list[dict]) -> list[dict]:
+    """Expand parent chunks into smaller child chunks for retrieval precision.
+
+    Each child carries the full parent text in meta['parent_text'] so the LLM
+    can receive richer context.  Atomic chunks (tables, contacts, calendar
+    events) are returned as-is with parent_text == text.
+    """
+    result: list[dict] = []
+    for chunk in raw_chunks:
+        parent_text = chunk['text']
+        content_kind = chunk['meta'].get('content_kind', '')
+
+        # Atomic / structured chunks — keep as single child
+        if content_kind in _ATOMIC_CONTENT_KINDS:
+            child = dict(chunk)
+            child['meta'] = dict(chunk['meta'])
+            child['meta']['parent_text'] = parent_text
+            result.append(child)
+            continue
+
+        # Narrative / section chunks — split into children
+        children = split_into_children(parent_text)
+        if len(children) == 1:
+            child = dict(chunk)
+            child['meta'] = dict(chunk['meta'])
+            child['meta']['parent_text'] = parent_text
+            result.append(child)
+        else:
+            for ci, child_text in enumerate(children):
+                child = {
+                    'suffix': f"{chunk['suffix']}_c{ci}",
+                    'text': child_text,
+                    'meta': {**chunk['meta'], 'parent_text': parent_text},
+                }
+                result.append(child)
+    return result

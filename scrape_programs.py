@@ -235,7 +235,7 @@ def build_program_chunks() -> list[dict]:
             "document_kind": "study_program",
             "page_category": "study_program",
             "program": (
-                f"{p['program']} {p['specialization']}" if p["specialization"]
+                f"{p['program']} — {p['specialization']}" if p["specialization"]
                 else p["program"] or p["name"]
             ),
             # Single-chunk document — no further splitting needed

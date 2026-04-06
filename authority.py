@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 
+from constants import AUTHORITY_CACHE_VERSION as _AUTHORITY_CACHE_VERSION
 from config import (
     client, COLLECTION_NAME, _AuthorityPoint,
     _normalize_match_text, _payload_locator,
@@ -17,13 +18,14 @@ from config import (
     _CACHED_PROGRAM_POINTS, _CACHED_ACADEMIC_CALENDAR_POINTS,
     _CACHED_STUDY_RULES_POINTS,
 )
+
 from intent import (
     _query_program, _query_study_year, _query_asks_subject_list,
     _query_looks_tabular, _query_degree_level, _query_study_form,
     _query_targets_study_office, _query_mentions_temporary_period,
     _query_asks_office_hours, _query_asks_contact,
     _query_asks_semester_dates, _query_targets_admissions,
-    _query_targets_stipendia, _query_targets_study_rules,
+    _query_targets_stipendia, _query_targets_fees, _query_targets_study_rules,
     _query_asks_program_list, _query_is_administrative_howto,
     _admissions_target_path, _study_office_target_path,
     _query_has_specific_topic, _extract_program, _is_noisy_program_name,
@@ -284,24 +286,15 @@ def _is_primary_study_office_contact_chunk(payload: dict) -> bool:
     )
 
 
-_STUDY_RULES_DOC_IDS = ('mdocs_28619', 'mdocs_24604', 'mdocs_24197', 'mdocs_34002')
+_STUDY_RULES_DOC_IDS = ('mdocs_28619', 'mdocs_24604', 'mdocs_24197', 'mdocs_34002', 'mdocs_28108')
 
 
-# True if this chunk contains credit requirements or study progression rules
+# True if this chunk comes from a known study-rules document
 def _is_study_rules_chunk(payload: dict) -> bool:
     if payload.get('source_type') != 'pdf':
         return False
     source = payload.get('source', '')
-    if any(doc_id in source for doc_id in _STUDY_RULES_DOC_IDS):
-        return True
-    text = _normalize_match_text(payload.get('text', ''))
-    title = _normalize_match_text(payload.get('title', ''))
-    haystack = title + ' ' + text
-    if 'kredit' in haystack and any(kw in haystack for kw in ('postup', 'rocnik', 'prubeh', 'kontrola')):
-        return True
-    if 'pravidla' in haystack and ('prubeh' in haystack or 'studi' in haystack):
-        return True
-    return False
+    return any(doc_id in source for doc_id in _STUDY_RULES_DOC_IDS)
 
 
 # =============================================================================
@@ -394,7 +387,6 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
     calendar:     list[_AuthorityPoint] = []
     study_rules:  list[_AuthorityPoint] = []
     canonical_programs: set[str] = set()  # from scrape_programs.py (study_program chunks)
-    all_programs: set[str] = set()        # from all chunks (fallback)
 
     print("   Indexing authority pages (first run or DB updated, please wait)...")
     _pdf_by_source: dict[str, list[_AuthorityPoint]] = {}
@@ -429,15 +421,13 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
                 calendar.append(entry)
             if _is_study_rules_chunk(payload):
                 study_rules.append(entry)
-            raw = payload.get("program") or _extract_program(payload.get("title", ""))
-            if raw and '*' not in raw and not raw.lower().startswith('specializace:'):
-                if not _is_noisy_program_name(raw):
-                    raw_clean = re.sub(r'\s+[Ss]pecializace.*', '', raw).strip()
-                    base = re.sub(r'\s+\d+\.ro\w*.*', '', raw_clean).strip()
-                    if len(base) > 4 and not _is_noisy_program_name(base.lower()):
-                        all_programs.add(base.lower())
-                        if payload.get('document_kind') == 'study_program':
-                            canonical_programs.add(base)
+            if payload.get('document_kind') == 'study_program':
+                raw = payload.get("program", "")
+                if raw and not _is_noisy_program_name(raw):
+                    base = re.sub(r'\s+\d+\.ro\w*.*', '', raw).strip()
+                    base = base.replace('\xa0', ' ')
+                    if len(base) > 4:
+                        canonical_programs.add(base)
         if next_offset is None:
             break
         offset = next_offset
@@ -453,15 +443,11 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
                     cal_ids.add(entry.id)
     del _pdf_by_source
 
-    # Prefer canonical names from scraped study_program chunks (proper case);
-    # fall back to all-chunks names if no study_program chunks exist in DB
-    programs_list = sorted(
-        canonical_programs if canonical_programs else all_programs,
-        key=len, reverse=True,
-    )
+    programs_list = sorted(canonical_programs, key=len, reverse=True)
 
     try:
         cache_data = {
+            "cache_version": _AUTHORITY_CACHE_VERSION,
             "collection_fingerprint": fingerprint,
             "study_office": [{"id": p.id, "payload": p.payload} for p in study_office],
             "admissions":   [{"id": p.id, "payload": p.payload} for p in admissions],
@@ -486,7 +472,9 @@ def _init_authority_cache() -> tuple[list, list, list, list, list, list]:
     if _AUTHORITY_CACHE_FILE.exists():
         try:
             data = json.loads(_AUTHORITY_CACHE_FILE.read_text(encoding="utf-8"))
-            if data.get("collection_fingerprint") == fingerprint and "calendar" in data and "study_rules" in data:
+            if (data.get("cache_version") == _AUTHORITY_CACHE_VERSION
+                    and data.get("collection_fingerprint") == fingerprint
+                    and "calendar" in data and "study_rules" in data):
                 to_pts = lambda lst: [_AuthorityPoint(id=e["id"], payload=e["payload"]) for e in lst]
                 so  = to_pts(data["study_office"])
                 adm = to_pts(data["admissions"])
@@ -586,6 +574,20 @@ def _load_stipendia_authority_points(query: str) -> list:
     return sorted(collected, key=_key)
 
 
+# Get tuition/study fees page chunks for injection
+def _load_fees_authority_points(query: str) -> list:
+    if not _query_targets_fees(query):
+        return []
+    collected = []
+    for point in _CACHED_STUDY_OFFICE_POINTS:
+        payload = point.payload or {}
+        locator = _payload_locator(payload)
+        if '/poplatky-za-studium/' not in locator:
+            continue
+        collected.append(point)
+    return sorted(collected, key=lambda pt: int((pt.payload or {}).get('chunk_index', 0) or 0))
+
+
 # Get study rules / credit requirement chunks for injection
 def _load_study_rules_authority_points(query: str) -> list:
     if not _query_targets_study_rules(query):
@@ -611,7 +613,7 @@ def _load_study_rules_authority_points(query: str) -> list:
         chunk = int(p.get('chunk_index', 0) or 0)
         return (has_both, year, chunk)
 
-    return sorted(collected, key=_key)
+    return sorted(collected, key=_key)[:2]
 
 
 # Get admissions page chunks matching the requested degree level
