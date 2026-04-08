@@ -88,10 +88,12 @@ from constants import (
     CE_CONTEXT_MARGIN   as _DEF_CE_CTX,
     CE_EXTRA_MARGIN     as _DEF_CE_EXTRA,
     CE_ABS_FLOOR        as _DEF_CE_FLOOR,
+    CE_AUTHORITY_FLOOR  as _DEF_CE_AUTH_FLOOR,
     E5_QUERY_PREFIX,
     E5_PASSAGE_PREFIX,
     E5_MAX_SEQ_LENGTH,
     DENSE_VECTOR_SIZE,
+    MAX_CONTEXT_CHARS    as _DEF_MAX_CTX_CHARS,
 )
 
 QDRANT_URL       = os.getenv("QDRANT_URL")
@@ -118,6 +120,8 @@ CALENDAR_SOURCE_CAP    = int(os.getenv("CALENDAR_SOURCE_CAP",    str(_DEF_CAL_CA
 CE_CONTEXT_MARGIN      = float(os.getenv("CE_CONTEXT_MARGIN",  str(_DEF_CE_CTX)))
 CE_EXTRA_MARGIN        = float(os.getenv("CE_EXTRA_MARGIN",    str(_DEF_CE_EXTRA)))
 CE_ABS_FLOOR           = float(os.getenv("CE_ABS_FLOOR",       str(_DEF_CE_FLOOR)))
+CE_AUTHORITY_FLOOR     = float(os.getenv("CE_AUTHORITY_FLOOR", str(_DEF_CE_AUTH_FLOOR)))
+MAX_CONTEXT_CHARS      = int(os.getenv("MAX_CONTEXT_CHARS", str(_DEF_MAX_CTX_CHARS)))
 
 # =============================================================================
 # SHARED TYPES

@@ -1,0 +1,350 @@
+[
+  {
+    "chunk_id": "web_612_group_0",
+    "uuid": "bbb8eb20-b0c6-58ba-ad46-06e92a210324",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_0",
+    "uuid": "84820d67-9bba-5b62-a38d-bf70f77d56df",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_1",
+    "uuid": "b817cc99-c73c-5669-8fdd-971ddb76ad7a",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_2",
+    "uuid": "8feb1d54-e625-53a3-a2bc-fcdfe4e15ab8",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_3",
+    "uuid": "fe34cb1e-889e-5623-bf84-262983d5e8df",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_4",
+    "uuid": "4c82fb70-7711-53e5-bee9-29c308f4e75b",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_5",
+    "uuid": "1989dab7-fde7-5073-a702-05b6a0859ff7",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_6",
+    "uuid": "5e95018e-870f-5372-b9c9-9aed32c5cc40",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_7",
+    "uuid": "1ff76e00-13a6-5ed2-8eaa-d0957812d470",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_612_card_8",
+    "uuid": "95bb00c7-0ba8-5910-82c3-a07dfa42ccdb",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_2132_chunk_0",
+    "uuid": "4023c116-2b37-5434-8221-7deddb08a7ba",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_2132_table_1_group",
+    "uuid": "24e9fb40-6ebc-5897-adbf-f786ad2dd3a9",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_2132_table_2_group",
+    "uuid": "d1070be2-119c-5220-b5e3-9d5351d3737d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_2132_table_3_group",
+    "uuid": "6a153d84-73d0-5473-b97c-f1da206c7c19",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_2132_table_4_group",
+    "uuid": "0ed61c2e-a826-5faa-a0a0-d1a8664189ac",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "web_610_chunk_0",
+    "uuid": "181491d7-567b-5675-949f-9bebbf11822a",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_chunk_0",
+    "uuid": "5c9e2a11-c2c2-503a-a29c-f00b5a5ef669",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_1",
+    "uuid": "23f3670f-1b20-528f-a6b3-74e0dced6801",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_2",
+    "uuid": "c75ba3b4-5f29-546b-ae28-435a2843c06e",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_3",
+    "uuid": "ad652a6a-d94e-552d-b1b8-4e453328dc6e",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_4",
+    "uuid": "9652fc72-839c-563d-ba2f-08bcd716e9a6",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_5",
+    "uuid": "96935edd-e39f-5e6d-80ea-4afd2da161f6",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_6",
+    "uuid": "9515fdd4-68e8-5f9a-90d9-fd1e7aef964c",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_7",
+    "uuid": "f7154974-23c4-5d0f-9746-e58600fae292",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_8",
+    "uuid": "0b7b1c13-fd45-5043-ba73-eb431d4eef6d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_9",
+    "uuid": "9a9dfc27-92dd-5087-bc30-dd30df7168a3",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_10",
+    "uuid": "7041a6d0-8e5f-5391-a8dd-db64132601dd",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_11",
+    "uuid": "e25c24e5-e8fc-59b0-84b6-c6ac9e86ef5a",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_12",
+    "uuid": "2ff69d8a-afea-5ab6-8c35-a0b1f8c35c45",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_13",
+    "uuid": "263fc041-6192-5a55-85db-b768c519f41d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_14",
+    "uuid": "581fc3c2-537d-57b0-a4a0-56d86ad0a8ff",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_15",
+    "uuid": "1a5d3f73-e2f5-5153-a961-773e4bf15efa",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_16",
+    "uuid": "021b2ccb-81b3-5a8d-928f-500601d00af6",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_17",
+    "uuid": "5ea06b90-33f0-53f0-a315-dce32ea7bed4",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p1_table_1_row_18",
+    "uuid": "d66af32b-59db-5480-bbdc-ab44d614c9de",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p2_chunk_0",
+    "uuid": "12db28c9-c2cc-56e1-8039-49aa8e585b2d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p2_chunk_1",
+    "uuid": "9cde58c8-e635-539a-ba64-7c16b1efcd2d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p3_chunk_0",
+    "uuid": "12522fa5-ea3b-5d63-9fbf-ce18e3ae6aef",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p3_chunk_1",
+    "uuid": "9d53df1f-b0d7-59bc-b9d8-cbec04634176",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p4_chunk_0",
+    "uuid": "39721c0e-e190-5241-aef8-b37b84b3678b",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p4_chunk_1",
+    "uuid": "c04c72a5-b79f-57a1-a0f5-e4f3963ba1a9",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p5_chunk_0",
+    "uuid": "b4c1830b-9471-5ed3-b67a-9ae48cab355c",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p6_chunk_0",
+    "uuid": "f6f724f6-8424-5682-b035-0ea81e1b985e",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p6_chunk_1",
+    "uuid": "f466c505-a73d-54e8-90d3-0f15e7d301d4",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p6_chunk_2",
+    "uuid": "b1b38db8-74a4-5863-9395-4ae1da68c5d7",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p6_chunk_3",
+    "uuid": "480b8a7a-a12a-5586-baad-cda8a1a84917",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p6_chunk_4",
+    "uuid": "cf824180-2fb1-5bda-a23d-3faae59c3174",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p6_chunk_5",
+    "uuid": "5749c5cf-164a-5241-93da-f3c6953f6a9f",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p7_chunk_0",
+    "uuid": "ed8cfb7e-dae8-5aa7-b92b-9c209ae47587",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p7_chunk_1",
+    "uuid": "ccfc8b3c-ef7b-59a0-8834-622405275381",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p7_chunk_2",
+    "uuid": "4de22078-16fe-57c0-9508-b08c360a033d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p7_chunk_3",
+    "uuid": "8720c7dc-42a4-5521-b883-f51800fbb9cf",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p7_chunk_4",
+    "uuid": "cac7a703-7d79-520a-8964-98563e486426",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "pdf_mdocs_28108_p7_chunk_5",
+    "uuid": "b66694f1-0f8c-57b6-8393-fd47aa667acc",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "program_softwarov-in-en-rstv_bc_cs_chunk_0",
+    "uuid": "9ec36f7b-8b7c-5b86-a6d4-4a1ea526f70d",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "program_softwarov-in-en-rstv_bc_en_chunk_0",
+    "uuid": "2f53cc6c-2463-5f3c-a9c0-a867404f57a9",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "program_softwarov-in-en-rstv_mgr_cs_chunk_0",
+    "uuid": "0f654970-08fe-5056-b29e-58e6621e92be",
+    "mode": "apply",
+    "has_context": true
+  },
+  {
+    "chunk_id": "program_softwarov-in-en-rstv_mgr_en_chunk_0",
+    "uuid": "2624b607-9425-521c-a029-b4f18c9ca181",
+    "mode": "apply",
+    "has_context": true
+  }
+]

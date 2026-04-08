@@ -28,6 +28,19 @@ except ImportError:
     _simplemma = None
     _SIMPLEMMA_AVAILABLE = False
 
+from constants import CZECH_STOPWORDS
+
+
+# Remove Czech stopwords from text (for BM25 encoding)
+def strip_stopwords(text: str) -> str:
+    if not text:
+        return text
+    tokens = re.split(r'(\W+)', text)
+    return ''.join(
+        token for token in tokens
+        if not re.match(r'\w+', token) or token.lower() not in CZECH_STOPWORDS
+    )
+
 
 # Replace each Czech word with its base form (for the BM25 lemma index)
 def lemmatize_text(text: str) -> str:

@@ -1,0 +1,1728 @@
+[
+  {
+    "test_number": 1,
+    "test_name": "Děkan FAI — aktuální osoba",
+    "original_query": "Kdo je děkan FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdo je vlastně děkanem?"
+      },
+      {
+        "type": "short",
+        "query": "Dekan FAI UTB?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "page_category",
+          "faculty_organs"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 2,
+    "test_name": "Studijní oddělení — úřední hodiny (answer check)",
+    "original_query": "Jaké jsou úřední hodiny studijního oddělení FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jakou dobu má studijní oddělení FAI otevřeno?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Převaděč přijímčí hodiny studijního oddělení FAI?"
+      },
+      {
+        "type": "short",
+        "query": "Kdy jsou ve studijním oddělení FAI otevření úřední hodiny?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Hele, jak dlouho má studijní oddělení FAI otevřeno?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/studijni-oddeleni/uredni-hodiny/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 3,
+    "test_name": "Studijní oddělení — kontakt (answer check)",
+    "original_query": "Jaký je kontakt na studijní oddělení FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jaký je kontakt na studijní oddělení FAI?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Hele, kde bydlí studijní oddělení?"
+      },
+      {
+        "type": "short",
+        "query": "Kontakt na příjímacího oddělení FAI?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Oddělení studentů FAI?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/studijni-oddeleni/kontakty/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 5,
+    "test_name": "Přijímací řízení — Bc. podmínky",
+    "original_query": "Jaké jsou podmínky pro přijetí na bakalářské studium na FAI?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jaké jsou podmínky pro přijetí na bakalářské studium na fai?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Kolik má studentů přijatých na bakalářské studium fai?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "/studium/prijimaci-rizeni/bakalarske-studium/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34620"
+          ]
+        ],
+        [
+          [
+            "title",
+            "prijimaci-rizeni/bakalarske-studium"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 6,
+    "test_name": "SWI Bc. 1. ročník — nominative",
+    "original_query": "Jaké předměty jsou v 1. ročníku bakalářského studia softwarového inženýrství?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jaké předměty máme v 1. ročníku?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jaké předměty jsou v prvním roce softwarového inženýrství přijímčího studia?"
+      },
+      {
+        "type": "short",
+        "query": "V první ročník bakalářského studia softwarového inženýrství co učíme?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co se učíme v prvním ročníku softwarového inženýrství?"
+      }
+    ],
+    "assertions": {
+      "top_doc_must_include": [
+        [
+          "title",
+          "softwarové inženýrství 1.ročník"
+        ],
+        [
+          "source",
+          "#p1"
+        ]
+      ],
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 7,
+    "test_name": "SWI Bc. 1. ročník — genitive 'softwarového'",
+    "original_query": "Jaké jsou povinné předměty v 1. ročníku bakalářského studia pro obor softwarové inženýrství?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak vlastně je s předměty v prvním roce softwarového inženýrství?"
+      },
+      {
+        "type": "short",
+        "query": "Povinný předmět v prvním ročníku softwarového inženýrství?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jak vypadá studijní plán 1. ročníku softwarového inženýrství?"
+      }
+    ],
+    "assertions": {
+      "top_doc_must_include": [
+        [
+          "title",
+          "softwarové inženýrství 1.ročník"
+        ],
+        [
+          "source",
+          "#p1"
+        ]
+      ],
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 8,
+    "test_name": "SWI Bc. 1. ročník — typo 'sotftwarového'",
+    "original_query": "Jaké jsou povivnné předměty v 1. ročníku bakalářského studia sotftwarového inženýrství?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jaké jsou povinné předměty prvního ročníku bakalářského studia softwarevé inženýrství?"
+      },
+      {
+        "type": "short",
+        "query": "Jaký je obsah prvního ročníku softwarového inženýrství?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co se učí ve prvním roce softwarového inženýrství?"
+      }
+    ],
+    "assertions": {
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 9,
+    "test_name": "SWI Bc. 2. ročník",
+    "original_query": "Jaké předměty jsou ve 2. ročníku bakalářského studia softwarového inženýrství?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jaké předměty jsou ve 2. ročníku softwarového inženýrství?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kteří předměty se ve 2. ročníku studia softwarového inženýrství vyučují?"
+      },
+      {
+        "type": "short",
+        "query": "Jaké předměty jsou ve 2. ročníku bakalářského studia na oboru software engineering?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co je to za předměty, které se ve 2. ročníku studia softwarového inženýrství učí?"
+      }
+    ],
+    "assertions": {
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 13,
+    "test_name": "Studijní oddělení — úřední hodiny",
+    "original_query": "Jaké úřední hodiny má studijní oddělení?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jaké jsou úřední hodiny studijního oddělení?"
+      },
+      {
+        "type": "short",
+        "query": "Kolik hodin jsou ve dnech na oddělení otevřeny?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/studijni-oddeleni/uredni-hodiny/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 14,
+    "test_name": "Magisterské studium — přijímací řízení",
+    "original_query": "Chci se přihlásit na magisterské studium, jaké jsou přijímací zkoušky? Podmínky pro přijetí?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak vypadají přijímání zkoušky pro magisterké?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jaké jsou příjímčí zkoušky pro magisterské studium?"
+      },
+      {
+        "type": "short",
+        "query": "Přijímací zkoušky pro magistru?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/prijimaci-rizeni/magisterske-studium/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 15,
+    "test_name": "Úřední hodiny — stipendia",
+    "original_query": "Chci řešit stipendia, kdy mám přijít na studijní oddělení?",
+    "variants": [
+      {
+        "type": "short",
+        "query": "Na jaké oddělení jsou stipendia?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/uredni-hodiny/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/kontakty/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/stipendia/"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 16,
+    "test_name": "Zápis předmětů — termín",
+    "original_query": "Kdy probíhá zápis předmětů?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdy to startuje ten zápis na předměty?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kdy jsou přijímčí zápisy na předměty?"
+      },
+      {
+        "type": "short",
+        "query": "Jak se zapíše na předměty a kedy?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Zápis na předměty probíhá od jakého data?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_33270"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_33568"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_33449"
+          ]
+        ],
+        [
+          [
+            "title",
+            "předzápisy"
+          ]
+        ],
+        [
+          [
+            "title",
+            "časový plán"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 17,
+    "test_name": "Harmonogram — začátek zimního semestru",
+    "original_query": "Kdy začíná zimní semestr?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdy to startuje ten zimák?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Co je termín začátku zimního semestru?"
+      },
+      {
+        "type": "short",
+        "query": "Jaký je začátek zimního období?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "title",
+          "Časový plán"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 18,
+    "test_name": "Harmonogram — začátek letního semestru",
+    "original_query": "Kdy začíná letní semestr?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdy to startuje ten letní semestr?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kdy začíná přijímčí semestr?"
+      },
+      {
+        "type": "short",
+        "query": "Jedna otázka: Kdy začíná léta?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jaký je den začátku nového semestru letního?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "mdocs_"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 19,
+    "test_name": "Harmonogram — zkouškové období ZS",
+    "original_query": "Kdy je zkouškové období zimního semestru?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdy to zkouškové je v zimě?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kdy je to zkouškové období na zimní semestr?"
+      },
+      {
+        "type": "short",
+        "query": "Co je začátek zkouškového období v zimě?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jaké datum začíná zkouškové období zimního semestru?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "mdocs_33"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 20,
+    "test_name": "Harmonogram — akademický rok přehled",
+    "original_query": "Jaký je harmonogram akademického roku?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak vypadá akademický kalendář?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jaký je harmonogram našeho studia?"
+      },
+      {
+        "type": "short",
+        "query": "Přijímčí rok se začíná 1. září?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co máme vědět o průběhu akademického roku?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "title",
+          "Časový plán"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 21,
+    "test_name": "Harmonogram — konec výuky ZS",
+    "original_query": "Kdy končí výuka v zimním semestru?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdy končí ta školka v zimě?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kdy skončí přijímčí do zimní doby?"
+      },
+      {
+        "type": "short",
+        "query": "Jak dlouho trvá zimní semestr?"
+      },
+      {
+        "type": "rephrased",
+        "query": "V jakém termínu končí zimní vyučování?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "title",
+          "Časový plán"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 22,
+    "test_name": "Harmonogram — termíny odevzdání závěrečné práce",
+    "original_query": "Jaké jsou termíny odevzdání bakalářské práce?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kde jsou ty termíny odevzdání bakalářské práce?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kdy je to přijímčí a kdy odevzdání bakalářských prací?"
+      },
+      {
+        "type": "short",
+        "query": "Jak dlouho mám čas s bakalářkou?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Termíny pro odevzdání diplomových prací?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "title",
+          "Časový plán"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 23,
+    "test_name": "Přijímací řízení — jak podat přihlášku",
+    "original_query": "Jak podat přihlášku ke studiu na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jak podat přihlášku ke studiu na FAI?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Hele, kde se podává přihláška do FAI?"
+      },
+      {
+        "type": "short",
+        "query": "Kde mám podat přihlášku na Fakultu aplikované informatiky?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "prijimaci-rizeni"
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 24,
+    "test_name": "Přijímací řízení — deadline přihlášky Bc.",
+    "original_query": "Do kdy se podává přihláška na bakalářské studium?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak moc předem se podává přihláška na bakalářské studium?"
+      },
+      {
+        "type": "short",
+        "query": "Do kdy je možné podat přihlášku do bakalářského studia?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Kdy je poslední den pro přihlášení do bakalářského studia?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "prijimaci-rizeni/bakalarske-studium"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 25,
+    "test_name": "Stipendia — jak požádat",
+    "original_query": "Jak požádat o stipendium na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jak požádat o stipendium na FAI?"
+      },
+      {
+        "type": "short",
+        "query": "Kde najdu formulář pro přihlášku ke stipendiu na faI?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co musím udělat, abych získal stipendium?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "stipendia"
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 26,
+    "test_name": "Stipendia — typy",
+    "original_query": "Jaké typy stipendií existují na FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jaké stipendia existují na FAI UTB?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Hele, jaké jsou vlastně stipendy na naší škole?"
+      },
+      {
+        "type": "short",
+        "query": "Co je to za těch stipendií, co mají studenti z nich příjem?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jaké typy stipendií tady máme k dispozici?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "stipendia"
+          ]
+        ],
+        [
+          [
+            "title",
+            "tipendi"
+          ]
+        ],
+        [
+          [
+            "title",
+            "stipend"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 27,
+    "test_name": "Stipendia — prospěchové podmínky",
+    "original_query": "Jaké jsou podmínky pro prospěchové stipendium?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak se dostaneš na stipendium?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Co je potřeba pro přijímčí stipendium?"
+      },
+      {
+        "type": "short",
+        "query": "Jaké jsou podmínky k získání stipendia?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Proč musíš splnit nějaké podmínky pro stipendium?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "stipendia"
+          ]
+        ],
+        [
+          [
+            "title",
+            "prospěchov"
+          ]
+        ],
+        [
+          [
+            "title",
+            "stipend"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 28,
+    "test_name": "Stipendia — ubytovací",
+    "original_query": "Jak funguje ubytovací stipendium na UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak funguje tohle ubytovací stipendium na UTB?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak to jde se stipendiem na UTB?"
+      },
+      {
+        "type": "short",
+        "query": "Kdy je potřeba se přihlašit pro ubytovací stipendium?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co musí člověk splnit pro stipendium na ubytování?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "ubytovaci-stipendium"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 29,
+    "test_name": "Stipendia — úřední hodiny (kdy přijít)",
+    "original_query": "Chci na studijním oddělení řešit stipendium, kdy tam mám přijít?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kedy přijímči mám přijít na studijní oddělení?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kdy můžu přijít řešit stipendium na studiu?"
+      },
+      {
+        "type": "short",
+        "query": "Jaké jsou otevírací hodiny studijního oddělení?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Mohu se zeptat na studijní oddělení?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/uredni-hodiny/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/kontakty/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/stipendia/"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 31,
+    "test_name": "Ubytování — cena koleje",
+    "original_query": "Kolik stojí ubytování na koleji UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak nás táhne za nosy ubytování na koleji UTB?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak moc stojí přijímčí podmínky pro ubytování na koleji UTB?"
+      },
+      {
+        "type": "short",
+        "query": "Kolik to vyjde za ubytování na naší utb?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Kolik je ubytování na koleji UTB?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "ubytovani"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Ubytování"
+          ]
+        ],
+        [
+          [
+            "title",
+            "kolej"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 32,
+    "test_name": "Studijní oddělení — potvrzení o studiu",
+    "original_query": "Jak získat potvrzení o studiu?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak se dostane potvrzení o studiu?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak mám získat přijímčí doklad?"
+      },
+      {
+        "type": "short",
+        "query": "Zkuste mi říct, kde je potvrzení o studiu?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Můžete mi říct, jak si mohu prohlédnout dokument potvrzující můj účast na studijním programu?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "title",
+            "Potvrzení o studiu"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Tisk potvrzení"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_2036"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_16280"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 33,
+    "test_name": "Studijní oddělení — změna studijního programu",
+    "original_query": "Jak změnit studijní program nebo obor?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak měnit studijní program nebo obor?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak změnit studijní program nebo obor přijímčím?"
+      },
+      {
+        "type": "short",
+        "query": "Co dělat když chceš změnit studijní program nebo obor?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jak převést se na jiný studijní obor?"
+      }
+    ],
+    "assertions": {
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 35,
+    "test_name": "Studijní plán — kde najdu",
+    "original_query": "Kde najdu studijní plán pro svůj obor?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kde najdu ty studijní plány?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kde mám najít plán pro můj obor?"
+      },
+      {
+        "type": "short",
+        "query": "Jak se dostane k tomu studijnímu plánu?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jdou mi podat ten můj studijní plán?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_8835"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_9194"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Studijní program"
+          ]
+        ],
+        [
+          [
+            "title",
+            "studijní plán"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 37,
+    "test_name": "Rozvrh hodin — kde najdu",
+    "original_query": "Kde najdu rozvrh hodin pro svůj studijní program?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak mám vědět, kam si najít rozvrh hodin?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kde najdu přijímčí rozvrh hodin pro můj studijní program?"
+      },
+      {
+        "type": "short",
+        "query": "Základní rozvrh hodin?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Kde mohu nalézt rozpis hodin pro svůj studijní program?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_13575"
+          ]
+        ],
+        [
+          [
+            "source",
+            "rozvrhy"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Rozvrhy"
+          ]
+        ],
+        [
+          [
+            "title",
+            "rozvrh"
+          ]
+        ],
+        [
+          [
+            "title",
+            "předzápis"
+          ]
+        ],
+        [
+          [
+            "title",
+            "studijním plán"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 39,
+    "test_name": "Kredity — postup do dalšího ročníku",
+    "original_query": "Kolik kreditů potřebuji pro postup do dalšího ročníku?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kolik kreditů potřebuju pro postup do dalšího ročníku?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak moc kreditů mám potřebovat pro přijetí do dalšího roku?"
+      },
+      {
+        "type": "short",
+        "query": "Kolik kreditu musím mít, abych mohl jít dál?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Je nějaký limit kreditů pro vstup do dalšího ročníku?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_28619"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_24604"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_24197"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34002"
+          ]
+        ],
+        [
+          [
+            "title",
+            "30 kreditů"
+          ]
+        ],
+        [
+          [
+            "title",
+            "kredit"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 40,
+    "test_name": "SZZ — jak probíhá",
+    "original_query": "Jak probíhá státní závěrečná zkouška na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jak probíhá státní závěrečná zkouška na naší škole?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Pojď, řekni mi, jak to jde na státu zkoušce závěrečné?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Začíná se někdy i s nějakou státní zkouškou?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_34330"
+          ]
+        ],
+        [
+          [
+            "title",
+            "závěrečn"
+          ]
+        ],
+        [
+          [
+            "title",
+            "SZZ"
+          ]
+        ],
+        [
+          [
+            "source",
+            "statni-zaverecne"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 42,
+    "test_name": "Opakování předmětu",
+    "original_query": "Jak funguje opakování předmětu na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak se dělá opakování na FAI?"
+      },
+      {
+        "type": "short",
+        "query": "Jak funguje předmětům opakování v programu FAI?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "title",
+            "opakov"
+          ]
+        ],
+        [
+          [
+            "title",
+            "studijní a zkušební řád"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Pravidla průběhu studia"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 44,
+    "test_name": "Přerušení studia",
+    "original_query": "Jak přerušit studium na FAI UTB?",
+    "variants": [
+      {
+        "type": "short",
+        "query": "Kdy a jak mohu studium ukončit?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "zadost-o-preruseni-studia"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_31773"
+          ]
+        ],
+        [
+          [
+            "title",
+            "přerušení studia"
+          ]
+        ],
+        [
+          [
+            "title",
+            "preruseni"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 45,
+    "test_name": "Ukončení studia",
+    "original_query": "Jak ukončit studium na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak ukončit školu na FAI?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak se dostaneš ven z těch studií?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "zadost-o-ukonceni-zanechani-studia"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34405"
+          ]
+        ],
+        [
+          [
+            "title",
+            "ukončení"
+          ]
+        ],
+        [
+          [
+            "title",
+            "zanechání studia"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 46,
+    "test_name": "Přerušení studia — short",
+    "original_query": "jak přerušit studium",
+    "variants": [
+      {
+        "type": "short",
+        "query": "Jak přerušit studium bez problémů?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "zadost-o-preruseni-studia"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_31773"
+          ]
+        ],
+        [
+          [
+            "title",
+            "přerušení studia"
+          ]
+        ],
+        [
+          [
+            "title",
+            "preruseni"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 47,
+    "test_name": "Ukončení studia — short",
+    "original_query": "jak ukončit studium",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak to udělat aby studium skončilo?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Můžu odejít z univerzity kdykoliv?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "zadost-o-ukonceni-zanechani-studia"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34405"
+          ]
+        ],
+        [
+          [
+            "title",
+            "ukončení"
+          ]
+        ],
+        [
+          [
+            "title",
+            "zanechání studia"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 48,
+    "test_name": "Žádost o přerušení studia",
+    "original_query": "Žádost o přerušení studia",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Co mám udělat, aby mi univerzita dal možnost na přestávku?"
+      },
+      {
+        "type": "short",
+        "query": "Jak se dostane člověk do pauzy od studií?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "zadost-o-preruseni-studia"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_31773"
+          ]
+        ],
+        [
+          [
+            "title",
+            "přerušení studia"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "post_type",
+        "post"
+      ]
+    }
+  },
+  {
+    "test_number": 49,
+    "test_name": "Žádost o ukončení studia",
+    "original_query": "Žádost o ukončení studia",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak ukončit studium?"
+      },
+      {
+        "type": "short",
+        "query": "Ukončení studia?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jak mám odejít ze školy?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "zadost-o-ukonceni-zanechani-studia"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34405"
+          ]
+        ],
+        [
+          [
+            "title",
+            "ukončení"
+          ]
+        ],
+        [
+          [
+            "title",
+            "zanechání studia"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "post_type",
+        "post"
+      ]
+    }
+  },
+  {
+    "test_number": 50,
+    "test_name": "Kombinovaná forma studia",
+    "original_query": "Jak funguje kombinovaná forma studia na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak funguje kombinovaná forma studia na FAI?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Kombinovaná forma přijímčí je podobná klasickému studiu?"
+      },
+      {
+        "type": "short",
+        "query": "Jak to vypadá na faimu s kombinovaným maturitnim?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co se učení dělí na obor a forma studia?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_34714"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_32292"
+          ]
+        ],
+        [
+          [
+            "title",
+            "kombinovan"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Naše programy a obory"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 51,
+    "test_name": "Poplatky za studium",
+    "original_query": "Jaké jsou poplatky za studium na FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kolik ty koli poplatků jsou za studium na FAI UTB?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jaké poplatky přijímčí při studiu na FAI UTB?"
+      },
+      {
+        "type": "short",
+        "query": "Kolik stojí studium na Fakultě aplikované informatiky UTB?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jaké jsou náklady na studium na FAI v Třebíči?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "poplatky-za-studium"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34620"
+          ]
+        ],
+        [
+          [
+            "title",
+            "poplatek"
+          ]
+        ],
+        [
+          [
+            "title",
+            "poplatky"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 52,
+    "test_name": "Kontakt na vyučujícího",
+    "original_query": "Jak kontaktovat konkrétního vyučujícího na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kde je kontakt na našeho vyučujícího?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak se dá získat kontakt ke konkrétnímu vyučujícímu?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jak kontaktovat konkrétního učitele na FAI?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_34405"
+          ]
+        ],
+        [
+          [
+            "source",
+            "kontakty"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Kontakt"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 55,
+    "test_name": "Dokumenty a formuláře",
+    "original_query": "Kde najdu důležité dokumenty a formuláře pro studenty FAI?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Dokumenty a formuláře pro studenty FAI kde mám najít?"
+      },
+      {
+        "type": "short",
+        "query": "Kde jsou přijímčí dokumenty pro studenty?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "formulare-studijniho-oddeleni"
+          ]
+        ],
+        [
+          [
+            "source",
+            "formulare-pro-studenty"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Formuláře"
+          ]
+        ],
+        [
+          [
+            "title",
+            "formulář"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Přílohy"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 56,
+    "test_name": "Erasmus — jak funguje",
+    "original_query": "Jak funguje Erasmus na FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak funguje Erasmus na FAI UTB?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jak funguje program Erasmus na naší fakultě UTB?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co musím splnit pro přijetí do programu Erasmus?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_32781"
+          ]
+        ],
+        [
+          [
+            "source",
+            "erasmus"
+          ]
+        ],
+        [
+          [
+            "title",
+            "erasmus"
+          ]
+        ]
+      ]
+    }
+  }
+]

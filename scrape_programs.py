@@ -127,41 +127,6 @@ def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
     return programs
 
 
-# ── Merge CZ/EN duplicates ─────────────────────────────────────────────────
-
-# Merge CZ and EN variants of the same program into one entry
-def _merge_languages(programs: list[dict]) -> list[dict]:
-    merged: dict[str, dict] = {}
-
-    for p in programs:
-        # Key without form — CZ/EN variants often differ in available forms
-        key = (p["name"], p["program"], p["specialization"], p["degree"])
-
-        if key in merged:
-            existing = merged[key]
-            # Merge language
-            langs = {l.strip() for l in existing["language"].split(",") if l.strip()}
-            langs |= {l.strip() for l in p["language"].split(",") if l.strip()}
-            existing["language"] = ", ".join(sorted(langs))
-            # Merge forms
-            forms = {f.strip() for f in existing["form"].split(",") if f.strip()}
-            forms |= {f.strip() for f in p["form"].split(",") if f.strip()}
-            existing["form"] = ", ".join(sorted(forms))
-            # Keep tuition if the existing one is empty
-            if not existing["tuition"] and p["tuition"]:
-                existing["tuition"] = p["tuition"]
-            # Keep the Czech detail URL (shorter/nicer), fall back to whichever exists
-            if not existing["detail_url"] or (p["detail_url"] and "-en" not in p["detail_url"]):
-                existing["detail_url"] = p["detail_url"]
-            # Keep longer description
-            if len(p["description"]) > len(existing["description"]):
-                existing["description"] = p["description"]
-        else:
-            merged[key] = dict(p)
-
-    return list(merged.values())
-
-
 # ── Build artificial chunks ─────────────────────────────────────────────────
 
 # Build the chunk text for one program (name, degree, form, description, URL)
@@ -213,8 +178,6 @@ def _program_chunk_id(p: dict) -> str:
 def build_program_chunks() -> list[dict]:
     raw = fetch_programs()
     # Keep each language variant as a separate chunk for cleaner embeddings.
-    # (Previously merged via _merge_languages, but mixed-language chunks
-    # dilute vector similarity for monolingual queries.)
     programs = raw
 
     documents = []

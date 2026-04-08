@@ -21,7 +21,7 @@ from config import (
     ADMIN_WEB_PREFETCH_LIMIT, ADMIN_SPARSE_PREFETCH_LIMIT,
     RRF_LIMIT_MULTIPLIER,
     CONTACT_PREFETCH_LIMIT, CONTACT_RESULT_LIMIT, CALENDAR_SOURCE_CAP,
-    CE_CONTEXT_MARGIN, CE_EXTRA_MARGIN, CE_ABS_FLOOR,
+    CE_CONTEXT_MARGIN, CE_EXTRA_MARGIN, CE_ABS_FLOOR, CE_AUTHORITY_FLOOR,
     _SearchResults, _normalize_match_text, _payload_locator, _merge_unique_points,
 )
 
@@ -36,8 +36,7 @@ from intent import (
     _query_asks_office_hours, _query_asks_program_list,
     _query_is_administrative_howto,
     _study_office_target_path, _admissions_target_path,
-    _query_mentions_temporary_period,
-    _query_asks_news, _query_academic_year,
+    _query_academic_year,
 )
 from text_utils import lemmatize_text
 from authority import (
@@ -226,6 +225,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     # which took 8-10s.  Capping at 50 is enough to find quality web pages while
     # keeping latency under ~2s on GPU.
     ce_scores: dict | None = None
+    rerank_limit = RERANK_TOP_N
     _t = time.perf_counter()
     if _RERANKER_AVAILABLE and all_candidates:
         rerank_limit = RERANK_TOP_N
@@ -421,6 +421,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             office_chunks.sort(key=lambda pt: int(pt.payload.get('table_index', 0) or 0))
             non_office = [pt for pt in diverse if pt.payload.get('source', '') != office_source]
             diverse = office_chunks + non_office[:2]
+            _authority_ids.update(pt.id for pt in diverse if pt.payload.get('source', '') == office_source)
 
     if admin_query:
         strong_admin_pages = [
@@ -440,14 +441,19 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             if filtered:
                 diverse = filtered
 
-    # News-post filter
+    # News-post filter — only remove posts if org page has higher CE than posts
     org_page_point = next(
         (pt for pt in ranked_points
          if pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES),
         None,
     )
     if org_page_point is not None:
-        diverse = [pt for pt in diverse if pt.payload.get('post_type') != 'post']
+        _org_ce = ce_scores.get(org_page_point.id, -999) if ce_scores else -999
+        _post_ces = [ce_scores.get(pt.id, -999) for pt in diverse
+                     if pt.payload.get('post_type') == 'post'] if ce_scores else []
+        _median_post_ce = sorted(_post_ces)[len(_post_ces) // 2] if _post_ces else -999
+        if _org_ce >= _median_post_ce:
+            diverse = [pt for pt in diverse if pt.payload.get('post_type') != 'post']
         if org_page_point.id not in {pt.id for pt in diverse}:
             if len(diverse) >= n_results:
                 diverse.pop()
@@ -489,17 +495,20 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         if _year_filtered:  # only apply if it doesn't wipe everything
             diverse = _year_filtered
 
-    # Study-office overview-chunk deduplication
-    _so_sources_with_sections: set = set()
+    # Study-office overview-chunk deduplication — only drop plain-text overviews
+    # when ≥2 section-specific table chunks survive from the same source
+    _so_section_counts: dict[str, int] = {}
     for _pt in diverse:
         if _pt.payload.get('page_category') == 'study_office' \
                 and 'Sekce:' in _pt.payload.get('text', ''):
-            _so_sources_with_sections.add(_pt.payload.get('source', ''))
-    if _so_sources_with_sections:
+            _src = _pt.payload.get('source', '')
+            _so_section_counts[_src] = _so_section_counts.get(_src, 0) + 1
+    _so_safe_sources = {src for src, cnt in _so_section_counts.items() if cnt >= 2}
+    if _so_safe_sources:
         diverse = [
             _pt for _pt in diverse
             if not (
-                _pt.payload.get('source', '') in _so_sources_with_sections
+                _pt.payload.get('source', '') in _so_safe_sources
                 and _pt.payload.get('page_category') == 'study_office'
                 and 'Sekce:' not in _pt.payload.get('text', '')
             )
@@ -568,27 +577,22 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             if VERBOSE:
                 print(f"   ⏱ CE batch-score ({len(_all_to_score)} extra): {time.perf_counter()-_t_ce2:.2f}s")
 
-    # CE-based context pruning
+    # CE-based context pruning (relative margin + absolute floor in one pass)
     if ce_scores:
         _best_ce = max(ce_scores.values())
         _ce_floor = _best_ce - CE_CONTEXT_MARGIN
         _ce_floor_extra = _best_ce - CE_EXTRA_MARGIN
         diverse = [
             pt for pt in diverse
-            if pt.id in _authority_ids
+            if (pt.id in _authority_ids
+                and ce_scores.get(pt.id, -999) >= CE_AUTHORITY_FLOOR)
             or (pt.id in _extra_scored_ids and pt.id not in _authority_ids
-                and ce_scores.get(pt.id, -999) >= _ce_floor_extra)
-            or (pt.id not in _extra_scored_ids and ce_scores.get(pt.id, -999) >= _ce_floor)
+                and ce_scores.get(pt.id, -999) >= max(_ce_floor_extra, CE_ABS_FLOOR))
+            or (pt.id not in _extra_scored_ids
+                and ce_scores.get(pt.id, -999) >= max(_ce_floor, CE_ABS_FLOOR))
             or (_query_asks_semester_dates(query)
                 and pt.payload.get('content_kind') == 'calendar_event')
         ]
-
-    if ce_scores:
-        diverse = [pt for pt in diverse
-                   if pt.id in _authority_ids
-                   or ce_scores.get(pt.id, -999) >= CE_ABS_FLOOR
-                   or (_query_asks_semester_dates(query)
-                       and pt.payload.get('content_kind') == 'calendar_event')]
 
     if not diverse and _pre_ce_diverse:
         _best_survivor = max(_pre_ce_diverse, key=lambda pt: ce_scores.get(pt.id, -999))
@@ -639,9 +643,12 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             diverse = []
 
     docs = [_point_to_doc(pt) for pt in diverse]
-    surviving_ids = {pt.id for pt in diverse}
-    surviving_scores = [v for k, v in ce_scores.items() if k in surviving_ids]
-    max_ce = max(surviving_scores) if surviving_scores else None
+    if ce_scores:
+        surviving_ids = {pt.id for pt in diverse}
+        surviving_scores = [v for k, v in ce_scores.items() if k in surviving_ids]
+        max_ce = max(surviving_scores) if surviving_scores else None
+    else:
+        max_ce = None
     docs = _SearchResults(docs)
     docs.max_ce_score = max_ce
     if VERBOSE: print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")

@@ -1,0 +1,124 @@
+FAILED QUERIES (133 total)
+======================================================================
+
+  [html_table_row] Kdo je konzultantem pro předmět Advanced Penetration Testing of Web Ap
+    Expected: Study Programme Information Technologies
+    Got #1:   ***Programme:*** Information Technologies | ***Abstract:*** 
+
+  [web_page] Kdo může účastnit mobilitu v programu Erasmus+ Staff Training?
+    Expected: Erasmus+ Staff Training
+    Got #1:   o **Financování mobility z prostředků programu Erasmus.** | 
+
+  [web_page] Jak se nazývá dokument, který uděluje právo účasti na programu Erasmus
+    Expected: Erasmus+ Staff Training
+    Got #1:   Erasmus+ je nový vzdělávací program Evropské unie na období 
+
+  [web_page] Za jakých podmínek může být účastník programu Erasmus+ Staff Training 
+    Expected: Erasmus+ Staff Training
+    Got #1:   ***STUDIJNÍ POBYT* PRAKTICKÁ STÁŽ***
+
+  [html_table_row] Kdo vede předmět Zpracování signálů?
+    Expected: Archiv změn rozvrhu
+    Got #1:   Studijní program: **[DŮLEŽITÉ] Informační technologie** | Sp
+
+  [pdf_page] Jaké jsou stipendia pro studenty programu Master S Degree Study?
+    Expected: ## MASTER S DEGREE STUDY PROGRAMME STUDENTS | **Article 3** 
+    Got #1:   **ukončí studium v bakalářském nebo magisterském studijním p
+
+  [pdf_table_row] Co znamená normované číslo v tabulce?
+    Expected: Programming and Computer Software 0361-7688 0.9238 | Kyberne
+    Got #1:   *Vnitřní normy Fakulty aplikované informatiky UTB ve Zlíně*
+
+  [pdf_table_row] Jaké jsou povinné předměty zimního semestru programu Applied Informati
+    Expected: **Study Programme: Applied Informatics in Industrial Automat
+    Got #1:   Study Programme: Applied Informatics in Industrial Automatio
+
+  [pdf_table_row] Kdo vede předmět Instrumentation and Measurement v zimním semestru?
+    Expected: **Study Programme: Applied Informatics in Industrial Automat
+    Got #1:   **Studijní program: Bezpečnostní technologie, systémy a mana
+
+  [web_page] Kdo vyhlašuje děkanské volno?
+    Expected: Děkanské volno - 7. října 2022
+    Got #1:   Děkan vyhlašuje na 8. 4. 2025 od 7:00 do 15:00 hodin děkansk
+
+  [html_table_group] Kdo je konzultant disertační práce VZDÁLENÁ A ROZŠÍŘENÁ REALITA?
+    Expected: Thesis Topics
+    Got #1:   ## Oznámení o konání státní doktorské zkoušky
+
+  [html_table_group] Jaké jsou další rozměry dané problematiky?
+    Expected: Thesis Topics
+    Got #1:   vzájemného rušení. Tento obor se tak rychle rozšířil a stal 
+
+  [html_table_group] Jak se bude disertační práce zabývat návrhem platformy?
+    Expected: Thesis Topics
+    Got #1:   **Návrh systému pro vzdálené** Práce se bude zabývat návrhem
+
+  [html_table_group] Jaký je název studijního programu vedeného Assoc. Prof. Romanem Senker
+    Expected: Our Team
+    Got #1:   Studijní program Informační technologie
+
+  [html_table_group] K čemu slouží kontakt senkerik@utb.cz?
+    Expected: Our Team
+    Got #1:   Školitelé a konzultanti
+
+  [pdf_page] Kdy jsou State Final Examinations (FSE) v akademickém roce 2022/23?
+    Expected: **degree programmes in the academic year 2022/23** | **Organ
+    Got #1:   Bachelor s degree programme: Software Engineering | ## Infor
+
+  [pdf_page] Jak se nazývá stránka na FAI webu, kde je instrukce k registraci pro s
+    Expected: **degree programmes in the academic year 2022/23** | **Organ
+    Got #1:   *státní závěrečné zkoušce,* kde si student stáhne přihlášku 
+
+  [pdf_page] Do kdy se podává přihláška pro special term FSE?
+    Expected: **degree programmes in the academic year 2022/23** | **Organ
+    Got #1:   Bakalářské studium
+
+  [contact_group] Kdo vede Student Affairs Office?
+    Expected: Contacts
+    Got #1:   Student Affairs Department
+
+  [contact_card] Kdo je asistentem pro výzkum a doktorské studium na Fakultě aplikované
+    Expected: Contact
+    Got #1:   Člen oborové rady studijních programů FAI UTB ve Zlíně | Čle
+
+  [pdf_page] Do kdy se podává přihláška na magisterské studium?
+    Expected: - Směrnice k veřejně vyhlášenému přijímacímu řízení pro baka
+    Got #1:   Magisterské studium
+
+  [pdf_table_row] Jaký je název studijního oboru uvedený v prvním řádku tabulky?
+    Expected: **Forma Studijní obor** | **přihl. 10 11 20 21 30 71 80 90**
+    Got #1:   **Typ studijního programu:** bakalářský magisterský (nevhodn
+
+  [web_page] Kdo je kandidátem na jmenování děkanem FAI?
+    Expected: Děkan vyhlašuje na 23. 2. 2022 od 13:00 do 15:00 hodin Děkan
+    Got #1:   *Strana* 3 *(celkem* 7*) Zpráva o činnosti AS FAI (15. 3. 20
+
+  [contact_page] Kdo je kontaktní osobou pro spolupráci s firmami a průmyslem?
+    Expected: Business
+    Got #1:   Oddělení spolupráce s průmyslem
+
+  [contact_page] Jak často se v Fakultě aplikované informatiky pořádají Job Fairs?
+    Expected: Business
+    Got #1:   Studium
+
+  [study_program] Jaký je název studijního programu, který nabízejí Fakulta aplikované i
+    Expected: Studijní program: Informační technologie (Ph.D.)
+    Got #1:   **studijní programy realizované na Fakultě aplikované inform
+
+  [contact_card] Kdo je telefonním kontaktem pro studenty?
+    Expected: Contact Details
+    Got #1:   Kontakty
+
+  [contact_page] Jaký je název projektu BERABOT?
+    Expected: Proděkan pro tvůrčí činnost a doktorské studium, zástupce dě
+    Got #1:   BERABOT, robot chránící rajčata, dostává svou podobu
+
+  [pdf_page] Jaký je název programu, o kterém píše Ph.D.?
+    Expected: programování a Král, Ph.D. konzolové aplikaci a psali průběž
+    Got #1:   **Databázové systémy Multiplatformní programování** | **Dato
+
+  [study_program] Kterou fakultu založilo jméno Tomáše Bati?
+    Expected: Studijní program: Inteligentní systémy s roboty — Inteligent
+    Got #1:   Univerzita Tomáše Bati ve Zlíně
+
+  ... and 103 more failures

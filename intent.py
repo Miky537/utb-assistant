@@ -249,15 +249,15 @@ def _query_study_year(query: str) -> int:
         return int(match.group(1))
 
     word_markers = {
-        1: ('prvn', 'first'),
-        2: ('druh', 'second'),
-        3: ('tret', 'third'),
-        4: ('ctvrt', 'fourth'),
-        5: ('pat', 'fifth'),
-        6: ('sest', 'sixth'),
+        1: (r'\bprvn', r'\bfirst'),
+        2: (r'\bdruhy', r'\bdruhem', r'\bsecond'),
+        3: (r'\btret', r'\bthird'),
+        4: (r'\bctvrt', r'\bfourth'),
+        5: (r'\bpaty', r'\bpatem', r'\bfifth'),
+        6: (r'\bsest', r'\bsixth'),
     }
-    for year, markers in word_markers.items():
-        if any(marker in normalized for marker in markers):
+    for year, patterns in word_markers.items():
+        if any(re.search(pat, normalized) for pat in patterns):
             return year
     return 0
 
@@ -395,6 +395,8 @@ def _query_is_administrative_howto(query: str) -> bool:
 # True when the query is about a specific topic (scholarships, admissions, etc.)
 # rather than a generic "study office" question — uses embedding similarity
 def _query_has_specific_topic(query: str) -> bool:
+    if _query_asks_office_hours(query):
+        return False
     global _specific_topic_vecs
     if _specific_topic_vecs is None:
         _specific_topic_vecs = embedding_model.encode(

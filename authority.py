@@ -876,6 +876,7 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
             admissions_penalty,
             temporary_penalty,
             language_penalty,
+            ce_rank,                      # CE reranker — primary discriminator
             calendar_penalty,
             admin_post_penalty,
             admin_program_penalty,
@@ -885,7 +886,6 @@ def _candidate_sort_key(query: str, point, ce_scores: dict | None = None) -> tup
             admin_title_bonus,
             admin_slug_bonus,
             admin_intro_bonus,
-            ce_rank,
             year_bonus,
             history_penalty,
             low_priority_penalty,

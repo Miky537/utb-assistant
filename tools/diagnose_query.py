@@ -3,13 +3,20 @@
 Diagnostics: trace exactly why a query does/doesn't return a target document.
 Run with the bot CLOSED (Qdrant lock must be free).
 """
-import sys, os, io, warnings
+import argparse, sys, os, io, warnings
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 warnings.filterwarnings('ignore')
 
-QUERY      = "Jak přerušit studium na FAI UTB?"
-TARGET_DOC = "preruseni-studia"
+_parser = argparse.ArgumentParser(description="Diagnose retrieval for a query")
+_parser.add_argument("query", nargs="?", default="Jak přerušit studium na FAI UTB?",
+                     help="Query string to diagnose")
+_parser.add_argument("--target", "-t", default=None,
+                     help="Substring to look for in source URLs (default: derived from query)")
+_args = _parser.parse_args()
+
+QUERY      = _args.query
+TARGET_DOC = _args.target or ""
 
 print(f"Query  : {QUERY}")
 print(f"Target : {TARGET_DOC}")

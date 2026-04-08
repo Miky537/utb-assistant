@@ -20,6 +20,7 @@ import requests
 # Import shared config and models
 from config import (
     OLLAMA_URL, OLLAMA_MODEL, MIN_CE_RELEVANCE, MIN_CE_REJECT,
+    MAX_CONTEXT_CHARS,
     _FAI_PROGRAMS,
     _CACHED_STUDY_OFFICE_POINTS, _CACHED_ADMISSIONS_POINTS,
     _CACHED_PROGRAM_POINTS, _CACHED_ACADEMIC_CALENDAR_POINTS,
@@ -302,6 +303,7 @@ def format_context(documents: list[dict]) -> str:
         })
 
     context_parts = []
+    char_budget = MAX_CONTEXT_CHARS
     doc_num = 0
     i = 0
     while i < len(documents):
@@ -367,9 +369,11 @@ def format_context(documents: list[dict]) -> str:
                 continue
 
             rows_text = '\n'.join(parts_list)
-            context_parts.append(
-                f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}{rows_text}"
-            )
+            part = f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}{rows_text}"
+            char_budget -= len(part)
+            if char_budget < 0 and context_parts:
+                break
+            context_parts.append(part)
             continue
 
         # Normal single-chunk document
@@ -417,7 +421,11 @@ def format_context(documents: list[dict]) -> str:
         if date_val:
             meta_lines.append(f"Aktualizováno: {date_val}")
         meta_block = ''.join(f"\n{line}" for line in meta_lines)
-        context_parts.append(f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}\n{doc['text']}")
+        part = f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}\n{doc['text']}"
+        char_budget -= len(part)
+        if char_budget < 0 and context_parts:
+            break
+        context_parts.append(part)
         i += 1
 
     return "\n\n".join(context_parts)

@@ -77,7 +77,7 @@ TESTS = [
             [("source", "mdocs_34620")],
             [("title", "prijimaci-rizeni/bakalarske-studium")],
         ],
-        "answer_must_contain": ["e-přihlášk"],
+        "answer_any_of": ["e-přihlášk", "eprihlaska"],
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 

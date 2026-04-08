@@ -3,7 +3,7 @@
 Qdrant RAG pipeline pro FAI UTB s inkrementálními aktualizacemi.
 
 Při každém novém ES exportu zpracuje POUZE změněné dokumenty.
-Hybrid search: dense vektory (MPNET) + sparse vektory (BM25).
+Hybrid search: dense vektory (E5-large-instruct) + sparse vektory (BM25).
 
 Použití:
     python update_pipeline.py                        # inkrementální update
@@ -88,7 +88,7 @@ from text_utils import (
     lemmatize_text,
 )
 from pdf_extraction import load_pdfs
-from chunking import _build_document_chunks, _chunk_metadata, expand_to_children
+from chunking import _build_document_chunks, _chunk_metadata
 
 
 # =============================================================================
@@ -426,7 +426,7 @@ def delete_removed_chunks(
 # =============================================================================
 
 # Run a few test queries to verify the collection works
-def test_search(
+def test_search(  # NOTE: smoke test only, does not test sparse_lemma vector — use test_retrieval.py for full search quality
     client: QdrantClient,
     dense_model: SentenceTransformer,
     sparse_model: SparseTextEmbedding,

@@ -11,15 +11,11 @@ import what they need — no magic literals scattered across files.
 # CHUNKING
 # =============================================================================
 
-CHUNK_SIZE           = 300   # words – narrative chunk size
+CHUNK_SIZE           = 250   # words – narrative chunk size
 CHUNK_OVERLAP        = 30    # words – overlap between consecutive chunks
 SECTION_CHUNK_SIZE   = 500   # words – section-aware chunking upper bound
 MIN_CONTENT_LENGTH   = 100   # chars – minimum meaningful content
 TABLE_GROUP_MAX_ROWS = 15    # max rows kept together in a single web-table chunk
-
-# Parent-child chunking (disabled for now — kept for future feature branch)
-CHILD_CHUNK_SIZE     = 120   # words – child chunk embedded for retrieval
-CHILD_CHUNK_OVERLAP  = 20    # words – overlap between consecutive children
 
 # =============================================================================
 # EMBEDDING
@@ -29,10 +25,48 @@ EMBEDDING_MODEL_NAME = "intfloat/multilingual-e5-large-instruct"
 DENSE_VECTOR_SIZE    = 1024
 SPARSE_MODEL_NAME    = "Qdrant/bm25"
 
+# Czech stopwords — removed before BM25 encoding to reduce noise
+# High-frequency function words that hurt BM25 precision
+CZECH_STOPWORDS = frozenset({
+    # pronouns & determiners
+    "já", "ty", "on", "ona", "ono", "my", "vy", "oni", "ony",
+    "ten", "ta", "to", "ti", "ty", "tato", "tento", "toho", "tomu", "tom",
+    "tím", "této", "těch", "těm", "těmi",
+    "svůj", "své", "svého", "svému", "svém", "svým", "svou", "svých", "svými",
+    "který", "která", "které", "kteří", "kterou", "kterého", "kterému", "kterém",
+    "co", "což", "kdo",
+    "můj", "tvůj", "jeho", "její", "jejich", "náš", "váš",
+    "mě", "mně", "mi", "mnou", "tě", "ti", "tobě", "tebou",
+    "ho", "mu", "ji", "jí", "jej", "ní", "něj", "něm", "němu",
+    "nás", "nám", "námi", "vás", "vám", "vámi", "je", "jim", "jimi", "nich", "nim", "nimi",
+    "se", "si", "sebe", "sobě", "sebou",
+    # auxiliary & modal verbs
+    "být", "jsem", "jsi", "je", "jsme", "jste", "jsou",
+    "byl", "byla", "bylo", "byli", "byly",
+    "bude", "budu", "budeš", "budeme", "budete", "budou",
+    "moci", "může", "mohou", "můžu", "můžeš", "můžeme", "můžete",
+    "muset", "musí", "musím", "musíš", "musíme", "musíte",
+    "mít", "má", "mám", "máš", "máme", "máte", "mají", "měl", "měla", "mělo",
+    # prepositions
+    "v", "ve", "na", "do", "z", "ze", "s", "se", "k", "ke", "o", "u",
+    "od", "ode", "po", "pro", "při", "před", "přes", "přede",
+    "za", "mezi", "nad", "nade", "pod", "pode", "bez", "beze", "kromě", "mimo",
+    # conjunctions
+    "a", "i", "ale", "nebo", "ani", "že", "aby", "když", "než", "protože",
+    "neboť", "pokud", "jestliže", "ačkoliv", "přestože", "zatímco",
+    # particles & adverbs
+    "ne", "ano", "tak", "také", "jen", "již", "už", "pak", "asi", "snad",
+    "pouze", "ještě", "dále", "velmi", "více", "tedy", "však", "totiž",
+    "právě", "vlastně", "takže", "přitom", "tady", "tam", "kde", "kam",
+    "jak", "proč", "kdy", "jako",
+    # other frequent
+    "by", "že", "nic", "něco", "někdo", "každý", "všechny", "všech",
+})
+
 # E5-instruct requires task-specific prefixes for queries and passages
 E5_QUERY_PREFIX      = "query: "
 E5_PASSAGE_PREFIX    = "passage: "
-E5_MAX_SEQ_LENGTH    = 384   # tokens – 300-word chunks ≈ 350 tokens in Czech
+E5_MAX_SEQ_LENGTH    = 512   # tokens – model supports 514, use 512 for safety
 
 # =============================================================================
 # RERANKER
@@ -41,8 +75,8 @@ E5_MAX_SEQ_LENGTH    = 384   # tokens – 300-word chunks ≈ 350 tokens in Czec
 RERANKER_MODEL_NAME  = "jinaai/jina-reranker-v2-base-multilingual"
 RERANKER_MAX_LENGTH  = 1024  # tokens – model's max input length
 RERANKER_TEXT_CHARS  = 1500  # chars of chunk text passed to the cross-encoder
-RERANK_TOP_N         = 20    # candidates scored by cross-encoder per query
-ADMIN_RERANK_CAP     = 50    # upper cap for admin-query reranking pool
+RERANK_TOP_N         = 20    # candidates scored by cross-encoder per query (40 hangs on 4GB VRAM)
+ADMIN_RERANK_CAP     = 30    # upper cap for admin-query reranking pool
 
 # =============================================================================
 # LLM  (Ollama)
@@ -52,12 +86,13 @@ OLLAMA_DEFAULT_URL   = "http://10.5.32.17:11434/api/generate"
 OLLAMA_DEFAULT_MODEL = "llama3.1:latest"
 EXPAND_QUERY_TIMEOUT = 5     # seconds – max wait for query expansion LLM call
 EXPAND_QUERY_MAX_TOKENS = 60 # num_predict for query expansion
+MAX_CONTEXT_CHARS    = 40000 # chars – hard cap on context sent to LLM (~10K tokens)
 
 # =============================================================================
 # SEARCH
 # =============================================================================
 
-TOP_K_RESULTS              = 15   # final results returned to the LLM
+TOP_K_RESULTS              = 12   # final results returned to the LLM
 DENSE_PREFETCH_LIMIT       = 300  # dense vector candidates in first stage
 SPARSE_PREFETCH_LIMIT      = 500  # BM25 candidates in first stage
 RRF_LIMIT_MULTIPLIER       = 8    # RRF output = TOP_K * this
@@ -72,10 +107,11 @@ CALENDAR_SOURCE_CAP        = 5    # max calendar chunks per source
 # =============================================================================
 
 MIN_CE_RELEVANCE  = 0.15   # CE score below this → low-confidence warning to LLM
-MIN_CE_REJECT     = 0.08   # CE score below this → hard rejection (off-topic)
+MIN_CE_REJECT     = 0.15   # CE score below this → hard rejection (off-topic)
 CE_CONTEXT_MARGIN = 0.30   # include results within this margin of best CE score
 CE_EXTRA_MARGIN   = 0.40   # wider margin for authority pages
 CE_ABS_FLOOR      = 0.20   # absolute minimum CE score for inclusion
+CE_AUTHORITY_FLOOR = 0.10  # minimum CE score for authority chunks (lower than regular)
 
 # =============================================================================
 # DIVERSITY  CAPS
@@ -102,11 +138,11 @@ COLLECTION_NAME = "fai_utb"
 # AUTHORITY  CACHE
 # =============================================================================
 
-AUTHORITY_CACHE_VERSION = 5  # bumped: new embedding model
+AUTHORITY_CACHE_VERSION = 7  # bumped: revert stopword removal
 
 # =============================================================================
 # UPDATE  PIPELINE
 # =============================================================================
 
 INDEXING_BATCH_SIZE     = 32   # chunks per Qdrant upsert batch (32 fits 4GB VRAM with e5-large)
-CHUNK_SCHEMA_VERSION   = 5    # bumped: new embedding model, no parent-child
+CHUNK_SCHEMA_VERSION   = 7    # bumped: revert stopword removal

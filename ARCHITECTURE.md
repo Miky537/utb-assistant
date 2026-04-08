@@ -8,7 +8,7 @@ Technický popis celého pipeline od indexace dokumentů po generování odpově
 
 | Komponenta | Model / Technologie | Účel |
 |---|---|---|
-| Dense embedding | `paraphrase-multilingual-mpnet-base-v2` (768-dim) | Sémantické vektory |
+| Dense embedding | `intfloat/multilingual-e5-large-instruct` (1024-dim) | Sémantické vektory |
 | Sparse embedding | `Qdrant/bm25` + lemmatizovaná varianta | Keyword matching |
 | Reranker | `jinaai/jina-reranker-v2-base-multilingual` (max 1024 tokenů) | Cross-encoder skórování |
 | LLM | `llama3.1:latest` přes Ollama | Generování odpovědí |
@@ -41,7 +41,7 @@ Technický popis celého pipeline od indexace dokumentů po generování odpově
 ### Struktura indexu v Qdrantu
 
 - **Kolekce**: `fai_utb`
-- **Dense vektory**: 768-dim (MPNET)
+- **Dense vektory**: 1024-dim (E5-large-instruct)
 - **Sparse vektory**: BM25 + lemmatizovaný BM25 (dva sparse vektory na chunk)
 - **Payload**: title, source, url, content_kind, program, academic_year, page_number, post_type, is_archive, tag_text, page_category, chunk_index, total_chunks, ...
 
@@ -65,8 +65,8 @@ Technický popis celého pipeline od indexace dokumentů po generování odpově
 
 | Parametr | Hodnota |
 |---|---|
-| `CHUNK_SIZE` | 200 slov |
-| `CHUNK_OVERLAP` | 20 slov |
+| `CHUNK_SIZE` | 250 slov |
+| `CHUNK_OVERLAP` | 30 slov |
 | `MIN_CONTENT_LENGTH` | 100 znaků |
 | `TABLE_GROUP_MAX_ROWS` | 15 řádků (max na jeden chunk webové tabulky) |
 
@@ -168,7 +168,7 @@ Celý vyhledávací pipeline od dotazu po vrácení výsledků:
 
 ### Krok 3: Embedding dotazu
 
-- Dense: `embedding_model.encode(query)` → 768-dim vektor
+- Dense: `embedding_model.encode("query: " + query)` → 1024-dim vektor
 - Sparse: BM25 model na normalizovaný dotaz
 - Sparse lemmatizovaný: BM25 model na lemmatizovaný dotaz (simplemma)
 
@@ -183,7 +183,7 @@ Reciprocal Rank Fusion kombinuje výsledky ze tří prefetch větví:
 | 3 | Sparse lemmatizovaný BM25 | 500 |
 
 - Fusion metoda: `Fusion.RRF`
-- Výstupní limit: `TOP_K_RESULTS × RRF_LIMIT_MULTIPLIER` = 15 × 8 = **120 kandidátů**
+- Výstupní limit: `TOP_K_RESULTS × RRF_LIMIT_MULTIPLIER` = 12 × 8 = **96 kandidátů**
 
 **Jak RRF funguje**: Každý dokument dostane skóre `1/(k + rank)` z každé větve kde se objevil. Skóre se sečtou. Dokumenty s vysokým rankem ve více větvích získají nejvyšší kombinované skóre.
 
@@ -201,7 +201,7 @@ Reciprocal Rank Fusion kombinuje výsledky ze tří prefetch větví:
 ### Krok 7: Cross-encoder reranking
 
 - **Model**: Jina Reranker v2 (multilingual, max 1024 tokenů)
-- Top `RERANK_TOP_N = 20` kandidátů se skóruje
+- Top `RERANK_TOP_N = 40` kandidátů se skóruje
 - Sigmoid scoring query-document párů
 - Výstup: slovník `{point_id → float score}`
 
@@ -259,19 +259,14 @@ Authority cache se buduje jedním scrollem celé kolekce při startu, ukládá s
 
 - Odstraní přehledové chunky SO stránky pokud existují specifičtější sekční chunky
 
-### Krok 19-20: Cross-encoder pruning
+### Krok 19: Cross-encoder pruning
 
-Dvě úrovně prahování na CE skóre:
+Kombinované prahování CE skóre v jednom průchodu:
 
-**Kontextový práh** (relativní vůči nejlepšímu skóre):
-- Běžné dokumenty: `best_ce - 0.25` (`CE_CONTEXT_MARGIN`)
-- Authority dokumenty: `best_ce - 0.35` (`CE_EXTRA_MARGIN`)
-- Authority s extra skóre: `best_ce - 0.45`
-- Kalendářní události: vždy zachovány
-
-**Absolutní práh**:
-- `CE_ABS_FLOOR = 0.20` - pod tímto skóre se dokument vyřadí
-- Výjimky: authority stránky a kalendářní události
+- **Authority stránky**: score >= `CE_AUTHORITY_FLOOR` (0.10)
+- **Extra-scored non-authority**: score >= max(`best_ce - CE_EXTRA_MARGIN`, `CE_ABS_FLOOR`)
+- **Běžné dokumenty**: score >= max(`best_ce - CE_CONTEXT_MARGIN`, `CE_ABS_FLOOR`)
+- **Kalendářní události**: vždy zachovány
 
 Fallback: pokud by se vyřadilo vše, zachová se nejlepší výsledek.
 
@@ -362,19 +357,18 @@ Zajišťuje, že pro dotazy na klíčová témata (studijní oddělení, přijí
 ## 8. Klíčové parametry na jednom místě (`config.py`)
 
 ```
-TOP_K_RESULTS           = 15    # Finální počet výsledků
-MIN_DENSE_SIMILARITY    = 0.42  # Min cosine similarity pro dense search
-RERANK_TOP_N            = 20    # Kolik kandidátů se skóruje cross-encoderem
+TOP_K_RESULTS           = 12    # Finální počet výsledků
+RERANK_TOP_N            = 40    # Kolik kandidátů se skóruje cross-encoderem
 MIN_CE_RELEVANCE        = 0.15  # Práh pro low-confidence warning
-MIN_CE_REJECT           = 0.08  # Práh pro hard rejection
+MIN_CE_REJECT           = 0.15  # Práh pro hard rejection
 DENSE_PREFETCH_LIMIT    = 300   # Dense prefetch
 SPARSE_PREFETCH_LIMIT   = 500   # BM25 prefetch
 RRF_LIMIT_MULTIPLIER    = 8     # RRF výstup = TOP_K × 8
 CONTACT_PREFETCH_LIMIT  = 30    # Kontaktní prefetch
 CONTACT_RESULT_LIMIT    = 5     # Kontaktní výsledky
 CALENDAR_SOURCE_CAP     = 5     # Max chunků na kalendářní zdroj
-CE_CONTEXT_MARGIN       = 0.25  # CE margin od nejlepšího skóre
-CE_EXTRA_MARGIN         = 0.35  # Širší margin pro authority
+CE_CONTEXT_MARGIN       = 0.30  # CE margin od nejlepšího skóre
+CE_EXTRA_MARGIN         = 0.40  # Širší margin pro authority
 CE_ABS_FLOOR            = 0.20  # Absolutní minimum CE skóre
 MAX_PER_SOURCE          = 3     # Max chunků z jedné stránky
 MAX_PER_PROGRAM         = 5     # Max chunků na program
@@ -421,7 +415,7 @@ Uživatel → Dotaz
               │
               ▼
      ┌─────────────────┐
-     │   Embedding      │  Dense (MPNET 768d) + 2× Sparse (BM25 + lemma)
+     │   Embedding      │  Dense (E5-large 1024d) + 2× Sparse (BM25 + lemma)
      └────────┬────────┘
               │
               ▼
