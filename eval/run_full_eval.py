@@ -33,9 +33,11 @@ LOG_DIR = os.path.join(os.path.dirname(EVAL_DIR), "test_logs")
 # 1. Paraphrase evaluation
 # ---------------------------------------------------------------------------
 
-def run_paraphrase_eval(verbose: bool = False) -> dict:
+def run_paraphrase_eval(verbose: bool = False, search_fn=None) -> dict:
     """Run paraphrase robustness eval. Returns summary dict."""
-    from search import search_documents
+    if search_fn is None:
+        from search import search_documents
+        search_fn = search_documents
     from eval.run_paraphrase_eval import check_retrieval
 
     if not os.path.exists(PARAPHRASES_FILE):
@@ -52,6 +54,7 @@ def run_paraphrase_eval(verbose: bool = False) -> dict:
     total_passed = 0
     failures = []
 
+    total_expected = sum(len(e["variants"]) for e in data)
     for entry in data:
         assertions = entry["assertions"]
         for variant in entry["variants"]:
@@ -59,7 +62,7 @@ def run_paraphrase_eval(verbose: bool = False) -> dict:
             vquery = variant["query"]
             total_variants += 1
 
-            docs = search_documents(vquery)
+            docs = search_fn(vquery)
             passed, reasons = check_retrieval(assertions, docs)
 
             if passed:
@@ -77,6 +80,10 @@ def run_paraphrase_eval(verbose: bool = False) -> dict:
             if verbose:
                 mark = "PASS" if passed else "FAIL"
                 print(f"    [{mark}] {vtype:12s} {vquery[:55]}")
+            elif total_variants % 20 == 0:
+                pct_done = 100 * total_variants / total_expected
+                cur_pct = 100 * total_passed / total_variants
+                print(f"    [{total_variants}/{total_expected}] {pct_done:.0f}% done, pass rate so far: {cur_pct:.1f}%")
 
     return {
         "total": total_variants,
@@ -92,9 +99,11 @@ def run_paraphrase_eval(verbose: bool = False) -> dict:
 # 2. Synthetic recall evaluation
 # ---------------------------------------------------------------------------
 
-def run_synthetic_eval(verbose: bool = False) -> dict:
+def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
     """Run synthetic recall eval. Returns summary dict."""
-    from search import search_documents
+    if search_fn is None:
+        from search import search_documents
+        search_fn = search_documents
     from eval.run_synthetic_eval import _source_matches
 
     if not os.path.exists(SYNTHETIC_FILE):
@@ -108,6 +117,7 @@ def run_synthetic_eval(verbose: bool = False) -> dict:
     total_fail = 0
     failures = []
 
+    n_questions = len(questions)
     for i, entry in enumerate(questions):
         question = entry["question"]
         expected_url = entry.get("source_url", "")
@@ -117,7 +127,7 @@ def run_synthetic_eval(verbose: bool = False) -> dict:
         if content_kind not in stats:
             stats[content_kind] = {"pass": 0, "fail": 0}
 
-        docs = search_documents(question)
+        docs = search_fn(question)
         found = any(_source_matches(doc, expected_url, expected_title) for doc in docs)
 
         if found:
@@ -134,8 +144,12 @@ def run_synthetic_eval(verbose: bool = False) -> dict:
 
         if verbose and not found:
             print(f"    [FAIL] [{content_kind}] {question[:55]}")
-        elif verbose and (i + 1) % 50 == 0:
-            print(f"    ... {i+1}/{len(questions)}")
+
+        done = i + 1
+        if done % 30 == 0 or (verbose and done % 50 == 0):
+            total_so_far = total_pass + total_fail
+            cur_pct = 100 * total_pass / total_so_far if total_so_far else 0
+            print(f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, recall so far: {cur_pct:.1f}%")
 
     total = total_pass + total_fail
     return {
@@ -301,12 +315,71 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
 # CLI
 # ---------------------------------------------------------------------------
 
+def print_comparison_report(heuristic: dict, baseline: dict, label: str) -> str:
+    """Print side-by-side comparison of heuristic vs baseline. Returns report string."""
+    lines = []
+
+    def p(text=""):
+        lines.append(text)
+        print(text)
+
+    p(f"\n{'='*70}")
+    p(f"COMPARISON: {label}  {time.strftime('%d-%m-%Y %H:%M:%S')}")
+    p(f"{'='*70}")
+
+    h_pct = heuristic.get("pct", 0)
+    b_pct = baseline.get("pct", 0)
+    delta = b_pct - h_pct
+    # Heuristic dependency: what fraction of remaining gap to 100% do heuristics close?
+    dep = (h_pct - b_pct) / (100 - b_pct) * 100 if b_pct < 100 else 0
+
+    p(f"\n{'Metric':<20} {'Heuristic':>12} {'Baseline':>12} {'Delta':>10}")
+    p("-" * 58)
+    p(f"{'Overall':<20} {h_pct:>11.1f}% {b_pct:>11.1f}% {delta:>+9.1f}%")
+    p(f"{'Pass count':<20} {heuristic.get('passed',0):>12} {baseline.get('passed',0):>12}")
+    p(f"{'Total':<20} {heuristic.get('total',0):>12} {baseline.get('total',0):>12}")
+    p("-" * 58)
+    p(f"Heuristic dependency: {dep:.1f}%")
+
+    # Per-type/kind breakdown
+    h_breakdown = heuristic.get("by_type") or heuristic.get("by_kind") or {}
+    b_breakdown = baseline.get("by_type") or baseline.get("by_kind") or {}
+    all_keys = sorted(set(list(h_breakdown.keys()) + list(b_breakdown.keys())))
+
+    if all_keys:
+        p(f"\n{'Category':<25} {'Heur%':>8} {'Base%':>8} {'Delta':>8}")
+        p("-" * 52)
+        for key in all_keys:
+            hs = h_breakdown.get(key, {})
+            bs = b_breakdown.get(key, {})
+            h_total = hs.get("pass", 0) + hs.get("fail", 0)
+            b_total = bs.get("pass", 0) + bs.get("fail", 0)
+            h_p = 100 * hs.get("pass", 0) / h_total if h_total else 0
+            b_p = 100 * bs.get("pass", 0) / b_total if b_total else 0
+            d = b_p - h_p
+            p(f"{key:<25} {h_p:>7.1f}% {b_p:>7.1f}% {d:>+7.1f}%")
+
+    # Baseline-only failures (queries that heuristic path passes but baseline fails)
+    h_fail_set = {f.get("query", f.get("question", "")) for f in heuristic.get("failures", [])}
+    b_fail_set = {f.get("query", f.get("question", "")) for f in baseline.get("failures", [])}
+    baseline_only_fails = b_fail_set - h_fail_set
+    if baseline_only_fails:
+        p(f"\n--- Baseline-only failures (sample, max 15) ---")
+        for q in sorted(baseline_only_fails)[:15]:
+            p(f"  {q}")
+
+    p(f"\n{'='*70}")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Unified evaluation runner")
     parser.add_argument("--only", choices=["para", "synth", "faith"],
                         help="Run only one eval type")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show per-query details")
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
+    parser.add_argument("--baseline", action="store_true",
+                        help="Run both heuristic and baseline paths, show comparison")
     args = parser.parse_args()
 
     run_para = args.only in (None, "para")
@@ -348,13 +421,40 @@ def main():
 
     report = print_report(para_results, synth_results, faith_results, verbose=args.verbose)
 
+    # ── Baseline comparison ───────────────────────────────────────────────
+    baseline_report = ""
+    if args.baseline:
+        from search import search_documents_baseline
+
+        baseline_para = None
+        baseline_synth = None
+
+        if run_para:
+            print("\n[baseline] Running paraphrase evaluation...")
+            t0 = time.time()
+            baseline_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
+            print(f"  Done in {time.time()-t0:.0f}s")
+
+        if run_synth:
+            print("\n[baseline] Running synthetic recall evaluation...")
+            t0 = time.time()
+            baseline_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
+            print(f"  Done in {time.time()-t0:.0f}s")
+
+        if para_results and baseline_para:
+            baseline_report += print_comparison_report(para_results, baseline_para, "PARAPHRASE")
+        if synth_results and baseline_synth:
+            baseline_report += "\n" + print_comparison_report(synth_results, baseline_synth, "SYNTHETIC RECALL")
+
     if args.log:
         os.makedirs(LOG_DIR, exist_ok=True)
         ts = time.strftime("%d-%m-%Y-%H-%M-%S")
         log_path = os.path.join(LOG_DIR, f"full_eval_{ts}.log")
         with open(log_path, "w", encoding="utf-8") as f:
             f.write(report)
-        print(f"\n📄 Log saved to {log_path}")
+            if baseline_report:
+                f.write("\n\n" + baseline_report)
+        print(f"\nLog saved to {log_path}")
 
 
 if __name__ == "__main__":

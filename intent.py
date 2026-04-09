@@ -16,6 +16,8 @@ from constants import (
     CONTACT_QUERY_THRESHOLD   as _CONTACT_THRESHOLD,
     EXPAND_QUERY_TIMEOUT,
     EXPAND_QUERY_MAX_TOKENS,
+    REWRITE_QUERY_TIMEOUT,
+    REWRITE_QUERY_MAX_TOKENS,
     E5_QUERY_PREFIX,
     E5_PASSAGE_PREFIX,
 )
@@ -64,6 +66,44 @@ def expand_query(query: str) -> str:
                     expansion = " ".join(str(t) for t in terms if t)
                     if expansion:
                         return expansion
+    except Exception:
+        pass
+    return query
+
+
+# Rewrite informal/short query into a precise retrieval query via LLM
+@functools.lru_cache(maxsize=64)
+def rewrite_query(query: str) -> str:
+    """Rewrite a student query into a precise, formal search query for retrieval."""
+    prompt = (
+        "Jsi pomocník pro vyhledávání v databázi Fakulty aplikované informatiky UTB ve Zlíně. "
+        "Přepiš následující studentský dotaz do přesného, formálního vyhledávacího dotazu v češtině. "
+        "Rozviň slang, zkratky a implicitní odkazy. Zachovej původní záměr dotazu. "
+        "Odpověz POUZE přepsaným dotazem, bez úvodu, vysvětlení ani uvozovek.\n\n"
+        "Příklady:\n"
+        "Vstup: hele jak ukončit školu → Jak ukončit studium na Fakultě aplikované informatiky UTB?\n"
+        "Vstup: kdy otevírají na studijním → Jaké jsou úřední hodiny studijního oddělení FAI UTB?\n"
+        "Vstup: stipko → Jaké jsou podmínky pro získání stipendia na FAI UTB?\n"
+        "Vstup: předměty swi prváky → Jaké předměty jsou v 1. ročníku bakalářského studia softwarového inženýrství?\n\n"
+        f"Vstup: {query} →"
+    )
+    try:
+        resp = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": OLLAMA_MODEL,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0.1, "num_predict": REWRITE_QUERY_MAX_TOKENS, "stop": ["\n", "Vstup:"]}
+            },
+            timeout=REWRITE_QUERY_TIMEOUT
+        )
+        if resp.status_code == 200:
+            rewritten = resp.json().get("response", "").strip()
+            # Strip any leading/trailing quotes the model may add
+            rewritten = rewritten.strip('"\'')
+            if rewritten and len(rewritten) > 5:
+                return rewritten
     except Exception:
         pass
     return query

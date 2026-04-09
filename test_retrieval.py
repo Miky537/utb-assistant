@@ -32,7 +32,7 @@ import warnings
 warnings.filterwarnings("ignore")
 from config import embedding_model
 import search as _search_module
-from search import search_documents
+from search import search_documents, search_documents_baseline
 _search_module.VERBOSE = False   # suppress per-query timing output during tests
 from rag_chatbot import chat
 
@@ -736,7 +736,7 @@ def _write_log(lines: list[str], log_path: str) -> None:
 
 
 # Run all test cases: check retrieval quality and optionally LLM answers
-def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
+def run_tests(full: bool = False, filter_str: str = "", log: bool = False, baseline: bool = False):
     all_tests = [(idx, t) for idx, t in enumerate(TESTS, 1)]
     selected = _select_tests(all_tests, filter_str)
     if not selected:
@@ -749,7 +749,8 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
     log_lines: list[str] = []
     if log:
         log_lines.append("=" * 70)
-        log_lines.append(f"TEST RUN  {run_ts}  (mode: {'full' if full else 'retrieval-only'})")
+        _mode = 'baseline' if baseline else ('full' if full else 'retrieval-only')
+        log_lines.append(f"TEST RUN  {run_ts}  (mode: {_mode})")
         log_lines.append("=" * 70)
 
     results = []
@@ -770,7 +771,8 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
 
         if not full_only:
             t0 = time.time()
-            docs = search_documents(query)
+            _search_fn = search_documents_baseline if baseline else search_documents
+            docs = _search_fn(query)
             t_retrieval = time.time() - t0
             r_pass, r_fail = _check_retrieval(test, docs)
             if not r_pass:
@@ -909,6 +911,8 @@ if __name__ == "__main__":
                         help="Filter: number (5), range (5-10), name substring (kredit), or mix (5,kredit,20-25)")
     parser.add_argument("--no-log",  dest="log",  action="store_false", default=True,
                         help="Do not write a log file")
+    parser.add_argument("--baseline", action="store_true",
+                        help="Run tests against baseline search (no heuristics)")
     parser.add_argument("--list",    action="store_true",
                         help="List all tests with their numbers and exit")
     args = parser.parse_args()
@@ -919,5 +923,5 @@ if __name__ == "__main__":
             print(f"#{i:<3} {t['name']}{warn}")
         sys.exit(0)
 
-    ok = run_tests(full=args.full, filter_str=args.test, log=args.log)
+    ok = run_tests(full=args.full, filter_str=args.test, log=args.log, baseline=args.baseline)
     sys.exit(0 if ok else 1)

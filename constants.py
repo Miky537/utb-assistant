@@ -86,6 +86,8 @@ OLLAMA_DEFAULT_URL   = "http://10.5.32.17:11434/api/generate"
 OLLAMA_DEFAULT_MODEL = "llama3.1:latest"
 EXPAND_QUERY_TIMEOUT = 5     # seconds – max wait for query expansion LLM call
 EXPAND_QUERY_MAX_TOKENS = 60 # num_predict for query expansion
+REWRITE_QUERY_TIMEOUT = 8    # seconds – max wait for full query rewrite LLM call
+REWRITE_QUERY_MAX_TOKENS = 100 # num_predict for query rewrite
 MAX_CONTEXT_CHARS    = 40000 # chars – hard cap on context sent to LLM (~10K tokens)
 
 # =============================================================================
@@ -133,6 +135,15 @@ CONTACT_QUERY_THRESHOLD   = 0.90  # cosine sim to classify as contact query (E5-
 # =============================================================================
 
 COLLECTION_NAME = "fai_utb"
+
+# =============================================================================
+# BGE-M3  (remote embedding API)
+# =============================================================================
+
+BGE_COLLECTION_NAME     = "fai_utb_bge"
+BGE_M3_API_URL_DEFAULT  = "http://136.114.138.192:8000/embed"
+BGE_M3_API_TIMEOUT      = 120   # seconds per API request
+BGE_M3_API_BATCH_SIZE   = 8   # texts per API call
 
 # =============================================================================
 # AUTHORITY  CACHE

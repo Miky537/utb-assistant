@@ -29,7 +29,7 @@ _QUANTIZATION_SEARCH = SearchParams(
     quantization=QuantizationSearchParams(rescore=True)
 )
 from intent import (
-    expand_query, _prepare_bm25_query,
+    expand_query, rewrite_query, _prepare_bm25_query,
     _query_targets_study_office, _query_has_specific_topic,
     _query_program, _query_degree_level, _query_study_year,
     _query_asks_subject_list, _query_asks_semester_dates,
@@ -61,34 +61,57 @@ from authority import (
 )
 
 
-# Run hybrid search (dense + BM25 + RRF fusion), rerank, apply authority injection, return top docs
-def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
-    if _query_targets_study_office(query) and not _query_has_specific_topic(query):
-        n_results = min(n_results, 8)
-    admin_query = _query_is_administrative_howto(query)
+def _point_to_doc(point) -> dict:
+    """Convert a Qdrant ScoredPoint to a flat document dict."""
+    return {
+        'text': point.payload.get('text', ''),
+        'title': point.payload.get('title', 'Neznámý'),
+        'source': point.payload.get('source', ''),
+        'source_type': point.payload.get('source_type', ''),
+        'url': point.payload.get('url', ''),
+        'score': getattr(point, 'score', 0.0),
+        'language': point.payload.get('language', ''),
+        'document_kind': point.payload.get('document_kind', ''),
+        'content_kind': point.payload.get('content_kind', ''),
+        'post_type': point.payload.get('post_type', ''),
+        'published_at': point.payload.get('published_at', ''),
+        'modified_at': point.payload.get('modified_at', ''),
+        'page_number': point.payload.get('page_number'),
+        'program': point.payload.get('program', ''),
+        'academic_year': point.payload.get('academic_year', ''),
+        'table_header': point.payload.get('table_header', ''),
+        'page_category': point.payload.get('page_category', ''),
+        'chunk_index': point.payload.get('chunk_index', 0),
+        'total_chunks': point.payload.get('total_chunks', 1),
+        'section_heading': point.payload.get('section_heading', ''),
+        'event_type': point.payload.get('event_type', ''),
+        'date_start': point.payload.get('date_start', ''),
+        'date_end': point.payload.get('date_end', ''),
+        'semester': point.payload.get('semester', ''),
+    }
 
-    _t_search = time.perf_counter()
 
-    # Expand short queries
-    _t = time.perf_counter()
-    if len(query.split()) <= 7:
-        expansion = expand_query(query)
-        dense_query = query + "\n" + expansion if expansion != query else query
-    else:
-        dense_query = query
-    dense_vec = embedding_model.encode([E5_QUERY_PREFIX + dense_query]).tolist()[0]
-    if VERBOSE: print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
+# ── Shared retrieval core ─────────────────────────────────────────────────
+# Pure retrieval: RRF fusion + CE rerank. Callers prepare their own vectors.
+# No intent detection, no expand_query(), no admin/contact side-searches.
+def _retrieval_core(
+    query: str,
+    dense_vec: list[float],
+    sparse_vec,
+    sparse_lemma_vec,
+    n_results: int,
+    collection_name: str = None,
+) -> tuple[list, dict | None]:
+    """
+    Universal retrieval: archive filter → 3 prefetches → RRF fusion → CE rerank.
 
-    # BM25 with Czech normalization + lemmatized variant
-    _t = time.perf_counter()
-    bm25_query = _prepare_bm25_query(query)
-    bm25_lemma_query = lemmatize_text(bm25_query)
-    sparse_vec = list(sparse_model.embed([bm25_query]))[0]
-    sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
-    if VERBOSE: print(f"   ⏱ BM25 embed: {time.perf_counter()-_t:.2f}s")
-
-    # Hybrid search (RRF fusion)
-    # Exclude archive/listing pages unless the query explicitly asks for them
+    Returns:
+        candidates: list of ScoredPoint from RRF fusion
+        ce_scores: dict mapping point.id → float CE score, or None
+    """
+    if collection_name is None:
+        collection_name = COLLECTION_NAME
+    # Archive filter
     _query_norm = _normalize_match_text(query)
     _wants_archive = 'archiv' in _query_norm or 'seznam' in _query_norm
     _archive_filter = None if _wants_archive else qdrant_models.Filter(
@@ -97,9 +120,8 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             match=qdrant_models.MatchValue(value=True),
         )]
     )
-    web_page_filter = None
-    _t = time.perf_counter()
-    sparse_limit = ADMIN_SPARSE_PREFETCH_LIMIT if admin_query else SPARSE_PREFETCH_LIMIT
+
+    # 3 standard prefetches (dense + sparse + sparse_lemma)
     prefetches = [
         Prefetch(query=dense_vec, using="dense", limit=DENSE_PREFETCH_LIMIT,
                  filter=_archive_filter),
@@ -109,7 +131,7 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
                 values=sparse_vec.values.tolist()
             ),
             using="sparse",
-            limit=sparse_limit,
+            limit=SPARSE_PREFETCH_LIMIT,
             filter=_archive_filter,
         ),
         Prefetch(
@@ -118,49 +140,73 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
                 values=sparse_lemma_vec.values.tolist()
             ),
             using="sparse_lemma",
-            limit=sparse_limit,
+            limit=SPARSE_PREFETCH_LIMIT,
             filter=_archive_filter,
         ),
     ]
-    if admin_query:
-        web_page_filter = qdrant_models.Filter(
-            must=[
-                qdrant_models.FieldCondition(
-                    key="source_type",
-                    match=qdrant_models.MatchValue(value="web"),
-                ),
-                qdrant_models.FieldCondition(
-                    key="post_type",
-                    match=qdrant_models.MatchValue(value="page"),
-                ),
-                qdrant_models.FieldCondition(
-                    key="document_kind",
-                    match=qdrant_models.MatchValue(value="web_page"),
-                ),
-            ],
-            must_not=[qdrant_models.FieldCondition(
-                key="is_archive",
-                match=qdrant_models.MatchValue(value=True),
-            )] if not _wants_archive else None,
-        )
-        prefetches.append(
-            Prefetch(query=dense_vec, using="dense", limit=ADMIN_WEB_PREFETCH_LIMIT,
-                     filter=web_page_filter)
-        )
+
     rrf_limit = n_results * RRF_LIMIT_MULTIPLIER
-    if admin_query:
-        rrf_limit = max(rrf_limit, ADMIN_WEB_PREFETCH_LIMIT)
     results = client.query_points(
-        collection_name=COLLECTION_NAME,
+        collection_name=collection_name,
         prefetch=prefetches,
         query=FusionQuery(fusion=Fusion.RRF),
         limit=rrf_limit,
         with_payload=True,
         search_params=_QUANTIZATION_SEARCH,
     )
-    if VERBOSE: print(f"   ⏱ RRF hybrid search ({len(results.points)} candidates): {time.perf_counter()-_t:.2f}s")
+    candidates = results.points
 
-    # Secondary contact search
+    # Cross-encoder reranking
+    ce_scores: dict | None = None
+    if _RERANKER_AVAILABLE and candidates:
+        pool = candidates[:RERANK_TOP_N]
+        pairs = [(query, (pt.payload.get('text', '') or '')[:RERANKER_TEXT_CHARS]) for pt in pool]
+        raw_scores = reranker.predict(pairs, show_progress_bar=False)
+        ce_scores = {pt.id: float(s) for pt, s in zip(pool, raw_scores)}
+
+    return candidates, ce_scores
+
+
+# Run hybrid search (dense + BM25 + RRF fusion), rerank, apply authority injection, return top docs
+def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
+    if _query_targets_study_office(query) and not _query_has_specific_topic(query):
+        n_results = min(n_results, 8)
+    admin_query = _query_is_administrative_howto(query)
+
+    _t_search = time.perf_counter()
+
+    # ── Embedding (production: with query expansion) ──────────────────────
+    _t = time.perf_counter()
+    if len(query.split()) <= 7:
+        expansion = expand_query(query)
+        dense_query = query + "\n" + expansion if expansion != query else query
+    else:
+        dense_query = query
+    dense_vec = embedding_model.encode([E5_QUERY_PREFIX + dense_query]).tolist()[0]
+    if VERBOSE: print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
+
+    _t = time.perf_counter()
+    bm25_query = _prepare_bm25_query(query)
+    bm25_lemma_query = lemmatize_text(bm25_query)
+    sparse_vec = list(sparse_model.embed([bm25_query]))[0]
+    sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
+    if VERBOSE: print(f"   ⏱ BM25 embed: {time.perf_counter()-_t:.2f}s")
+
+    # ── Shared retrieval core: RRF + CE rerank ────────────────────────────
+    _t = time.perf_counter()
+    base_candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
+    if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
+
+    # ── Production-only side-searches (admin, contact) ────────────────────
+    _query_norm = _normalize_match_text(query)
+    _wants_archive = 'archiv' in _query_norm or 'seznam' in _query_norm
+    _archive_filter = None if _wants_archive else qdrant_models.Filter(
+        must_not=[qdrant_models.FieldCondition(
+            key="is_archive",
+            match=qdrant_models.MatchValue(value=True),
+        )]
+    )
+
     _t = time.perf_counter()
     contact_filter = qdrant_models.Filter(must=[
         qdrant_models.FieldCondition(
@@ -200,8 +246,29 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     contact_points = contact_results.points
     if VERBOSE: print(f"   ⏱ contact search: {time.perf_counter()-_t:.2f}s")
 
+    web_page_filter = None
     admin_web_points = []
-    if admin_query and web_page_filter is not None:
+    if admin_query:
+        web_page_filter = qdrant_models.Filter(
+            must=[
+                qdrant_models.FieldCondition(
+                    key="source_type",
+                    match=qdrant_models.MatchValue(value="web"),
+                ),
+                qdrant_models.FieldCondition(
+                    key="post_type",
+                    match=qdrant_models.MatchValue(value="page"),
+                ),
+                qdrant_models.FieldCondition(
+                    key="document_kind",
+                    match=qdrant_models.MatchValue(value="web_page"),
+                ),
+            ],
+            must_not=[qdrant_models.FieldCondition(
+                key="is_archive",
+                match=qdrant_models.MatchValue(value=True),
+            )] if not _wants_archive else None,
+        )
         _t = time.perf_counter()
         admin_web_results = client.query_points(
             collection_name=COLLECTION_NAME,
@@ -215,29 +282,24 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
         admin_web_points = admin_web_results.points
         if VERBOSE: print(f"   ⏱ admin web search: {time.perf_counter()-_t:.2f}s")
 
+    # ── Merge all candidate sources ───────────────────────────────────────
     if admin_web_points:
-        all_candidates = _merge_unique_points(admin_web_points, results.points, contact_points)
+        all_candidates = _merge_unique_points(admin_web_points, base_candidates, contact_points)
     else:
-        all_candidates = _merge_unique_points(results.points, contact_points)
+        all_candidates = _merge_unique_points(base_candidates, contact_points)
 
-    # Cross-encoder reranking
-    # Admin queries previously scored up to ADMIN_WEB_PREFETCH_LIMIT (200) candidates,
-    # which took 8-10s.  Capping at 50 is enough to find quality web pages while
-    # keeping latency under ~2s on GPU.
-    ce_scores: dict | None = None
-    rerank_limit = RERANK_TOP_N
-    _t = time.perf_counter()
-    if _RERANKER_AVAILABLE and all_candidates:
-        rerank_limit = RERANK_TOP_N
-        if admin_query:
-            rerank_limit = max(rerank_limit, ADMIN_RERANK_CAP)
-        pool = all_candidates[:rerank_limit]
-        pairs = [(query, (pt.payload.get('text', '') or '')[:RERANKER_TEXT_CHARS]) for pt in pool]
-        raw_scores = reranker.predict(pairs, show_progress_bar=False)
-        ce_scores = {pt.id: float(s) for pt, s in zip(pool, raw_scores)}
-    if VERBOSE:
-        scored_n = min(len(all_candidates), rerank_limit) if all_candidates else 0
-        print(f"   ⏱ CE reranking ({len(all_candidates)} candidates, top {scored_n} scored): {time.perf_counter()-_t:.2f}s")
+    # ── Re-score admin/contact candidates that weren't in the core CE pool ─
+    if ce_scores and _RERANKER_AVAILABLE:
+        _extra_pool = [pt for pt in all_candidates if pt.id not in ce_scores]
+        if _extra_pool:
+            rerank_limit = ADMIN_RERANK_CAP if admin_query else RERANK_TOP_N
+            _extra_pool = _extra_pool[:rerank_limit]
+            _t = time.perf_counter()
+            _pairs = [(query, (pt.payload.get('text', '') or '')[:RERANKER_TEXT_CHARS]) for pt in _extra_pool]
+            _scores = reranker.predict(_pairs, show_progress_bar=False)
+            for pt, s in zip(_extra_pool, _scores):
+                ce_scores[pt.id] = float(s)
+            if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
 
     # Sort + authority injection
     _t = time.perf_counter()
@@ -514,34 +576,6 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
             )
         ]
 
-    def _point_to_doc(point) -> dict:
-        return {
-            'text': point.payload.get('text', ''),
-            'title': point.payload.get('title', 'Neznámý'),
-            'source': point.payload.get('source', ''),
-            'source_type': point.payload.get('source_type', ''),
-            'url': point.payload.get('url', ''),
-            'score': getattr(point, 'score', 0.0),
-            'language': point.payload.get('language', ''),
-            'document_kind': point.payload.get('document_kind', ''),
-            'content_kind': point.payload.get('content_kind', ''),
-            'post_type': point.payload.get('post_type', ''),
-            'published_at': point.payload.get('published_at', ''),
-            'modified_at': point.payload.get('modified_at', ''),
-            'page_number': point.payload.get('page_number'),
-            'program': point.payload.get('program', ''),
-            'academic_year': point.payload.get('academic_year', ''),
-            'table_header': point.payload.get('table_header', ''),
-            'page_category': point.payload.get('page_category', ''),
-            'chunk_index': point.payload.get('chunk_index', 0),
-            'total_chunks': point.payload.get('total_chunks', 1),
-            'section_heading': point.payload.get('section_heading', ''),
-            'event_type': point.payload.get('event_type', ''),
-            'date_start': point.payload.get('date_start', ''),
-            'date_end': point.payload.get('date_end', ''),
-            'semester': point.payload.get('semester', ''),
-        }
-
     # ── Batch-score all unscored chunks in one CE call ─────────────────────
     # Previously this was 2 separate reranker.predict() calls: one for
     # unscored chunks in `diverse` (authority/injected), another for source
@@ -652,4 +686,203 @@ def search_documents(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     docs = _SearchResults(docs)
     docs.max_ce_score = max_ce
     if VERBOSE: print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
+    return docs
+
+
+# ── Baseline search (no heuristics) ──────────────────────────────────────
+# Pure retrieval: raw embed → RRF fusion → CE rerank → source dedup → top-K.
+# No expand_query, no intent detection, no authority injection, no pinning.
+# Used for A/B evaluation to measure true retrieval quality.
+def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
+    _t_search = time.perf_counter()
+
+    # Raw embeddings — no query expansion, no intent detection
+    _t = time.perf_counter()
+    dense_vec = embedding_model.encode([E5_QUERY_PREFIX + query]).tolist()[0]
+    if VERBOSE: print(f"   [BASELINE] dense embed: {time.perf_counter()-_t:.2f}s")
+
+    _t = time.perf_counter()
+    bm25_query = _prepare_bm25_query(query)
+    bm25_lemma_query = lemmatize_text(bm25_query)
+    sparse_vec = list(sparse_model.embed([bm25_query]))[0]
+    sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
+    if VERBOSE: print(f"   [BASELINE] BM25 embed: {time.perf_counter()-_t:.2f}s")
+
+    # Shared retrieval core: RRF + CE rerank
+    _t = time.perf_counter()
+    candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
+    if VERBOSE: print(f"   [BASELINE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
+
+    # Sort by CE score descending, fall back to RRF rank order
+    if ce_scores:
+        ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
+    else:
+        ranked = list(candidates)
+
+    # Basic source dedup only (MAX_PER_SOURCE cap)
+    seen_sources: dict[str, int] = {}
+    diverse: list = []
+    for pt in ranked:
+        src = pt.payload.get('source', '')
+        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
+            continue
+        seen_sources[src] = seen_sources.get(src, 0) + 1
+        diverse.append(pt)
+        if len(diverse) >= n_results:
+            break
+
+    # Sole result CE floor (off-topic guardrail)
+    if len(diverse) == 1 and ce_scores:
+        if ce_scores.get(diverse[0].id, -999) < CE_ABS_FLOOR:
+            diverse = []
+
+    # Convert to doc dicts + return
+    docs = [_point_to_doc(pt) for pt in diverse]
+    if ce_scores:
+        surviving_ids = {pt.id for pt in diverse}
+        surviving_scores = [v for k, v in ce_scores.items() if k in surviving_ids]
+        max_ce = max(surviving_scores) if surviving_scores else None
+    else:
+        max_ce = None
+    docs = _SearchResults(docs)
+    docs.max_ce_score = max_ce
+    if VERBOSE: print(f"   [BASELINE] TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce})")
+    return docs
+
+
+# ── Baseline + LLM query rewriting ───────────────────────────────────────
+# Like baseline but rewrites informal/short queries into precise formal queries
+# via LLM before dense embedding. BM25 stays on raw query (keyword matching).
+def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
+    _t_search = time.perf_counter()
+
+    # Rewrite query for dense embedding, keep raw for BM25
+    _t = time.perf_counter()
+    rewritten = rewrite_query(query)
+    dense_vec = embedding_model.encode([E5_QUERY_PREFIX + rewritten]).tolist()[0]
+    if VERBOSE: print(f"   [REWRITE] dense embed ({rewritten[:60]}): {time.perf_counter()-_t:.2f}s")
+
+    _t = time.perf_counter()
+    bm25_query = _prepare_bm25_query(query)
+    bm25_lemma_query = lemmatize_text(bm25_query)
+    sparse_vec = list(sparse_model.embed([bm25_query]))[0]
+    sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
+    if VERBOSE: print(f"   [REWRITE] BM25 embed: {time.perf_counter()-_t:.2f}s")
+
+    # Shared retrieval core: RRF + CE rerank
+    _t = time.perf_counter()
+    candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
+    if VERBOSE: print(f"   [REWRITE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
+
+    # Sort by CE score descending
+    if ce_scores:
+        ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
+    else:
+        ranked = list(candidates)
+
+    # Basic source dedup only (MAX_PER_SOURCE cap)
+    seen_sources: dict[str, int] = {}
+    diverse: list = []
+    for pt in ranked:
+        src = pt.payload.get('source', '')
+        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
+            continue
+        seen_sources[src] = seen_sources.get(src, 0) + 1
+        diverse.append(pt)
+        if len(diverse) >= n_results:
+            break
+
+    # Sole result CE floor (off-topic guardrail)
+    if len(diverse) == 1 and ce_scores:
+        if ce_scores.get(diverse[0].id, -999) < CE_ABS_FLOOR:
+            diverse = []
+
+    # Convert to doc dicts + return
+    docs = [_point_to_doc(pt) for pt in diverse]
+    if ce_scores:
+        surviving_ids = {pt.id for pt in diverse}
+        surviving_scores = [v for k, v in ce_scores.items() if k in surviving_ids]
+        max_ce = max(surviving_scores) if surviving_scores else None
+    else:
+        max_ce = None
+    docs = _SearchResults(docs)
+    docs.max_ce_score = max_ce
+    if VERBOSE: print(f"   [REWRITE] TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce})")
+    return docs
+
+
+# ── BGE-M3 baseline search ────────────────────────────────────────────────
+# Like baseline but uses BGE-M3 (remote API) for dense embedding and queries
+# the fai_utb_bge collection. BM25 stays the same (language-based, not model-specific).
+# CE reranker stays the same (text-based cross-encoder).
+_bge_embedder = None
+
+def _get_bge_embedder():
+    global _bge_embedder
+    if _bge_embedder is None:
+        from bge_client import BgeM3Embedder
+        _bge_embedder = BgeM3Embedder()
+    return _bge_embedder
+
+
+def search_documents_bge(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
+    from constants import BGE_COLLECTION_NAME
+    _t_search = time.perf_counter()
+
+    # Dense embedding via BGE-M3 — no prefix needed
+    _t = time.perf_counter()
+    embedder = _get_bge_embedder()
+    dense_vec = embedder.encode([query])[0]
+    if VERBOSE: print(f"   [BGE-M3] dense embed: {time.perf_counter()-_t:.2f}s")
+
+    # BM25 stays identical (sparse model is shared)
+    _t = time.perf_counter()
+    bm25_query = _prepare_bm25_query(query)
+    bm25_lemma_query = lemmatize_text(bm25_query)
+    sparse_vec = list(sparse_model.embed([bm25_query]))[0]
+    sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
+    if VERBOSE: print(f"   [BGE-M3] BM25 embed: {time.perf_counter()-_t:.2f}s")
+
+    # Shared retrieval core: RRF + CE rerank — queries BGE collection
+    _t = time.perf_counter()
+    candidates, ce_scores = _retrieval_core(
+        query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
+        collection_name=BGE_COLLECTION_NAME,
+    )
+    if VERBOSE: print(f"   [BGE-M3] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
+
+    # Sort by CE score descending, fall back to RRF rank order
+    if ce_scores:
+        ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
+    else:
+        ranked = list(candidates)
+
+    # Basic source dedup only (MAX_PER_SOURCE cap)
+    seen_sources: dict[str, int] = {}
+    diverse: list = []
+    for pt in ranked:
+        src = pt.payload.get('source', '')
+        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
+            continue
+        seen_sources[src] = seen_sources.get(src, 0) + 1
+        diverse.append(pt)
+        if len(diverse) >= n_results:
+            break
+
+    # Sole result CE floor (off-topic guardrail)
+    if len(diverse) == 1 and ce_scores:
+        if ce_scores.get(diverse[0].id, -999) < CE_ABS_FLOOR:
+            diverse = []
+
+    # Convert to doc dicts + return
+    docs = [_point_to_doc(pt) for pt in diverse]
+    if ce_scores:
+        surviving_ids = {pt.id for pt in diverse}
+        surviving_scores = [v for k, v in ce_scores.items() if k in surviving_ids]
+        max_ce = max(surviving_scores) if surviving_scores else None
+    else:
+        max_ce = None
+    docs = _SearchResults(docs)
+    docs.max_ce_score = max_ce
+    if VERBOSE: print(f"   [BGE-M3] TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce})")
     return docs
