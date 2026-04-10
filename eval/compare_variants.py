@@ -24,7 +24,6 @@ def main():
     parser = argparse.ArgumentParser(description="A/B comparison: heuristic vs baseline vs rewrite")
     parser.add_argument("--only", choices=["para", "synth"], help="Run only one eval type")
     parser.add_argument("--rewrite", action="store_true", help="Also test baseline + LLM query rewriting")
-    parser.add_argument("--bge", action="store_true", help="Also test BGE-M3 embeddings (requires fai_utb_bge collection)")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show per-query details")
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
     args = parser.parse_args()
@@ -44,8 +43,6 @@ def main():
 
     if args.rewrite:
         from search import search_documents_rewrite
-    if args.bge:
-        from search import search_documents_bge
 
     full_report = ""
 
@@ -71,15 +68,6 @@ def main():
             full_report += "\n" + print_comparison_report(b_para, r_para, "PARAPHRASE: baseline vs rewrite")
             full_report += "\n" + print_comparison_report(h_para, r_para, "PARAPHRASE: heuristic vs rewrite")
 
-        if args.bge:
-            print("\n[bge-m3] Running paraphrase evaluation...")
-            t0 = time.time()
-            bge_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_bge)
-            print(f"  Done in {time.time()-t0:.0f}s")
-
-            full_report += "\n" + print_comparison_report(b_para, bge_para, "PARAPHRASE: baseline(E5) vs BGE-M3")
-            full_report += "\n" + print_comparison_report(h_para, bge_para, "PARAPHRASE: heuristic vs BGE-M3")
-
     if run_synth:
         print("\n[heuristic] Running synthetic recall evaluation...")
         t0 = time.time()
@@ -101,15 +89,6 @@ def main():
 
             full_report += "\n" + print_comparison_report(b_synth, r_synth, "SYNTHETIC: baseline vs rewrite")
             full_report += "\n" + print_comparison_report(h_synth, r_synth, "SYNTHETIC: heuristic vs rewrite")
-
-        if args.bge:
-            print("\n[bge-m3] Running synthetic recall evaluation...")
-            t0 = time.time()
-            bge_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_bge)
-            print(f"  Done in {time.time()-t0:.0f}s")
-
-            full_report += "\n" + print_comparison_report(b_synth, bge_synth, "SYNTHETIC: baseline(E5) vs BGE-M3")
-            full_report += "\n" + print_comparison_report(h_synth, bge_synth, "SYNTHETIC: heuristic vs BGE-M3")
 
     if args.log and full_report:
         os.makedirs(LOG_DIR, exist_ok=True)

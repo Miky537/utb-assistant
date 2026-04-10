@@ -18,8 +18,6 @@ from constants import (
     EXPAND_QUERY_MAX_TOKENS,
     REWRITE_QUERY_TIMEOUT,
     REWRITE_QUERY_MAX_TOKENS,
-    E5_QUERY_PREFIX,
-    E5_PASSAGE_PREFIX,
 )
 from config import (
     embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
@@ -439,9 +437,8 @@ def _query_has_specific_topic(query: str) -> bool:
         return False
     global _specific_topic_vecs
     if _specific_topic_vecs is None:
-        _specific_topic_vecs = embedding_model.encode(
-            [E5_PASSAGE_PREFIX + a for a in _SPECIFIC_TOPIC_ANCHORS])
-    q_vec = embedding_model.encode([E5_QUERY_PREFIX + query])[0]
+        _specific_topic_vecs = embedding_model.encode(_SPECIFIC_TOPIC_ANCHORS)
+    q_vec = embedding_model.encode([query])[0]
     sims = _specific_topic_vecs @ q_vec
     return float(sims.max()) > _SPECIFIC_TOPIC_THRESHOLD
 
@@ -457,10 +454,10 @@ _OFFICE_HOURS_ANCHORS = [
 _office_hours_vecs = None
 
 _CONTACT_ANCHORS = [
-    "kontakt na studijní oddělení",
-    "telefon a email studijního oddělení",
-    "kontaktní informace studijního oddělení",
-    "jak se spojit se studijním oddělením",
+    "telefonní číslo a e-mail",
+    "na jaký e-mail napsat",
+    "telefon na sekretariát",
+    "kde najdu kontakt",
 ]
 _contact_vecs = None
 
@@ -474,7 +471,7 @@ def _get_intent_vec(query: str):
     global _last_intent_query, _last_intent_vec
     if _last_intent_query != query:
         _last_intent_query = query
-        _last_intent_vec = embedding_model.encode([E5_QUERY_PREFIX + query])[0]
+        _last_intent_vec = embedding_model.encode([query])[0]
     return _last_intent_vec
 
 
@@ -498,8 +495,7 @@ def _query_targets_study_office(query: str) -> bool:
 def _query_asks_office_hours(query: str) -> bool:
     global _office_hours_vecs
     if _office_hours_vecs is None:
-        _office_hours_vecs = embedding_model.encode(
-            [E5_PASSAGE_PREFIX + a for a in _OFFICE_HOURS_ANCHORS])
+        _office_hours_vecs = embedding_model.encode(_OFFICE_HOURS_ANCHORS)
     if float((_office_hours_vecs @ _get_intent_vec(query)).max()) > _OFFICE_HOURS_THRESHOLD:
         return True
     return _query_has_any(query, ('uredni hodiny', 'office hours', 'opening hours'))
@@ -509,8 +505,7 @@ def _query_asks_office_hours(query: str) -> bool:
 def _query_asks_contact(query: str) -> bool:
     global _contact_vecs
     if _contact_vecs is None:
-        _contact_vecs = embedding_model.encode(
-            [E5_PASSAGE_PREFIX + a for a in _CONTACT_ANCHORS])
+        _contact_vecs = embedding_model.encode(_CONTACT_ANCHORS)
     if float((_contact_vecs @ _get_intent_vec(query)).max()) > _CONTACT_THRESHOLD:
         return True
     return _query_has_any(query, ('studium@fai.utb.cz', 'it@fai.utb.cz', 'kontakt'))

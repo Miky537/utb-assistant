@@ -3,7 +3,7 @@
 Qdrant RAG pipeline pro FAI UTB s inkrementálními aktualizacemi.
 
 Při každém novém ES exportu zpracuje POUZE změněné dokumenty.
-Hybrid search: dense vektory (E5-large-instruct) + sparse vektory (BM25).
+Hybrid search: dense vektory (BGE-M3 via remote API) + sparse vektory (BM25).
 
 Použití:
     python update_pipeline.py                        # inkrementální update
@@ -59,17 +59,6 @@ except ImportError:
     sys.exit(1)
 
 try:
-    from sentence_transformers import SentenceTransformer
-except ImportError:
-    print("❌ sentence-transformers není nainstalován!")
-    sys.exit(1)
-
-try:
-    import torch
-except ImportError:
-    torch = None
-
-try:
     from tqdm import tqdm
     HAS_TQDM = True
 except ImportError:
@@ -97,14 +86,10 @@ from chunking import _build_document_chunks, _chunk_metadata
 
 from constants import (
     COLLECTION_NAME,
-    EMBEDDING_MODEL_NAME as DENSE_MODEL,
     DENSE_VECTOR_SIZE    as DENSE_SIZE,
     SPARSE_MODEL_NAME    as SPARSE_MODEL,
     INDEXING_BATCH_SIZE   as BATCH_SIZE,
     CHUNK_SCHEMA_VERSION,
-    E5_PASSAGE_PREFIX,
-    E5_QUERY_PREFIX,
-    E5_MAX_SEQ_LENGTH,
 )
 
 INDEXABLE_WEB_POST_TYPES = {
@@ -118,30 +103,6 @@ INDEXABLE_WEB_POST_TYPES = {
 # =============================================================================
 # POMOCNÉ FUNKCE
 # =============================================================================
-
-# Pick CUDA or CPU for embedding models
-def select_embedding_device() -> tuple[str, str]:
-    forced_device = os.getenv("EMBEDDING_DEVICE", "").strip().lower()
-    torch_cuda_version = getattr(getattr(torch, "version", None), "cuda", None) if torch else None
-
-    if forced_device in {"cuda", "cpu"}:
-        if forced_device == "cuda":
-            if torch and torch.cuda.is_available():
-                return "cuda", f"vynuceno přes EMBEDDING_DEVICE=cuda ({torch.cuda.get_device_name(0)})"
-            if not torch or not torch_cuda_version:
-                return "cpu", "EMBEDDING_DEVICE=cuda nelze použít: PyTorch build bez CUDA podpory"
-            return "cpu", "EMBEDDING_DEVICE=cuda nelze použít: CUDA není na zařízení dostupná"
-        return "cpu", "vynuceno přes EMBEDDING_DEVICE=cpu"
-
-    if torch and torch.cuda.is_available():
-        return "cuda", torch.cuda.get_device_name(0)
-    if not torch or not torch_cuda_version:
-        return "cpu", "PyTorch build bez CUDA podpory"
-    return "cpu", "CUDA není na zařízení dostupná"
-
-
-EMBEDDING_DEVICE, EMBEDDING_DEVICE_REASON = select_embedding_device()
-
 
 # MD5 hash of text content (for change detection)
 def hash_text(text: str) -> str:
@@ -301,7 +262,7 @@ def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str,
 # Chunk documents, embed them, and upsert only changed ones into Qdrant
 def process_documents(
     documents: list[dict],
-    dense_model: SentenceTransformer,
+    dense_model,
     sparse_model: SparseTextEmbedding,
     client: QdrantClient,
     collection_name: str,
@@ -356,8 +317,7 @@ def process_documents(
         batch_texts_list = list(batch_texts)
         lemmatized_texts = [lemmatize_text(t) for t in batch_texts_list]
 
-        prefixed_texts = [E5_PASSAGE_PREFIX + t for t in batch_texts_list]
-        dense_embs = dense_model.encode(prefixed_texts, batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
+        dense_embs = dense_model.encode(batch_texts_list, batch_size=BATCH_SIZE).tolist()
         sparse_embs = list(sparse_model.embed(batch_texts_list))
         sparse_lemma_embs = list(sparse_model.embed(lemmatized_texts))
 
@@ -428,7 +388,7 @@ def delete_removed_chunks(
 # Run a few test queries to verify the collection works
 def test_search(  # NOTE: smoke test only, does not test sparse_lemma vector — use test_retrieval.py for full search quality
     client: QdrantClient,
-    dense_model: SentenceTransformer,
+    dense_model,
     sparse_model: SparseTextEmbedding,
     collection_name: str
 ):
@@ -443,7 +403,7 @@ def test_search(  # NOTE: smoke test only, does not test sparse_lemma vector —
 
     for query in queries:
         print(f"\n🔍 '{query}'")
-        dense_vec = dense_model.encode([E5_QUERY_PREFIX + query]).tolist()[0]
+        dense_vec = dense_model.encode([query])[0].tolist()
         sparse_vec = list(sparse_model.embed([query]))[0]
 
         results = client.query_points(
@@ -497,10 +457,11 @@ def main():
     print("=" * 60)
 
     # Inicializace modelů
-    print("\n🤖 Načítám dense embedding model...")
-    print(f"   Dense device: {EMBEDDING_DEVICE} ({EMBEDDING_DEVICE_REASON})")
-    dense_model = SentenceTransformer(DENSE_MODEL, device=EMBEDDING_DEVICE)
-    dense_model.max_seq_length = E5_MAX_SEQ_LENGTH
+    print("\n🤖 Načítám dense embedding model (BGE-M3 remote API)...")
+    from bge_client import BgeM3Embedder
+    dense_model = BgeM3Embedder()
+    if not dense_model.is_available():
+        print("⚠️  BGE-M3 API nedostupné, bude se používat lokální CPU fallback")
 
     print("🤖 Načítám sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)

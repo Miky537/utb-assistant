@@ -49,7 +49,7 @@ from qdrant_client.models import (
 )
 
 from constants import (
-    COLLECTION_NAME, BGE_COLLECTION_NAME, DENSE_VECTOR_SIZE,
+    COLLECTION_NAME, DENSE_VECTOR_SIZE,
     BGE_M3_API_BATCH_SIZE,
 )
 from bge_client import BgeM3Embedder
@@ -142,7 +142,7 @@ def main():
     parser.add_argument("--reset-checkpoint", action="store_true", help="Start fresh, ignore checkpoint")
     parser.add_argument("--batch-size", type=int, default=BGE_M3_API_BATCH_SIZE, help="Texts per API call")
     parser.add_argument("--api-url", help="Override BGE-M3 API URL")
-    parser.add_argument("--target", default=BGE_COLLECTION_NAME, help="Target collection name")
+    parser.add_argument("--target", default=COLLECTION_NAME, help="Target collection name")
     args = parser.parse_args()
 
     # Init

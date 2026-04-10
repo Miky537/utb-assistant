@@ -27,11 +27,10 @@ User query -> intent.py (classify & expand) -> search.py (hybrid retrieval + CE 
 
 ## Search variants (search.py)
 
-- `search_documents()` -- production path with 48 heuristics (authority injection, intent detection, etc.)
-- `search_documents_baseline()` -- pure E5 retrieval, no heuristics (for A/B eval)
-- `search_documents_bge()` -- pure BGE-M3 retrieval via remote API, queries `fai_utb_bge` collection
+- `search_documents(query, n_results, disabled=None)` -- production path with 48 heuristics. `disabled` is a `frozenset[str]` of heuristic toggle names for ablation eval; default `None` = all on.
+- `search_documents_baseline()` -- pure retrieval, no heuristics (for A/B eval)
 - `search_documents_rewrite()` -- baseline + LLM query rewriting (ON HOLD, negative results)
-- `_retrieval_core()` -- shared helper: RRF fusion + CE rerank, parameterized by collection_name
+- `_retrieval_core()` -- shared helper: RRF fusion + CE rerank
 
 ## Tools
 
@@ -44,7 +43,7 @@ User query -> intent.py (classify & expand) -> search.py (hybrid retrieval + CE 
 
 ## Eval framework (eval/)
 
-- `eval/compare_variants.py` -- A/B comparison of search variants (--bge, --rewrite, --only para/synth, --log)
+- `eval/compare_variants.py` -- A/B comparison of search variants (--rewrite, --only para/synth, --log)
 - `eval/run_full_eval.py` -- unified eval runner (paraphrase + synthetic + faithfulness)
 - `eval/benchmark_embeddings.py` -- embedding model discrimination comparison
 - `eval/paraphrases.json` -- 140 paraphrase queries (4 types: informal, short, misspelled, rephrased)
@@ -68,20 +67,20 @@ python test_retrieval.py --no-log
 # Run with baseline search (no heuristics)
 python test_retrieval.py --baseline
 
-# A/B comparison: heuristic vs baseline vs BGE-M3
-python eval/compare_variants.py --bge --log
+# A/B comparison: heuristic vs baseline
+python eval/compare_variants.py --log
 
 # A/B paraphrase only (faster)
-python eval/compare_variants.py --bge --only para --log
+python eval/compare_variants.py --only para --log
 
 # Embedding model benchmark
 python eval/benchmark_embeddings.py --limit 50
 
-# Re-index with BGE-M3 embeddings (requires API, ~1-2 hours)
-python tools/reindex_bge.py
-
-# Re-index everything with E5 (caution: takes a while)
+# Re-index everything with BGE-M3 (caution: takes a while, requires API)
 python update_pipeline.py
+
+# Re-index only (no scrape) via dedicated BGE tool
+python tools/reindex_bge.py
 
 # Re-index with collection reset (needed for schema/quantization changes)
 python update_pipeline.py --reset
@@ -95,11 +94,10 @@ streamlit run rag_chatbot.py
 
 ## Tech stack
 
-- **Embeddings (production)**: intfloat/multilingual-e5-large-instruct (1024-dim, 512 tokens) -- local GPU
-- **Embeddings (experimental)**: BAAI/bge-m3 (1024-dim) -- remote API, separate collection `fai_utb_bge`
+- **Embeddings (production)**: BAAI/bge-m3 (1024-dim) via remote API, with local CPU fallback in `bge_client.py`. No query prefixes — pass raw text.
 - **Sparse**: Qdrant BM25 + simplemma Czech lemmatization (dual sparse vectors)
 - **Reranker**: jinaai/jina-reranker-v2-base-multilingual
-- **Vector DB**: Qdrant (local server at 127.0.0.1:6333), two collections: `fai_utb` (E5) and `fai_utb_bge` (BGE-M3)
+- **Vector DB**: Qdrant (local server at 127.0.0.1:6333), collection `fai_utb_bge`. Legacy E5 collection `fai_utb` kept as cold backup (see `COLLECTION_NAME_LEGACY_E5`).
 - **LLM**: Llama 3.1 via Ollama (remote at 10.5.32.17:11434)
 - **UI**: Streamlit
 - **GPU**: NVIDIA RTX 3050 Ti (4GB VRAM) -- RERANK_TOP_N must stay at 20 (40 causes hangs)
@@ -110,16 +108,6 @@ streamlit run rag_chatbot.py
 - Tests check both retrieval (sources found) and LLM generation (keywords in answer)
 - Test failures are retrieval issues, not LLM variance -- always investigate retrieval first
 - Always run full test suite before committing changes that affect retrieval
-
-## Embedding prefixes (E5-instruct)
-
-All E5 encode() calls must use the correct prefix:
-- **Queries**: `"query: "` prefix
-- **Documents/passages**: `"passage: "` prefix
-
-Missing prefixes will silently degrade retrieval quality.
-
-BGE-M3 does NOT use prefixes -- pass raw text directly.
 
 ## Config conventions
 

@@ -7,20 +7,21 @@ Použití:
     python clean_database.py --content usable_content.json --output qdrant_database_clean/
 
 Požadavky:
-    pip install qdrant-client[fastembed] sentence-transformers tqdm
+    pip install qdrant-client[fastembed] tqdm
 """
 
 import argparse
 import hashlib
 import json
 import os
-
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import re
 import sys
 import uuid
-from pathlib import Path
 from collections import Counter
+from pathlib import Path
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PROJECT_ROOT)
 
 try:
     from qdrant_client import QdrantClient
@@ -32,11 +33,10 @@ try:
         SparseVectorParams, VectorParams,
     )
     from fastembed import SparseTextEmbedding
-    from sentence_transformers import SentenceTransformer
     from tqdm import tqdm
 except ImportError as e:
     print(f"❌ Chybí knihovna: {e}")
-    print("   Instalace: pip install qdrant-client[fastembed] sentence-transformers tqdm")
+    print("   Instalace: pip install qdrant-client[fastembed] tqdm")
     sys.exit(1)
 
 
@@ -44,15 +44,10 @@ except ImportError as e:
 # KONFIGURACE
 # =============================================================================
 
-import sys, os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from constants import (
-    EMBEDDING_MODEL_NAME as EMBEDDING_MODEL,
     DENSE_VECTOR_SIZE    as DENSE_SIZE,
     SPARSE_MODEL_NAME    as SPARSE_MODEL,
     MIN_CONTENT_LENGTH,
-    E5_PASSAGE_PREFIX,
-    E5_QUERY_PREFIX,
 )
 
 
@@ -195,13 +190,13 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
 def build_clean_database(
     records: list[dict],
     output_dir: Path,
-    model_name: str = EMBEDDING_MODEL,
     collection_name: str = "fai_utb_clean"
 ):
     """Vytvoří vyčištěnou Qdrant databázi s hybrid search vektory."""
 
-    print(f"\n🤖 Načítám dense embedding model...")
-    dense_model = SentenceTransformer(model_name)
+    print(f"\n🤖 Načítám dense embedding model (BGE-M3)...")
+    from bge_client import BgeM3Embedder
+    dense_model = BgeM3Embedder()
 
     print(f"🤖 Načítám sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
@@ -267,8 +262,7 @@ def build_clean_database(
         batch = all_chunks[i:i + batch_size]
         batch_ids, batch_texts, batch_metas = zip(*batch)
 
-        prefixed_texts = [E5_PASSAGE_PREFIX + t for t in batch_texts]
-        dense_embs = dense_model.encode(prefixed_texts, show_progress_bar=False).tolist()
+        dense_embs = dense_model.encode(list(batch_texts)).tolist()
         sparse_embs = list(sparse_model.embed(list(batch_texts)))
 
         points = []
@@ -299,7 +293,7 @@ def build_clean_database(
     return client, dense_model, sparse_model
 
 
-def test_search(client: QdrantClient, dense_model: SentenceTransformer,
+def test_search(client: QdrantClient, dense_model,
                 sparse_model: SparseTextEmbedding, collection_name: str,
                 queries: list[str]):
     """Otestuje hybrid vyhledávání."""
@@ -309,7 +303,7 @@ def test_search(client: QdrantClient, dense_model: SentenceTransformer,
     for query in queries:
         print(f"\n🔍 '{query}'")
 
-        dense_vec = dense_model.encode([E5_QUERY_PREFIX + query]).tolist()[0]
+        dense_vec = dense_model.encode([query])[0].tolist()
         sparse_vec = list(sparse_model.embed([query]))[0]
 
         results = client.query_points(

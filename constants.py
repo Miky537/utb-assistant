@@ -21,7 +21,7 @@ TABLE_GROUP_MAX_ROWS = 15    # max rows kept together in a single web-table chun
 # EMBEDDING
 # =============================================================================
 
-EMBEDDING_MODEL_NAME = "intfloat/multilingual-e5-large-instruct"
+EMBEDDING_MODEL_NAME = "BAAI/bge-m3"  # used by experimental/research scripts only; production loads via bge_client.BgeM3Embedder
 DENSE_VECTOR_SIZE    = 1024
 SPARSE_MODEL_NAME    = "Qdrant/bm25"
 
@@ -63,10 +63,11 @@ CZECH_STOPWORDS = frozenset({
     "by", "že", "nic", "něco", "někdo", "každý", "všechny", "všech",
 })
 
-# E5-instruct requires task-specific prefixes for queries and passages
-E5_QUERY_PREFIX      = "query: "
-E5_PASSAGE_PREFIX    = "passage: "
-E5_MAX_SEQ_LENGTH    = 512   # tokens – model supports 514, use 512 for safety
+# BGE-M3 takes raw text with no prefix; kept as empty strings so any legacy
+# call sites in tools/eval that still concatenate prefixes remain harmless.
+E5_QUERY_PREFIX      = ""
+E5_PASSAGE_PREFIX    = ""
+E5_MAX_SEQ_LENGTH    = 512   # legacy; only referenced by experiment_contextual.py
 
 # =============================================================================
 # RERANKER
@@ -126,22 +127,24 @@ MAX_PER_PROGRAM = 5   # max chunks per study programme in final results
 # INTENT  DETECTION  THRESHOLDS
 # =============================================================================
 
-SPECIFIC_TOPIC_THRESHOLD  = 0.83  # cosine sim to classify as specific-topic query (E5-large range: 0.80-0.95)
-OFFICE_HOURS_THRESHOLD    = 0.93  # cosine sim to classify as office-hours query (E5-large range: 0.80-0.95)
-CONTACT_QUERY_THRESHOLD   = 0.90  # cosine sim to classify as contact query (E5-large range: 0.80-0.95)
+SPECIFIC_TOPIC_THRESHOLD  = 0.60  # cosine sim to classify as specific-topic query (BGE-M3 range: 0.25-0.78)
+OFFICE_HOURS_THRESHOLD    = 0.77  # cosine sim to classify as office-hours query (BGE-M3 range: 0.27-0.93)
+CONTACT_QUERY_THRESHOLD   = 0.57  # cosine sim to classify as contact query (BGE-M3 range: 0.27-0.76)
 
 # =============================================================================
 # QDRANT
 # =============================================================================
 
-COLLECTION_NAME = "fai_utb"
+COLLECTION_NAME = "fai_utb_bge"
+# Legacy E5 collection kept as cold backup — not queried by production code
+COLLECTION_NAME_LEGACY_E5 = "fai_utb"
 
 # =============================================================================
 # BGE-M3  (remote embedding API)
 # =============================================================================
 
-BGE_COLLECTION_NAME     = "fai_utb_bge"
-BGE_M3_API_URL_DEFAULT  = "http://136.114.138.192:8000/embed"
+#BGE_M3_API_URL_DEFAULT  = "http://34.134.154.126:8000/embed"
+BGE_M3_API_URL_DEFAULT  = "https://learning-shoe-withdrawal-wayne.trycloudflare.com/embed"
 BGE_M3_API_TIMEOUT      = 120   # seconds per API request
 BGE_M3_API_BATCH_SIZE   = 8   # texts per API call
 

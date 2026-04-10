@@ -42,7 +42,6 @@ from qdrant_client import QdrantClient
 from qdrant_client import models as qdrant_models
 from qdrant_client.models import FusionQuery, Fusion, Prefetch, SparseVector
 from fastembed import SparseTextEmbedding
-from sentence_transformers import SentenceTransformer
 
 try:
     import torch
@@ -63,7 +62,6 @@ except ImportError:
 
 from constants import (
     COLLECTION_NAME      as _DEF_COLLECTION,
-    EMBEDDING_MODEL_NAME as _DEF_EMBEDDING,
     SPARSE_MODEL_NAME    as _DEF_SPARSE,
     RERANKER_MODEL_NAME  as _DEF_RERANKER,
     RERANKER_MAX_LENGTH,
@@ -89,16 +87,12 @@ from constants import (
     CE_EXTRA_MARGIN     as _DEF_CE_EXTRA,
     CE_ABS_FLOOR        as _DEF_CE_FLOOR,
     CE_AUTHORITY_FLOOR  as _DEF_CE_AUTH_FLOOR,
-    E5_QUERY_PREFIX,
-    E5_PASSAGE_PREFIX,
-    E5_MAX_SEQ_LENGTH,
     DENSE_VECTOR_SIZE,
     MAX_CONTEXT_CHARS    as _DEF_MAX_CTX_CHARS,
 )
 
 QDRANT_URL       = os.getenv("QDRANT_URL")
 COLLECTION_NAME  = os.getenv("COLLECTION_NAME",  _DEF_COLLECTION)
-EMBEDDING_MODEL  = os.getenv("EMBEDDING_MODEL",  _DEF_EMBEDDING)
 SPARSE_MODEL     = os.getenv("SPARSE_MODEL",     _DEF_SPARSE)
 OLLAMA_URL       = os.getenv("OLLAMA_URL",       OLLAMA_DEFAULT_URL)
 OLLAMA_MODEL     = os.getenv("OLLAMA_MODEL",     OLLAMA_DEFAULT_MODEL)
@@ -243,19 +237,19 @@ def _select_embedding_device() -> tuple[str, str]:
     return "cpu", "CUDA není na zařízení dostupná"
 
 
-RESOLVED_EMBEDDING_MODEL = _resolve_hf_snapshot(EMBEDDING_MODEL)
 EMBEDDING_DEVICE, EMBEDDING_DEVICE_REASON = _select_embedding_device()
 
 _startup_t0 = time.perf_counter()
 
 _t = time.perf_counter()
-print("🔄 Načítám dense embedding model...")
-if RESOLVED_EMBEDDING_MODEL != EMBEDDING_MODEL:
-    print(f"   Dense model z lokální cache: {RESOLVED_EMBEDDING_MODEL}")
-print(f"   Dense device: {EMBEDDING_DEVICE} ({EMBEDDING_DEVICE_REASON})")
-embedding_model = SentenceTransformer(RESOLVED_EMBEDDING_MODEL, device=EMBEDDING_DEVICE)
-embedding_model.max_seq_length = E5_MAX_SEQ_LENGTH
-print(f"   ⏱ dense model: {time.perf_counter()-_t:.1f}s")
+print("🔄 Načítám dense embedding model (BGE-M3 remote API)...")
+from bge_client import BgeM3Embedder
+embedding_model = BgeM3Embedder()
+if not embedding_model.is_available():
+    print("⚠️  BGE-M3 API nedostupné, bude se používat lokální CPU fallback")
+else:
+    print("✅ BGE-M3 API dostupné")
+print(f"   ⏱ dense model init: {time.perf_counter()-_t:.1f}s")
 
 _t = time.perf_counter()
 print("🔄 Načítám sparse model (BM25)...")
