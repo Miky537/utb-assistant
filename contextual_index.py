@@ -87,7 +87,7 @@ COLLECTION_NAME = os.environ.get("QDRANT_COLLECTION", "fai_utb_bge")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
 
-BGE_API_URL = os.environ.get("BGE_M3_API_URL", os.environ.get("BGE_API_URL", "http://34.61.197.28:8000/embed"))
+BGE_API_URL = os.environ.get("BGE_M3_API_URL", os.environ.get("BGE_API_URL", "http://34.135.216.148:8000/embed"))
 BGE_API_KEY = os.environ.get("BGE_API_KEY", "")  # sent as X-API-Key if set
 
 DOC_TEXT_MAX_CHARS = 4000
