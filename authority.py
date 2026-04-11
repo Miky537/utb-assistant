@@ -298,30 +298,6 @@ def _is_study_rules_chunk(payload: dict) -> bool:
 
 
 # =============================================================================
-# FOCUS FUNCTIONS
-# =============================================================================
-
-# Keep only study office pages when the query is about the study office
-def _focus_study_office_candidates(query: str, points: list) -> list:
-    if not _query_targets_study_office(query):
-        return points
-
-    if _query_mentions_temporary_period(query):
-        focused = [
-            point for point in points
-            if _is_authoritative_study_office_page(point.payload or {})
-            or _is_temporary_study_office_notice(point.payload or {})
-        ]
-    else:
-        focused = [
-            point for point in points
-            if _is_authoritative_study_office_page(point.payload or {})
-        ]
-
-    return focused or points
-
-
-# =============================================================================
 # AUTHORITY CACHE BUILDING
 # =============================================================================
 

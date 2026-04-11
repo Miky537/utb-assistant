@@ -47,7 +47,6 @@ from authority import (
     _payload_page_distance_penalty,
     _payload_is_quality_web_page,
     _ORG_PAGE_CATEGORIES,
-    _focus_study_office_candidates,
 )
 
 
@@ -179,10 +178,7 @@ def search_documents(
     if VERBOSE: print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
 
     _t = time.perf_counter()
-    if "h2_bm25_czech_norm" not in disabled:
-        bm25_query = _prepare_bm25_query(query)
-    else:
-        bm25_query = query
+    bm25_query = _prepare_bm25_query(query)
     bm25_lemma_query = lemmatize_text(bm25_query)
     sparse_vec = list(sparse_model.embed([bm25_query]))[0]
     sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
@@ -193,16 +189,7 @@ def search_documents(
     base_candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
     if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    # ── Production-only side-searches (admin, contact) ────────────────────
-    _query_norm = _normalize_match_text(query)
-    _wants_archive = 'archiv' in _query_norm or 'seznam' in _query_norm
-    _archive_filter = None if _wants_archive else qdrant_models.Filter(
-        must_not=[qdrant_models.FieldCondition(
-            key="is_archive",
-            match=qdrant_models.MatchValue(value=True),
-        )]
-    )
-
+    # ── Production-only side-search (contact) ─────────────────────────────
     if "h3_contact_side_search" not in disabled:
         _t = time.perf_counter()
         contact_filter = qdrant_models.Filter(must=[
@@ -245,47 +232,8 @@ def search_documents(
     else:
         contact_points = []
 
-    web_page_filter = None
-    admin_web_points = []
-    if "h4_admin_web_side_search" not in disabled and admin_query:
-        web_page_filter = qdrant_models.Filter(
-            must=[
-                qdrant_models.FieldCondition(
-                    key="source_type",
-                    match=qdrant_models.MatchValue(value="web"),
-                ),
-                qdrant_models.FieldCondition(
-                    key="post_type",
-                    match=qdrant_models.MatchValue(value="page"),
-                ),
-                qdrant_models.FieldCondition(
-                    key="document_kind",
-                    match=qdrant_models.MatchValue(value="web_page"),
-                ),
-            ],
-            must_not=[qdrant_models.FieldCondition(
-                key="is_archive",
-                match=qdrant_models.MatchValue(value=True),
-            )] if not _wants_archive else None,
-        )
-        _t = time.perf_counter()
-        admin_web_results = client.query_points(
-            collection_name=COLLECTION_NAME,
-            query=dense_vec,
-            using="dense",
-            query_filter=web_page_filter,
-            limit=ADMIN_WEB_PREFETCH_LIMIT,
-            with_payload=True,
-            search_params=_QUANTIZATION_SEARCH,
-        )
-        admin_web_points = admin_web_results.points
-        if VERBOSE: print(f"   ⏱ admin web search: {time.perf_counter()-_t:.2f}s")
-
     # ── Merge all candidate sources ───────────────────────────────────────
-    if admin_web_points:
-        all_candidates = _merge_unique_points(admin_web_points, base_candidates, contact_points)
-    else:
-        all_candidates = _merge_unique_points(base_candidates, contact_points)
+    all_candidates = _merge_unique_points(base_candidates, contact_points)
 
     # ── Re-score admin/contact candidates that weren't in the core CE pool ─
     if "h5_admin_contact_ce" not in disabled and ce_scores and _RERANKER_AVAILABLE:
@@ -309,8 +257,6 @@ def search_documents(
     )
     _authority_ids: set = set()
     if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")
-    if "focus_studyoffice" not in disabled:
-        ranked_points = _focus_study_office_candidates(query, ranked_points)
 
     # Simple MAX_PER_SOURCE dedup (same as baseline)
     seen_sources: dict[str, int] = {}
@@ -323,37 +269,6 @@ def search_documents(
         diverse.append(point)
         if len(diverse) >= n_results:
             break
-
-    # Subject-list expansion
-    if "h20_subject_list" not in disabled and _query_asks_subject_list(query):
-        top_row_source = next(
-            (pt.payload.get('source', '') for pt in diverse
-             if pt.payload.get('content_kind') in ('pdf_table_row', 'html_table_row')),
-            None,
-        )
-        if top_row_source:
-            all_rows: list = []
-            _offset = None
-            while True:
-                _pts, _nxt = client.scroll(
-                    collection_name=COLLECTION_NAME,
-                    scroll_filter=qdrant_models.Filter(
-                        must=[qdrant_models.FieldCondition(
-                            key="source",
-                            match=qdrant_models.MatchValue(value=top_row_source),
-                        )]
-                    ),
-                    with_payload=True,
-                    with_vectors=False,
-                    limit=200,
-                    offset=_offset,
-                )
-                all_rows.extend(_pts)
-                if _nxt is None:
-                    break
-                _offset = _nxt
-            all_rows.sort(key=lambda pt: int(pt.payload.get('row_index', 0) or 0))
-            diverse = all_rows
 
     # News-post filter — only remove posts if org page has higher CE than posts
     org_page_point = next(

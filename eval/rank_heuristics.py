@@ -36,12 +36,8 @@ HEURISTIC_NAMES = [
     # HIGH separability (14)
     "h1_query_expansion",
     "h3_contact_side_search",
-    "h2_bm25_czech_norm",
-    "h4_admin_web_side_search",
     "h5_admin_contact_ce",
-    "h20_subject_list",
     "ce_pipeline",
-    "focus_studyoffice",
     "orgpage_injection",
 ]
 
