@@ -37,7 +37,6 @@ from authority import (
     _payload_program, _payload_matches_program,
     _payload_matches_study_year, _payload_matches_degree_level,
     _payload_year_start,
-    _focus_program_candidates,
 )
 from search import search_documents
 # Trigger authority cache init

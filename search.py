@@ -48,7 +48,6 @@ from authority import (
     _payload_is_quality_web_page,
     _ORG_PAGE_CATEGORIES,
     _focus_study_office_candidates,
-    _focus_program_candidates,
 )
 
 
@@ -165,9 +164,6 @@ def search_documents(
     disabled: frozenset[str] | None = None,
 ) -> list[dict]:
     disabled = disabled or frozenset()
-    if "h32_studyoffice_narrowing" not in disabled:
-        if _query_targets_study_office(query) and not _query_has_specific_topic(query):
-            n_results = min(n_results, 8)
     admin_query = _query_is_administrative_howto(query)
 
     _t_search = time.perf_counter()
@@ -315,135 +311,18 @@ def search_documents(
     if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")
     if "focus_studyoffice" not in disabled:
         ranked_points = _focus_study_office_candidates(query, ranked_points)
-    if "focus_programme" not in disabled:
-        ranked_points = _focus_program_candidates(query, ranked_points)
 
-    # Diversity cap
-    q_program = _query_program(query)
-
-    def _prog_key(prog: str) -> str:
-        if not prog:
-            return ''
-        base = re.sub(r'\s+\d+\.?\s*\w*\s*$', '', prog.strip())
-        return _normalize_match_text(base)
-
-    q_prog_key = _prog_key(q_program)
-
-    _is_cal_query = _query_asks_semester_dates(query)
-    _is_program_list_query = _query_asks_program_list(query) and not q_program
-    if "h16_programme_list_expansion" not in disabled and _is_program_list_query:
-        n_results = max(n_results, 30)
-
-    if "h14_h15_h17_diversity_caps" in disabled:
-        # Fallthrough: basic MAX_PER_SOURCE dedup (same as baseline),
-        # without the extra program/calendar caps from h14/h15/h17.
-        seen_sources: dict[str, int] = {}
-        diverse = []
-        for point in ranked_points:
-            src = point.payload.get('source', '')
-            if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
-                continue
-            seen_sources[src] = seen_sources.get(src, 0) + 1
-            diverse.append(point)
-            if len(diverse) >= n_results:
-                break
-    else:
-        seen_sources:  dict[str, int] = {}
-        seen_programs: dict[str, int] = {}
-        diverse = []
-        for point in ranked_points:
-            source   = point.payload.get('source', '')
-            prog_key = _prog_key(_payload_program(point.payload))
-            is_authority = hasattr(point, 'id') and point.id in _authority_ids
-
-            source_cap = MAX_PER_SOURCE
-            if _is_cal_query and point.payload.get('content_kind') == 'calendar_event':
-                source_cap = CALENDAR_SOURCE_CAP
-            if seen_sources.get(source, 0) >= source_cap and not is_authority:
-                continue
-            cap = n_results if (q_prog_key and prog_key == q_prog_key) else MAX_PER_PROGRAM
-            is_overview = _is_program_list_query and (point.payload or {}).get('document_kind') == 'study_program'
-            if prog_key and not is_overview and not is_authority and seen_programs.get(prog_key, 0) >= cap:
-                continue
-
-            seen_sources[source]   = seen_sources.get(source, 0) + 1
-            if prog_key:
-                seen_programs[prog_key] = seen_programs.get(prog_key, 0) + 1
-            diverse.append(point)
-            if len(diverse) >= n_results:
-                break
-
-        # Programme pinning
-        if q_program:
-            already = sum(
-                1 for pt in diverse
-                if _payload_matches_program(pt.payload, q_program)
-            )
-            needed = max(0, MAX_PER_PROGRAM - already)
-            diverse_sources = {pt.payload.get('source', '') for pt in diverse}
-            candidates = [
-                point for point in ranked_points
-                if q_program in _payload_program(point.payload).lower()
-                and point.payload.get('source', '') not in diverse_sources
-            ]
-            degree_level = _query_degree_level(query)
-            study_year = _query_study_year(query)
-            subject_list_query = _query_asks_subject_list(query)
-
-            def _pin_sort_key(point) -> tuple[int, int, int, int, int, int, int]:
-                payload = point.payload or {}
-                degree_penalty = 0 if _payload_matches_degree_level(payload, degree_level) else 1
-                year_penalty = 0 if _payload_matches_study_year(payload, study_year) else 1
-                form_penalty = _payload_study_form_penalty(payload, query)
-                page_penalty = _payload_page_distance_penalty(payload, study_year)
-                list_penalty = 0
-                if subject_list_query:
-                    list_penalty = 0 if payload.get('content_kind') not in ('pdf_table_row', 'html_table_row') else 1
-                return (
-                    degree_penalty,
-                    year_penalty,
-                    form_penalty,
-                    page_penalty,
-                    list_penalty,
-                    -_payload_year_start(payload),
-                    int(payload.get('chunk_index', 0) or 0),
-                )
-
-            candidates.sort(key=_pin_sort_key)
-            to_pin = candidates[:needed]
-            while to_pin and len(diverse) + len(to_pin) > n_results:
-                diverse.pop()
-            diverse.extend(to_pin)
-
-    # Study-office page pinning
-    if "h18_studyoffice_pinning" not in disabled:
-        if _query_asks_office_hours(query):
-            target_path = _study_office_target_path(query)
-        elif _query_has_specific_topic(query):
-            target_path = ''
-        else:
-            target_path = _study_office_target_path(query)
-        if target_path and not any(target_path in _payload_locator(pt.payload) for pt in diverse):
-            preferred = next(
-                (point for point in ranked_points if target_path in _payload_locator(point.payload)),
-                None,
-            )
-            if preferred is not None:
-                if len(diverse) >= n_results:
-                    diverse.pop()
-                diverse.insert(0, preferred)
-
-    if "h19_admissions_pinning" not in disabled:
-        admissions_target = _admissions_target_path(query)
-        if admissions_target and not any(admissions_target in _payload_locator(pt.payload) for pt in diverse):
-            preferred = next(
-                (point for point in ranked_points if admissions_target in _payload_locator(point.payload)),
-                None,
-            )
-            if preferred is not None:
-                if len(diverse) >= n_results:
-                    diverse.pop()
-                diverse.insert(0, preferred)
+    # Simple MAX_PER_SOURCE dedup (same as baseline)
+    seen_sources: dict[str, int] = {}
+    diverse = []
+    for point in ranked_points:
+        src = point.payload.get('source', '')
+        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
+            continue
+        seen_sources[src] = seen_sources.get(src, 0) + 1
+        diverse.append(point)
+        if len(diverse) >= n_results:
+            break
 
     # Subject-list expansion
     if "h20_subject_list" not in disabled and _query_asks_subject_list(query):
@@ -476,41 +355,6 @@ def search_documents(
             all_rows.sort(key=lambda pt: int(pt.payload.get('row_index', 0) or 0))
             diverse = all_rows
 
-    # Office-hours expansion
-    if "h21_office_hours" not in disabled and _query_asks_office_hours(query):
-        office_source = next(
-            (
-                pt.payload.get('source', '')
-                for pt in ranked_points
-                if '/uredni-hodiny/' in (pt.payload.get('url', '') + pt.payload.get('source', ''))
-            ),
-            None,
-        )
-        if office_source:
-            office_chunks = [pt for pt in ranked_points if pt.payload.get('source', '') == office_source]
-            office_chunks.sort(key=lambda pt: int(pt.payload.get('table_index', 0) or 0))
-            non_office = [pt for pt in diverse if pt.payload.get('source', '') != office_source]
-            diverse = office_chunks + non_office[:2]
-            _authority_ids.update(pt.id for pt in diverse if pt.payload.get('source', '') == office_source)
-
-    if "h22_admin_quality_filter" not in disabled and admin_query:
-        strong_admin_pages = [
-            pt for pt in ranked_points
-            if _payload_is_quality_web_page(pt.payload or {})
-            and (
-                _query_overlap_score(query, (pt.payload or {}).get('title', '')) > 0
-                or _query_overlap_score(query, (pt.payload or {}).get('url', '') + ' ' + (pt.payload or {}).get('source', '')) > 0
-            )
-        ]
-        if strong_admin_pages:
-            filtered = [
-                pt for pt in diverse
-                if pt.payload.get('post_type') != 'post'
-                and pt.payload.get('document_kind') != 'study_program'
-            ]
-            if filtered:
-                diverse = filtered
-
     # News-post filter — only remove posts if org page has higher CE than posts
     org_page_point = next(
         (pt for pt in ranked_points
@@ -528,62 +372,6 @@ def search_documents(
             if len(diverse) >= n_results:
                 diverse.pop()
             diverse.insert(0, org_page_point)
-
-    # Calendar semester filter
-    _q = query.lower()
-    _wants_zs = any(w in _q for w in ["zimní", "zimni", "winter", "zimního", "zimniho"])
-    _wants_ls = any(w in _q for w in ["letní", "letni", "summer", "letního", "letniho"])
-    if "h24_calendar_semester" not in disabled and (_wants_zs or _wants_ls):
-        _wanted_sem = 'winter' if _wants_zs else 'summer'
-        _wrong_sem  = 'summer' if _wants_zs else 'winter'
-        _wrong_kw  = ["letní semestr", "letni semestr"] if _wants_zs else ["zimní semestr", "zimni semestr"]
-        _right_kw  = ["zimní semestr", "zimni semestr"] if _wants_zs else ["letní semestr", "letni semestr"]
-        _filtered = []
-        for _pt in diverse:
-            if _pt.payload.get('content_kind') == 'calendar_event':
-                _sem = _pt.payload.get('semester', '')
-                if _sem == _wrong_sem:
-                    continue
-                _filtered.append(_pt)
-                continue
-            _txt = _pt.payload.get('text', '').lower()
-            _src = _pt.payload.get('source', '')
-            if 'mdocs_' in _src and any(kw in _txt for kw in _wrong_kw) and not any(kw in _txt for kw in _right_kw):
-                continue
-            _filtered.append(_pt)
-        diverse = _filtered
-
-    # Academic year scoping: drop chunks from wrong year when query specifies one explicitly
-    _q_year = _query_academic_year(query) if "h25_year_scoping" not in disabled else None
-    if _q_year:
-        _year_filtered = [
-            pt for pt in diverse
-            if (pt.payload.get('academic_year_start') or 0) == 0  # no year info → keep
-            or pt.payload.get('academic_year_start') == _q_year   # matches → keep
-            or pt.id in _authority_ids                             # authority → always keep
-        ]
-        if _year_filtered:  # only apply if it doesn't wipe everything
-            diverse = _year_filtered
-
-    # Study-office overview-chunk deduplication — only drop plain-text overviews
-    # when ≥2 section-specific table chunks survive from the same source
-    if "h26_studyoffice_section_dedup" not in disabled:
-        _so_section_counts: dict[str, int] = {}
-        for _pt in diverse:
-            if _pt.payload.get('page_category') == 'study_office' \
-                    and 'Sekce:' in _pt.payload.get('text', ''):
-                _src = _pt.payload.get('source', '')
-                _so_section_counts[_src] = _so_section_counts.get(_src, 0) + 1
-        _so_safe_sources = {src for src, cnt in _so_section_counts.items() if cnt >= 2}
-        if _so_safe_sources:
-            diverse = [
-                _pt for _pt in diverse
-                if not (
-                    _pt.payload.get('source', '') in _so_safe_sources
-                    and _pt.payload.get('page_category') == 'study_office'
-                    and 'Sekce:' not in _pt.payload.get('text', '')
-                )
-            ]
 
     if "ce_pipeline" not in disabled:
         # ── Batch-score all unscored chunks in one CE call ─────────────────────
@@ -684,12 +472,6 @@ def search_documents(
         # ce_pipeline disabled: simplest path — sort by CE desc (or retrieval), take top n_results
         diverse.sort(key=lambda pt: -(ce_scores.get(pt.id, getattr(pt, 'score', 0.0)) if ce_scores else getattr(pt, 'score', 0.0)))
         diverse = diverse[:n_results]
-
-    if "h31_sole_result_floor" not in disabled:
-        if len(diverse) == 1 and ce_scores:
-            sole_score = ce_scores.get(diverse[0].id, -999)
-            if sole_score < CE_ABS_FLOOR:
-                diverse = []
 
     docs = [_point_to_doc(pt) for pt in diverse]
     if ce_scores:

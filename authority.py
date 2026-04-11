@@ -321,40 +321,6 @@ def _focus_study_office_candidates(query: str, points: list) -> list:
     return focused or points
 
 
-# Prioritize chunks matching the requested programme, degree, and year
-def _focus_program_candidates(query: str, points: list) -> list:
-    q_program = _query_program(query)
-    if not q_program:
-        return points
-
-    focused = [
-        point for point in points
-        if _payload_matches_program(point.payload or {}, q_program)
-    ]
-    if not focused:
-        return points
-
-    degree_level = _query_degree_level(query)
-    study_year = _query_study_year(query)
-
-    exact = [
-        point for point in focused
-        if _payload_matches_degree_level(point.payload or {}, degree_level)
-        and _payload_matches_study_year(point.payload or {}, study_year)
-    ]
-    if exact:
-        return exact + [point for point in focused if point not in exact] + [point for point in points if point not in focused]
-
-    degree_focused = [
-        point for point in focused
-        if _payload_matches_degree_level(point.payload or {}, degree_level)
-    ]
-    if degree_focused:
-        return degree_focused + [point for point in focused if point not in degree_focused] + [point for point in points if point not in focused]
-
-    return focused + [point for point in points if point not in focused]
-
-
 # =============================================================================
 # AUTHORITY CACHE BUILDING
 # =============================================================================

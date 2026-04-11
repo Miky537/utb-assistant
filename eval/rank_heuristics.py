@@ -36,27 +36,12 @@ HEURISTIC_NAMES = [
     # HIGH separability (14)
     "h1_query_expansion",
     "h3_contact_side_search",
-    "h16_programme_list_expansion",
-    "h25_year_scoping",
-    "h31_sole_result_floor",
-    "h32_studyoffice_narrowing",
-    # MEDIUM separability (10)
     "h2_bm25_czech_norm",
     "h4_admin_web_side_search",
     "h5_admin_contact_ce",
-    "h18_studyoffice_pinning",
-    "h19_admissions_pinning",
     "h20_subject_list",
-    "h21_office_hours",
-    "h22_admin_quality_filter",
-    "h24_calendar_semester",
-    "h26_studyoffice_section_dedup",
-    # LOW separability group toggles (2)
     "ce_pipeline",
-    "h14_h15_h17_diversity_caps",
-    # Previously ungated helpers (now toggle-gated for ablation)
     "focus_studyoffice",
-    "focus_programme",
     "orgpage_injection",
 ]
 

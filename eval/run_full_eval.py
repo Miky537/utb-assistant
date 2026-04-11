@@ -58,8 +58,11 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None) -> dict:
     total_variants = 0
     total_passed = 0
     failures = []
+    total_search_time = 0.0
+    slowest = (0.0, "")
 
     total_expected = sum(len(e["variants"]) for e in data)
+    phase_start = time.time()
     for entry in data:
         assertions = entry["assertions"]
         for variant in entry["variants"]:
@@ -67,7 +70,12 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None) -> dict:
             vquery = variant["query"]
             total_variants += 1
 
+            _tq = time.time()
             docs = search_fn(vquery)
+            _tq_el = time.time() - _tq
+            total_search_time += _tq_el
+            if _tq_el > slowest[0]:
+                slowest = (_tq_el, vquery[:60])
             passed, reasons = check_retrieval(assertions, docs)
 
             if passed:
@@ -88,8 +96,24 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None) -> dict:
             elif total_variants % 20 == 0:
                 pct_done = 100 * total_variants / total_expected
                 cur_pct = 100 * total_passed / total_variants
-                print(f"    [{total_variants}/{total_expected}] {pct_done:.0f}% done, pass rate so far: {cur_pct:.1f}%", flush=True)
+                elapsed = time.time() - phase_start
+                avg_ms = 1000 * total_search_time / total_variants
+                eta_s = (elapsed / total_variants) * (total_expected - total_variants)
+                print(
+                    f"    [{total_variants}/{total_expected}] {pct_done:.0f}% done, "
+                    f"pass rate {cur_pct:.1f}%, elapsed {elapsed:.0f}s, "
+                    f"avg {avg_ms:.0f}ms/q, ETA {eta_s:.0f}s",
+                    flush=True,
+                )
 
+    phase_elapsed = time.time() - phase_start
+    avg_ms = 1000 * total_search_time / total_variants if total_variants else 0
+    print(
+        f"    [para timing] {phase_elapsed:.0f}s total, "
+        f"avg {avg_ms:.0f}ms/q, slowest {slowest[0]*1000:.0f}ms "
+        f"({slowest[1]!r})",
+        flush=True,
+    )
     return {
         "total": total_variants,
         "passed": total_passed,
@@ -123,6 +147,9 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
     failures = []
 
     n_questions = len(questions)
+    total_search_time = 0.0
+    slowest = (0.0, "")
+    phase_start = time.time()
     for i, entry in enumerate(questions):
         question = entry["question"]
         expected_url = entry.get("source_url", "")
@@ -132,7 +159,12 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
         if content_kind not in stats:
             stats[content_kind] = {"pass": 0, "fail": 0}
 
+        _tq = time.time()
         docs = search_fn(question)
+        _tq_el = time.time() - _tq
+        total_search_time += _tq_el
+        if _tq_el > slowest[0]:
+            slowest = (_tq_el, question[:60])
         found = any(_source_matches(doc, expected_url, expected_title) for doc in docs)
 
         if found:
@@ -154,8 +186,24 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
         if done % 30 == 0 or (verbose and done % 50 == 0):
             total_so_far = total_pass + total_fail
             cur_pct = 100 * total_pass / total_so_far if total_so_far else 0
-            print(f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, recall so far: {cur_pct:.1f}%", flush=True)
+            elapsed = time.time() - phase_start
+            avg_ms = 1000 * total_search_time / done
+            eta_s = (elapsed / done) * (n_questions - done)
+            print(
+                f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, "
+                f"recall {cur_pct:.1f}%, elapsed {elapsed:.0f}s, "
+                f"avg {avg_ms:.0f}ms/q, ETA {eta_s:.0f}s",
+                flush=True,
+            )
 
+    phase_elapsed = time.time() - phase_start
+    avg_ms = 1000 * total_search_time / n_questions if n_questions else 0
+    print(
+        f"    [synth timing] {phase_elapsed:.0f}s total, "
+        f"avg {avg_ms:.0f}ms/q, slowest {slowest[0]*1000:.0f}ms "
+        f"({slowest[1]!r})",
+        flush=True,
+    )
     total = total_pass + total_fail
     return {
         "total": total,
