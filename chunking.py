@@ -23,6 +23,21 @@ from constants import TABLE_GROUP_MAX_ROWS
 
 
 # =============================================================================
+# CONTEXTUAL DESCRIPTION PREPEND
+# =============================================================================
+
+# Insert an LLM-generated contextual description into a chunk between the metadata
+# prefix (Název/Program/Rok/...) and the body text. If there's no metadata prefix
+# (no double newline), prepend at the start. Used by contextual_index.py.
+def prepend_context(chunk_text: str, description: str) -> str:
+    parts = chunk_text.split("\n\n", 1)
+    if len(parts) == 2:
+        prefix, body = parts
+        return f"{prefix}\n\n[KONTEXT: {description}]\n\n{body}"
+    return f"[KONTEXT: {description}]\n\n{chunk_text}"
+
+
+# =============================================================================
 # CHUNK PREFIX BUILDER
 # =============================================================================
 

@@ -28,3 +28,7 @@ fai_analysis_output/
 
 # Claude Code nastavení
 .claude/
+
+# Contextual retrieval experiment (contextual_index.py)
+.contextual_checkpoint.json
+contextual_pilot_sources.json
