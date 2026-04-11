@@ -18,6 +18,11 @@ import argparse
 import json
 import os
 import sys
+
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except AttributeError:
+    pass
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -388,7 +393,7 @@ def main():
 
     # Load models only if running retrieval evals
     if run_para or run_synth:
-        print("Loading models and DB...")
+        print("Loading models and DB...", flush=True)
         import warnings
         warnings.filterwarnings("ignore")
         from config import embedding_model
@@ -400,19 +405,19 @@ def main():
     faith_results = None
 
     if run_para:
-        print("\n[1/3] Running paraphrase evaluation...")
+        print("\n[1/3] Running paraphrase evaluation...", flush=True)
         t0 = time.time()
         para_results = run_paraphrase_eval(verbose=args.verbose)
-        print(f"  Done in {time.time()-t0:.0f}s")
+        print(f"  Done in {time.time()-t0:.0f}s", flush=True)
 
     if run_synth:
-        print("\n[2/3] Running synthetic recall evaluation...")
+        print("\n[2/3] Running synthetic recall evaluation...", flush=True)
         t0 = time.time()
         synth_results = run_synthetic_eval(verbose=args.verbose)
-        print(f"  Done in {time.time()-t0:.0f}s")
+        print(f"  Done in {time.time()-t0:.0f}s", flush=True)
 
     if run_faith:
-        print("\n[3/3] Loading faithfulness results...")
+        print("\n[3/3] Loading faithfulness results...", flush=True)
         faith_results = load_faithfulness_results()
         if "error" in faith_results:
             print(f"  {faith_results['error']}")
@@ -430,16 +435,16 @@ def main():
         baseline_synth = None
 
         if run_para:
-            print("\n[baseline] Running paraphrase evaluation...")
+            print("\n[baseline] Running paraphrase evaluation...", flush=True)
             t0 = time.time()
             baseline_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
-            print(f"  Done in {time.time()-t0:.0f}s")
+            print(f"  Done in {time.time()-t0:.0f}s", flush=True)
 
         if run_synth:
-            print("\n[baseline] Running synthetic recall evaluation...")
+            print("\n[baseline] Running synthetic recall evaluation...", flush=True)
             t0 = time.time()
             baseline_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
-            print(f"  Done in {time.time()-t0:.0f}s")
+            print(f"  Done in {time.time()-t0:.0f}s", flush=True)
 
         if para_results and baseline_para:
             baseline_report += print_comparison_report(para_results, baseline_para, "PARAPHRASE")

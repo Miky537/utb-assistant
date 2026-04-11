@@ -47,14 +47,6 @@ from authority import (
     _payload_page_distance_penalty,
     _payload_is_quality_web_page,
     _ORG_PAGE_CATEGORIES,
-    _load_study_office_authority_points,
-    _load_stipendia_authority_points,
-    _load_fees_authority_points,
-    _load_admissions_authority_points,
-    _load_program_authority_points,
-    _load_program_list_authority_points,
-    _load_study_rules_authority_points,
-    _load_academic_calendar_authority_points,
     _focus_study_office_candidates,
     _focus_program_candidates,
 )
@@ -319,26 +311,8 @@ def search_documents(
         all_candidates,
         key=lambda pt: -(ce_scores.get(pt.id, -999) if ce_scores else 0.0),
     )
-    _authority_lists = [
-        _load_study_office_authority_points(query) if "h6_auth_studyoffice" not in disabled else [],
-        _load_stipendia_authority_points(query) if "h7_auth_scholarship" not in disabled else [],
-        _load_fees_authority_points(query) if "h8_auth_fees" not in disabled else [],
-        _load_admissions_authority_points(query) if "h9_auth_admissions" not in disabled else [],
-        _load_program_authority_points(query) if "h10_auth_programme" not in disabled else [],
-        _load_program_list_authority_points(query) if "h11_auth_programme_list" not in disabled else [],
-        _load_study_rules_authority_points(query) if "h12_auth_study_rules" not in disabled else [],
-    ]
-    _authority_ids = {pt.id for lst in _authority_lists for pt in lst}
-    ranked_points = _merge_unique_points(
-        *_authority_lists,
-        ranked_points,
-    )
-    if "h13_auth_calendar" not in disabled and _query_asks_semester_dates(query):
-        ranked_points = _merge_unique_points(
-            _load_academic_calendar_authority_points(query),
-            ranked_points,
-        )
-    if VERBOSE: print(f"   ⏱ sort + authority inject: {time.perf_counter()-_t:.2f}s")
+    _authority_ids: set = set()
+    if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")
     if "focus_studyoffice" not in disabled:
         ranked_points = _focus_study_office_candidates(query, ranked_points)
     if "focus_programme" not in disabled:

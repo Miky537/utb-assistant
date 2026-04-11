@@ -26,6 +26,7 @@ Příklad: `fix: gate focus_* + orgpage_injection behind toggles`.
 | 2026-04-09  | baseline před A/B frameworkem (jen full)     | 6b8dd0c | 82.1    | —       | 60.4     | —        | `test_logs/09-04-2026-12-42-00.log`                              | z memory; E5 model, před BGE-M3 |
 | 2026-04-10  | BGE-M3 jako produkce                         | 113e561 | 86.4    | 81.4    | 64.8     | 72.5     | `test_logs/compare_10-04-2026-13-39-48.log`                      | **Nález:** heuristiky zlepšují para +5.0 ale kazí synth −7.7. Hlavní propady: html_table_group −29.2, html_table_row −18.8, pdf_page −15.2. |
 | 2026-04-11  | **Stage A:** remove `sort_key` (delete `_candidate_sort_key`, pure CE-desc) | (stageA) | 85.7 | 82.1 | 74.0 | 72.5 | `test_logs/compare_11-04-2026-14-26-03.log` | **Nález:** para −0.7 (86.4→85.7) vs synth **+9.2** (64.8→74.0). contact_card 68.8→93.8 (+25), pdf_page 56.5→69.6 (+13.1). Synth mírně pod predikcí 75.1% (sweep) — rozdíl sedí na fallback value (-999 vs 0.0) a BGE API non-determinismus. |
+| 2026-04-11  | **Stage B1:** remove h6–h13 authority injection (8 toggles + 8 loader funcs v `authority.py`) | (stageB1) | 85.7 | 82.1 | 74.4 | 72.5 | `test_logs/compare_11-04-2026-15-25-58.log` | **Nález:** přesně jak predikoval sweep — zero-impact heuristiky. Para beze změny, synth +0.4 (74.0→74.4, šum). Smazáno ~270 řádků z `authority.py` + 8 importů v `search.py`, `_authority_ids = set()` ponecháno jako no-op placeholder pro Stage B2 downstream kód. `tools/diagnose_query.py` opraveno (zdědilo po Stage A broken import `_candidate_sort_key`). |
 
 ## Ablace (heuristic path s vybranými toggly OFF)
 
@@ -38,7 +39,7 @@ Příklad: `fix: gate focus_* + orgpage_injection behind toggles`.
 
 | Datum       | Base Para | Base Synth | Top +net heuristiky (škodí) | Bottom −net (pomáhají)            | Log                                          | Poznámka |
 |---          |--:        |--:         |---                           |---                                 |---                                           |---       |
-| 2026-04-10  | 86.4      | 66.7       | _běží_                       | _běží_                             | `test_logs/rank_sweep.log` + `test_logs/heuristic_ranking_partial.md` | Spuštěn sweep 30 toggles, ETA ~15h. Baseline cache: `test_logs/rank_baseline_cache.json`. |
+| 2026-04-10  | 86.4      | 66.7       | `sort_key` **+8.07** (−0.7 para / **+8.4 synth**); `ce_pipeline` +1.08; `h1_query_expansion` +0.73; `h20_subject_list` +0.73; `h2_bm25_czech_norm` +0.38 | `h5_admin_contact_ce` **−5.43** (−5.0 para / −2.9 synth); `h3_contact_side_search` −0.36; `orgpage_injection` −0.36 | **final:** `test_logs/heuristic_ranking_11-04-2026-10-50-50.md` · stdout: `test_logs/rank_sweep.log` · baseline cache: `test_logs/rank_baseline_cache.json` | **Hlavní nález:** 18 z 30 heuristik má net +0.00 (mrtvý kód na eval setu) — všechny `h6`–`h13` authority injekce, `h14_h15_h17`, `h16`, `h18`, `h19`, `h21`, `h22`, `h24`, `h25`, `h26`, `h31`, `h32`, `focus_programme`. `sort_key` jediná katastrofa (23-složkový sort tuple kde `ce_rank` je až 5. pozice, 4 strukturální penalty přebíjí CE). Spouštěno na BGE-M3 / `fai_utb_bge`, 30 toggles × (140 para + 273 synth), celkem ~15h. |
 
 ## Faithfulness (kvalitativní, běž jen občas)
 

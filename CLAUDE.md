@@ -68,7 +68,9 @@ python test_retrieval.py --no-log
 python test_retrieval.py --baseline
 
 # A/B comparison: heuristic vs baseline
-python eval/compare_variants.py --log
+# NOTE: always use `python -u` for long-running evals so stdout is unbuffered
+# and progress is visible in real time (especially when piped to a log file).
+python -u eval/compare_variants.py --log
 
 # A/B paraphrase only (faster)
 python eval/compare_variants.py --only para --log

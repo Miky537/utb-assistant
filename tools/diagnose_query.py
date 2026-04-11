@@ -36,8 +36,8 @@ from intent import (
 from authority import (
     _payload_program, _payload_matches_program,
     _payload_matches_study_year, _payload_matches_degree_level,
-    _payload_year_start, _candidate_sort_key,
-    _load_program_authority_points, _focus_program_candidates,
+    _payload_year_start,
+    _focus_program_candidates,
 )
 from search import search_documents
 # Trigger authority cache init
@@ -95,19 +95,7 @@ for pt in target_points[:4]:
     print(f"      _payload_year_start: {_payload_year_start(p)}")
 print()
 
-# ── 4. Authority points ───────────────────────────────────────────────────────
-print("=== _load_program_authority_points ===")
-auth_points = _load_program_authority_points(QUERY)
-print(f"  Returned {len(auth_points)} authority points")
-target_in_auth = [i for i, pt in enumerate(auth_points) if TARGET_DOC in pt.payload.get('source', '')]
-print(f"  {TARGET_DOC} positions in authority: {target_in_auth or 'NOT FOUND'}")
-for i, pt in enumerate(auth_points[:6]):
-    p = pt.payload
-    is_t = '← TARGET' if TARGET_DOC in p.get('source','') else ''
-    print(f"  [{i}] {p.get('source',''):35} prog={p.get('program','')[:30]!r}  yr={_payload_year_start(p)}  ck={p.get('content_kind','')!r}  {is_t}")
-print()
-
-# ── 5. Full search_documents result ──────────────────────────────────────────
+# ── 4. Full search_documents result ──────────────────────────────────────────
 print("=== search_documents result ===")
 docs = search_documents(QUERY)
 print(f"  Returned {len(docs)} docs")
