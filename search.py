@@ -16,13 +16,12 @@ from config import (
     embedding_model, sparse_model, reranker, _RERANKER_AVAILABLE,
     client, COLLECTION_NAME, qdrant_models,
     FusionQuery, Fusion, Prefetch, SparseVector,
-    TOP_K_RESULTS, RERANK_TOP_N, MAX_PER_SOURCE, MAX_PER_PROGRAM,
+    TOP_K_RESULTS, RERANK_TOP_N, MAX_PER_SOURCE,
     DENSE_PREFETCH_LIMIT, SPARSE_PREFETCH_LIMIT,
-    ADMIN_WEB_PREFETCH_LIMIT, ADMIN_SPARSE_PREFETCH_LIMIT,
     RRF_LIMIT_MULTIPLIER,
-    CONTACT_PREFETCH_LIMIT, CONTACT_RESULT_LIMIT, CALENDAR_SOURCE_CAP,
+    CONTACT_PREFETCH_LIMIT, CONTACT_RESULT_LIMIT,
     CE_CONTEXT_MARGIN, CE_EXTRA_MARGIN, CE_ABS_FLOOR, CE_AUTHORITY_FLOOR,
-    _SearchResults, _normalize_match_text, _payload_locator, _merge_unique_points,
+    _SearchResults, _normalize_match_text, _merge_unique_points,
 )
 
 _QUANTIZATION_SEARCH = SearchParams(
@@ -30,24 +29,10 @@ _QUANTIZATION_SEARCH = SearchParams(
 )
 from intent import (
     expand_query, rewrite_query, _prepare_bm25_query,
-    _query_targets_study_office, _query_has_specific_topic,
-    _query_program, _query_degree_level, _query_study_year,
-    _query_asks_subject_list, _query_asks_semester_dates,
-    _query_asks_office_hours, _query_asks_program_list,
-    _query_is_administrative_howto,
-    _study_office_target_path, _admissions_target_path,
-    _query_academic_year,
+    _query_asks_semester_dates, _query_is_administrative_howto,
 )
 from text_utils import lemmatize_text
-from authority import (
-    _query_overlap_score,
-    _payload_program, _payload_matches_program,
-    _payload_year_start, _payload_matches_degree_level,
-    _payload_matches_study_year, _payload_study_form_penalty,
-    _payload_page_distance_penalty,
-    _payload_is_quality_web_page,
-    _ORG_PAGE_CATEGORIES,
-)
+from authority import _payload_year_start, _ORG_PAGE_CATEGORIES
 
 
 def _point_to_doc(point) -> dict:

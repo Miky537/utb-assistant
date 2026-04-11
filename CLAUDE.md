@@ -27,7 +27,7 @@ User query -> intent.py (classify & expand) -> search.py (hybrid retrieval + CE 
 
 ## Search variants (search.py)
 
-- `search_documents(query, n_results, disabled=None)` -- production path with 48 heuristics. `disabled` is a `frozenset[str]` of heuristic toggle names for ablation eval; default `None` = all on.
+- `search_documents(query, n_results, disabled=None)` -- production path with 5 heuristics (down from 30 after the 2026-04-11 rank-sweep cleanup): `h1_query_expansion` (LLM synonym expansion), `h3_contact_side_search`, `h5_admin_contact_ce`, `orgpage_injection`, `ce_pipeline`. `disabled` is a `frozenset[str]` of toggle names for ablation eval; default `None` = all on.
 - `search_documents_baseline()` -- pure retrieval, no heuristics (for A/B eval)
 - `search_documents_rewrite()` -- baseline + LLM query rewriting (ON HOLD, negative results)
 - `_retrieval_core()` -- shared helper: RRF fusion + CE rerank
