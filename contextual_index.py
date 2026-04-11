@@ -87,7 +87,8 @@ COLLECTION_NAME = os.environ.get("QDRANT_COLLECTION", "fai_utb_bge")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
 
-BGE_API_URL = os.environ.get("BGE_API_URL", "http://34.61.197.28:8000/embed")
+BGE_API_URL = os.environ.get("BGE_M3_API_URL", os.environ.get("BGE_API_URL", "http://34.61.197.28:8000/embed"))
+BGE_API_KEY = os.environ.get("BGE_API_KEY", "")  # sent as X-API-Key if set
 
 DOC_TEXT_MAX_CHARS = 4000
 TARGET_CONTENT_KINDS = frozenset({"web_page", "pdf_page"})
@@ -690,21 +691,25 @@ def cmd_apply(args) -> None:
     if not to_update:
         return
 
+    bge_headers = {"X-API-Key": BGE_API_KEY} if BGE_API_KEY else {}
+
     def bge_embed_batch(texts: list[str]) -> list[list[float]]:
+        # Response shape matches the FastAPI server at deploy/bge_api_server.py:
+        #   {"embeddings": [[...], ...], "sparse": [...], "dim": 1024, "model": "..."}
+        # We use only "embeddings" here; sparse from BGE is currently discarded
+        # (see memory: project_bge_sparse_wasted.md).
         for attempt in range(3):
             try:
-                r = requests.post(BGE_API_URL, json={"texts": texts}, timeout=120)
+                r = requests.post(
+                    BGE_API_URL,
+                    json={"texts": texts, "return_sparse": False},
+                    headers=bge_headers,
+                    timeout=120,
+                )
+                if r.status_code == 401:
+                    raise RuntimeError("BGE API 401 Unauthorized — check BGE_API_KEY in .env")
                 r.raise_for_status()
-                data = r.json()
-                # API returns {"dense": [[...], [...]]} or similar; try common shapes
-                if isinstance(data, dict):
-                    if "dense" in data:
-                        return data["dense"]
-                    if "embeddings" in data:
-                        return data["embeddings"]
-                if isinstance(data, list):
-                    return data
-                raise RuntimeError(f"unknown BGE response shape: {type(data).__name__}")
+                return r.json()["embeddings"]
             except Exception as e:
                 if attempt == 2:
                     raise
@@ -784,8 +789,9 @@ def main():
 
     parser.add_argument("--pilot", action="store_true",
                         help="Restrict --generate/--apply to sources in contextual_pilot_sources.json")
-    parser.add_argument("--workers", type=int, default=3,
-                        help="Parallel Ollama workers (default 3)")
+    parser.add_argument("--workers", type=int, default=2,
+                        help="Parallel Ollama workers (default 2 — sweet spot "
+                             "on school Ollama per benchmark 2026-04-11)")
     parser.add_argument("--limit", type=int, default=None,
                         help="Hard cap on number of chunks to process")
 

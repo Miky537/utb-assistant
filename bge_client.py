@@ -37,6 +37,12 @@ class BgeM3Embedder:
         self.api_url = api_url or os.getenv("BGE_M3_API_URL", BGE_M3_API_URL_DEFAULT)
         self.timeout = timeout or BGE_M3_API_TIMEOUT
         self.session = requests.Session()
+        # Optional API key authentication (set BGE_API_KEY in .env to enable).
+        # The GCP VM server rejects requests without it if configured server-side;
+        # when the server runs without BGE_API_KEY set, this header is ignored.
+        api_key = os.getenv("BGE_API_KEY", "")
+        if api_key:
+            self.session.headers["X-API-Key"] = api_key
         self.last_latency: float = 0.0
         self._local_model = None   # lazy-loaded on first fallback
         self._use_local = False    # sticky once API has failed

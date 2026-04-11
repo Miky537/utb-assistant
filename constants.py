@@ -143,8 +143,8 @@ COLLECTION_NAME_LEGACY_E5 = "fai_utb"
 # BGE-M3  (remote embedding API)
 # =============================================================================
 
-#BGE_M3_API_URL_DEFAULT  = "http://34.134.154.126:8000/embed"
-BGE_M3_API_URL_DEFAULT  = "https://learning-shoe-withdrawal-wayne.trycloudflare.com/embed"
+BGE_M3_API_URL_DEFAULT  = "http://34.61.197.28:8000/embed"
+#BGE_M3_API_URL_DEFAULT  = "https://learning-shoe-withdrawal-wayne.trycloudflare.com/embed"
 BGE_M3_API_TIMEOUT      = 120   # seconds per API request
 BGE_M3_API_BATCH_SIZE   = 8   # texts per API call
 
