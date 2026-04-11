@@ -40,7 +40,6 @@ from intent import (
 )
 from text_utils import lemmatize_text
 from authority import (
-    _candidate_sort_key,
     _query_overlap_score,
     _payload_program, _payload_matches_program,
     _payload_year_start, _payload_matches_degree_level,
@@ -313,12 +312,13 @@ def search_documents(
                 ce_scores[pt.id] = float(s)
             if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
 
-    # Sort + authority injection
+    # Sort by CE score desc. Unscored candidates fall to the bottom with a
+    # -999 sentinel, matching search_documents_baseline.
     _t = time.perf_counter()
-    if "sort_key" not in disabled:
-        ranked_points = sorted(all_candidates, key=lambda point: _candidate_sort_key(query, point, ce_scores))
-    else:
-        ranked_points = sorted(all_candidates, key=lambda pt: -(ce_scores.get(pt.id, 0.0) if ce_scores else 0.0))
+    ranked_points = sorted(
+        all_candidates,
+        key=lambda pt: -(ce_scores.get(pt.id, -999) if ce_scores else 0.0),
+    )
     _authority_lists = [
         _load_study_office_authority_points(query) if "h6_auth_studyoffice" not in disabled else [],
         _load_stipendia_authority_points(query) if "h7_auth_scholarship" not in disabled else [],
@@ -339,8 +339,10 @@ def search_documents(
             ranked_points,
         )
     if VERBOSE: print(f"   ⏱ sort + authority inject: {time.perf_counter()-_t:.2f}s")
-    ranked_points = _focus_study_office_candidates(query, ranked_points)
-    ranked_points = _focus_program_candidates(query, ranked_points)
+    if "focus_studyoffice" not in disabled:
+        ranked_points = _focus_study_office_candidates(query, ranked_points)
+    if "focus_programme" not in disabled:
+        ranked_points = _focus_program_candidates(query, ranked_points)
 
     # Diversity cap
     q_program = _query_program(query)
@@ -359,7 +361,18 @@ def search_documents(
         n_results = max(n_results, 30)
 
     if "h14_h15_h17_diversity_caps" in disabled:
-        diverse = list(ranked_points[:n_results])
+        # Fallthrough: basic MAX_PER_SOURCE dedup (same as baseline),
+        # without the extra program/calendar caps from h14/h15/h17.
+        seen_sources: dict[str, int] = {}
+        diverse = []
+        for point in ranked_points:
+            src = point.payload.get('source', '')
+            if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
+                continue
+            seen_sources[src] = seen_sources.get(src, 0) + 1
+            diverse.append(point)
+            if len(diverse) >= n_results:
+                break
     else:
         seen_sources:  dict[str, int] = {}
         seen_programs: dict[str, int] = {}
@@ -529,7 +542,7 @@ def search_documents(
         (pt for pt in ranked_points
          if pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES),
         None,
-    )
+    ) if "orgpage_injection" not in disabled else None
     if org_page_point is not None:
         _org_ce = ce_scores.get(org_page_point.id, -999) if ce_scores else -999
         _post_ces = [ce_scores.get(pt.id, -999) for pt in diverse

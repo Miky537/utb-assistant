@@ -9,11 +9,20 @@ Usage:
     python eval/compare_variants.py --only synth     # synthetic only
     python eval/compare_variants.py --verbose        # per-query details
     python eval/compare_variants.py --log            # save to test_logs/
+    python eval/compare_variants.py --disable h6_auth_studyoffice,h13_auth_calendar
+                                                     # ablate heuristics: heuristic path
+                                                     # runs with these names disabled
 """
 import argparse
 import os
 import sys
 import time
+
+# Line-buffered stdout so background runs show progress instead of dumping at the end
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except AttributeError:
+    pass
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -26,12 +35,16 @@ def main():
     parser.add_argument("--rewrite", action="store_true", help="Also test baseline + LLM query rewriting")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show per-query details")
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
+    parser.add_argument("--disable", default="",
+                        help="Comma-separated heuristic names to disable on the heuristic path (ablation)")
     args = parser.parse_args()
+
+    disabled = frozenset(n.strip() for n in args.disable.split(",") if n.strip())
 
     run_para = args.only in (None, "para")
     run_synth = args.only in (None, "synth")
 
-    print("Loading models and DB...")
+    print("Loading models and DB...", flush=True)
     import warnings
     warnings.filterwarnings("ignore")
     from config import embedding_model  # noqa: F401 — triggers model loading
@@ -44,12 +57,19 @@ def main():
     if args.rewrite:
         from search import search_documents_rewrite
 
+    if disabled:
+        heuristic_fn = lambda q, n_results=15: search_documents(q, n_results=n_results, disabled=disabled)
+        heuristic_label = f"heuristic[-{','.join(sorted(disabled))}]"
+    else:
+        heuristic_fn = search_documents
+        heuristic_label = "heuristic"
+
     full_report = ""
 
     if run_para:
-        print("\n[heuristic] Running paraphrase evaluation...")
+        print(f"\n[{heuristic_label}] Running paraphrase evaluation...")
         t0 = time.time()
-        h_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents)
+        h_para = run_paraphrase_eval(verbose=args.verbose, search_fn=heuristic_fn)
         print(f"  Done in {time.time()-t0:.0f}s")
 
         print("\n[baseline] Running paraphrase evaluation...")
@@ -57,7 +77,7 @@ def main():
         b_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
         print(f"  Done in {time.time()-t0:.0f}s")
 
-        full_report += print_comparison_report(h_para, b_para, "PARAPHRASE: heuristic vs baseline")
+        full_report += print_comparison_report(h_para, b_para, f"PARAPHRASE: {heuristic_label} vs baseline")
 
         if args.rewrite:
             print("\n[rewrite] Running paraphrase evaluation...")
@@ -69,9 +89,9 @@ def main():
             full_report += "\n" + print_comparison_report(h_para, r_para, "PARAPHRASE: heuristic vs rewrite")
 
     if run_synth:
-        print("\n[heuristic] Running synthetic recall evaluation...")
+        print(f"\n[{heuristic_label}] Running synthetic recall evaluation...")
         t0 = time.time()
-        h_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents)
+        h_synth = run_synthetic_eval(verbose=args.verbose, search_fn=heuristic_fn)
         print(f"  Done in {time.time()-t0:.0f}s")
 
         print("\n[baseline] Running synthetic recall evaluation...")
@@ -79,7 +99,7 @@ def main():
         b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
         print(f"  Done in {time.time()-t0:.0f}s")
 
-        full_report += "\n" + print_comparison_report(h_synth, b_synth, "SYNTHETIC: heuristic vs baseline")
+        full_report += "\n" + print_comparison_report(h_synth, b_synth, f"SYNTHETIC: {heuristic_label} vs baseline")
 
         if args.rewrite:
             print("\n[rewrite] Running synthetic recall evaluation...")
@@ -93,7 +113,11 @@ def main():
     if args.log and full_report:
         os.makedirs(LOG_DIR, exist_ok=True)
         ts = time.strftime("%d-%m-%Y-%H-%M-%S")
-        log_path = os.path.join(LOG_DIR, f"compare_{ts}.log")
+        if disabled:
+            tag = "-".join(sorted(disabled))[:80]
+            log_path = os.path.join(LOG_DIR, f"compare_ablate_{tag}_{ts}.log")
+        else:
+            log_path = os.path.join(LOG_DIR, f"compare_{ts}.log")
         with open(log_path, "w", encoding="utf-8") as f:
             f.write(full_report)
         print(f"\nLog saved to {log_path}")

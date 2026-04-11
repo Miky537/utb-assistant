@@ -83,7 +83,7 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None) -> dict:
             elif total_variants % 20 == 0:
                 pct_done = 100 * total_variants / total_expected
                 cur_pct = 100 * total_passed / total_variants
-                print(f"    [{total_variants}/{total_expected}] {pct_done:.0f}% done, pass rate so far: {cur_pct:.1f}%")
+                print(f"    [{total_variants}/{total_expected}] {pct_done:.0f}% done, pass rate so far: {cur_pct:.1f}%", flush=True)
 
     return {
         "total": total_variants,
@@ -149,7 +149,7 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
         if done % 30 == 0 or (verbose and done % 50 == 0):
             total_so_far = total_pass + total_fail
             cur_pct = 100 * total_pass / total_so_far if total_so_far else 0
-            print(f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, recall so far: {cur_pct:.1f}%")
+            print(f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, recall so far: {cur_pct:.1f}%", flush=True)
 
     total = total_pass + total_fail
     return {

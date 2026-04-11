@@ -109,6 +109,15 @@ streamlit run rag_chatbot.py
 - Test failures are retrieval issues, not LLM variance -- always investigate retrieval first
 - Always run full test suite before committing changes that affect retrieval
 
+## Eval results tracking
+
+`EVAL_RESULTS.md` is the rolling table of all paraphrase/synthetic/ablation/rank-sweep results,
+for reuse in the thesis. **After every eval run that produces new numbers, append a row** with:
+date, one-line change description, short commit hash, Para(H)/Para(B)/Synth(H)/Synth(B),
+relative path to the `test_logs/*.log` file, and a one-line note on any surprising finding.
+Sections: A/B runs, Ablations, Rank sweep, Faithfulness. Never delete old rows; add a retraction
+note if a measurement is later found wrong.
+
 ## Config conventions
 
 - **constants.py is the single source of truth** for all config values (URLs, thresholds, model names, batch sizes)
