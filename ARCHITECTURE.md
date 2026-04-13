@@ -8,11 +8,11 @@ Technický popis celého pipeline od indexace dokumentů po generování odpově
 
 | Komponenta | Model / Technologie | Účel |
 |---|---|---|
-| Dense embedding | `intfloat/multilingual-e5-large-instruct` (1024-dim) | Sémantické vektory |
+| Dense embedding | `BAAI/bge-m3` (1024-dim) via remote API + lokální CPU fallback (`bge_client.py`) | Sémantické vektory |
 | Sparse embedding | `Qdrant/bm25` + lemmatizovaná varianta | Keyword matching |
 | Reranker | `jinaai/jina-reranker-v2-base-multilingual` (max 1024 tokenů) | Cross-encoder skórování |
 | LLM | `llama3.1:latest` přes Ollama | Generování odpovědí |
-| Vektorová DB | Qdrant (lokální souborový režim nebo remote) | Hybrid search + RRF fúze |
+| Vektorová DB | Qdrant (remote server 127.0.0.1:6333) | Hybrid search + RRF fúze |
 | Lemmatizace | simplemma (čeština) | Morfologická normalizace pro BM25 |
 | Sentence splitting | NLTK Punkt (čeština) | Dělení textu na chunky |
 
@@ -35,14 +35,23 @@ Technický popis celého pipeline od indexace dokumentů po generování odpově
    - Detekce jazyka, akademického roku, programu
    - Čištění textu (`text_utils.clean_text`)
    - Dělení na chunky (`chunking.py`)
-   - Výpočet dense + sparse embeddingů
+   - **Kontextuální prefixy** — pokud existuje `contextual_descriptions.json` (generovaný skriptem `contextual_index.py`), pipeline načte LLM-generované popisy a prepend je k narativním chunkům ve formátu `[KONTEXT: ...]` pomocí `chunking.prepend_context()`. Prefix se vkládá za existující metadata hlavičku chunku.
+   - Výpočet dense embeddingů (BGE-M3 via remote API, `bge_client.BgeM3Embedder`) + sparse embeddingů (BM25 + lemmatizovaný BM25)
 4. Uložení do Qdrantu s payloadem (metadata)
+
+### Komponenty pipeline
+
+- **`update_pipeline.py`** — hlavní orchestrační skript: načítá data, chunkuje, embedduje, upsertuje
+- **`contextual_index.py`** — generuje `contextual_descriptions.json` s LLM-generovanými popisy chunků pro kontextuální retrieval
+- **`bge_client.py`** — BGE-M3 embedding klient (remote API s retry + lokální CPU fallback)
+- **`scrape_programs.py`** — scrapuje studijní programy z UTB finder, generuje umělé chunky
 
 ### Struktura indexu v Qdrantu
 
-- **Kolekce**: `fai_utb`
-- **Dense vektory**: 1024-dim (E5-large-instruct)
+- **Kolekce**: `fai_utb_bge` (legacy E5 kolekce `fai_utb` zachována jako cold backup)
+- **Dense vektory**: 1024-dim (BGE-M3 via remote API)
 - **Sparse vektory**: BM25 + lemmatizovaný BM25 (dva sparse vektory na chunk)
+- **Kvantizace**: INT8 scalar quantization (always_ram=True)
 - **Payload**: title, source, url, content_kind, program, academic_year, page_number, post_type, is_archive, tag_text, page_category, chunk_index, total_chunks, ...
 
 ---
@@ -130,7 +139,7 @@ Prefix je součástí embeddovaného textu - zlepšuje retrieval tím, že každ
 
 ### Embedding-based detekce
 
-Některé intenty se detekují porovnáním dense vektoru dotazu s anchor větami (cosine similarity). Anchor věty jsou ručně definované vzorové dotazy pro daný intent. Výsledky jsou cachovány přes `@lru_cache`.
+Některé intenty se detekují porovnáním dense vektoru dotazu (BGE-M3, raw text bez prefixu) s anchor větami (cosine similarity). Anchor věty jsou ručně definované vzorové dotazy pro daný intent. Výsledky jsou cachovány přes `@lru_cache`.
 
 ### Detekce studijního programu (`_query_program`)
 
@@ -146,11 +155,21 @@ Některé intenty se detekují porovnáním dense vektoru dotazu s anchor větam
 
 ## 5. Search pipeline (`search.py`)
 
-Celý vyhledávací pipeline od dotazu po vrácení výsledků:
+Celý vyhledávací pipeline od dotazu po vrácení výsledků. Po rank-sweep cleanup (2026-04-11) zůstalo pouze 5 heuristik (z původních 30):
+
+| Heuristika | Popis |
+|---|---|
+| `h1_query_expansion` | LLM synonym expansion pro krátké dotazy (≤7 tokenů) |
+| `h3_contact_side_search` | Sekundární vyhledávání cílené na kontaktní stránky |
+| `h5_admin_contact_ce` | CE rescoring admin/kontaktních side-search výsledků |
+| `orgpage_injection` | Preferuje org stránky před news posty |
+| `ce_pipeline` | CE pruning + source expansion pro LLM kontext |
+
+Funkce `search_documents(query, n_results, disabled)` přijímá parametr `disabled: frozenset[str]` pro ablation eval — heuristiky v této množině se přeskočí.
 
 ### Krok 1: Query expansion
 
-- Krátké dotazy (≤5 tokenů) se expandují přes LLM
+- Krátké dotazy (≤7 tokenů) se expandují přes LLM
 - Ollama vrátí 3-5 českých synonym/příbuzných termínů
 - Příklad: "Kdy je zápis" → `["zápis předmětů", "termín zápisu", "registrace předmětů", "rozvrh"]`
 - Timeout: 5 sekund, temperature: 0
@@ -168,7 +187,7 @@ Celý vyhledávací pipeline od dotazu po vrácení výsledků:
 
 ### Krok 3: Embedding dotazu
 
-- Dense: `embedding_model.encode("query: " + query)` → 1024-dim vektor
+- Dense: `embedding_model.encode([query])` → 1024-dim vektor (BGE-M3, raw text bez prefixu)
 - Sparse: BM25 model na normalizovaný dotaz
 - Sparse lemmatizovaný: BM25 model na lemmatizovaný dotaz (simplemma)
 
@@ -201,67 +220,31 @@ Reciprocal Rank Fusion kombinuje výsledky ze tří prefetch větví:
 ### Krok 7: Cross-encoder reranking
 
 - **Model**: Jina Reranker v2 (multilingual, max 1024 tokenů)
-- Top `RERANK_TOP_N = 40` kandidátů se skóruje
+- Top `RERANK_TOP_N = 20` kandidátů se skóruje (limit daný 4GB VRAM)
 - Sigmoid scoring query-document párů
 - Výstup: slovník `{point_id → float score}`
 
 ### Krok 8: Řazení kandidátů
 
-Sort key (v pořadí priority):
-1. CE score (sestupně, pokud dostupné)
-2. Authority status (authority stránky první)
-3. Shoda programu s dotazem
-4. Akademický rok
-5. Stupeň studia
-6. Ročník
-7. Forma studia
-8. Page distance penalty (u PDF)
+Čisté sestupné řazení podle CE skóre. Kandidáti bez CE skóre padají na konec (sentinel -999).
 
-### Krok 9: Authority injection
-
-Předem načtené authority stránky se vkládají na začátek výsledků podle typu dotazu:
-
-| Typ dotazu | Zdroj authority | Počet |
-|---|---|---|
-| Studijní oddělení | Stránky `/studium/studijni-oddeleni/` | cache |
-| Stipendia | Stránky stipendií | cache |
-| Přijímací řízení | Stránky `/studium/prijimaci-rizeni/` | cache |
-| Studijní program | Chunky odpovídajícího programu | cache |
-| Seznam programů | Přehled programů | cache |
-| Studijní předpisy | PDF chunky s kredity/postupem | cache |
-| Akademický kalendář | Kalendářní chunky | cache |
-
-Authority cache se buduje jedním scrollem celé kolekce při startu, ukládá se do `.authority_cache.json` s fingerprintem (hash všech point IDs).
-
-### Krok 10: Diversity capping
+### Krok 9: Diversity capping
 
 - **Per-source cap**: max 3 chunky z jedné stránky (`MAX_PER_SOURCE`)
-- **Per-program cap**: max 5 chunků na program (`MAX_PER_PROGRAM`)
-- **Calendar cap**: max 5 chunků na zdroj (`CALENDAR_SOURCE_CAP`)
-- Authority stránky caps obcházejí
+- Jednoduchý dedup průchod — žádné per-program ani calendar capy
 
-### Krok 11-15: Speciální post-processing
+### Krok 10: News-post filter (`orgpage_injection`)
 
-| Krok | Podmínka | Akce |
-|---|---|---|
-| Programme pinning | Dotaz cílí program | Doplní chunky daného programu do limitu |
-| Study office targeting | Dotaz na studijní oddělení | Připne příslušnou stránku SO |
-| Subject list expansion | Dotaz na seznam předmětů + top výsledek je řádek tabulky | Stáhne všechny řádky ze stejného zdroje, seřadí podle `row_index` |
-| Office hours expansion | Dotaz na úřední hodiny | Připne všechny chunky ze stránky `/uredni-hodiny/`, max 2 ostatní |
-| News post filter | Nalezena org stránka (fakultní orgány) | Odstraní `post_type='post'` chunky, připne org stránku |
+- Pokud je nalezena org stránka (fakultní orgány, `page_category` in `{'faculty_organs', 'staff'}`) a její CE skóre je vyšší než medián CE skóre news postů, odstraní se `post_type='post'` chunky
+- Org stránka se vloží na začátek výsledků
 
-### Krok 16-17: Filtrování podle semestru a roku
+### Krok 11: CE pipeline (`ce_pipeline`)
 
-- **Semestr**: "zimní" → odstraní letní chunky a naopak (i v PDF textu)
-- **Akademický rok**: Filtr na `academic_year_start` pokud dotaz specifikuje rok
+Pokud je heuristika `ce_pipeline` aktivní (default):
 
-### Krok 18: Deduplikace studijního oddělení
+**Batch CE scoring**: V jednom CE callu se skórují všechny dosud neskórované chunky — jak ty v `diverse`, tak potenciální expansion kandidáti (chunky ze zdrojů zastoupených v diverse).
 
-- Odstraní přehledové chunky SO stránky pokud existují specifičtější sekční chunky
-
-### Krok 19: Cross-encoder pruning
-
-Kombinované prahování CE skóre v jednom průchodu:
+**CE pruning** — kombinované prahování CE skóre v jednom průchodu:
 
 - **Authority stránky**: score >= `CE_AUTHORITY_FLOOR` (0.10)
 - **Extra-scored non-authority**: score >= max(`best_ce - CE_EXTRA_MARGIN`, `CE_ABS_FLOOR`)
@@ -270,11 +253,11 @@ Kombinované prahování CE skóre v jednom průchodu:
 
 Fallback: pokud by se vyřadilo vše, zachová se nejlepší výsledek.
 
-### Krok 21: Finální řazení
+**CE-aware source expansion**: Po pruningu se doplní chunky ze zdrojů přeživších pruning, pokud jejich CE skóre překročí floor. Žádný další `reranker.predict()` call — všechny skóre jsou z batch callu výše.
 
-- Sestupně podle CE skóre
+**Band-based sort**: Finální řazení podle CE skóre zaokrouhleného na pásy 0.1 (aby drobný CE rozdíl nepreferoval starší verzi dokumentu). Sekundárně: novější akademický rok napřed. Authority chunky jsou vždy první.
 
-### Krok 22: Single-doc rejection
+### Krok 12: Single-doc rejection
 
 - Pokud zbyl jen 1 dokument a jeho CE skóre < `CE_ABS_FLOOR` → prázdný výsledek (off-topic dotaz)
 
@@ -325,9 +308,16 @@ LLM má striktní instrukce:
 
 ### Účel
 
-Zajišťuje, že pro dotazy na klíčová témata (studijní oddělení, přijímací řízení, programy, kalendář, studijní předpisy) se vždy vrátí relevantní autoritativní stránky, i kdyby je hybrid search nenašel.
+Po rank-sweep cleanup (2026-04-11) slouží authority systém primárně jako **cache** pro heuristiku `h5_admin_contact_ce` (CE rescoring admin/kontaktních side-search výsledků). Dřívější injekční logika (h6-h13, 8 loaderů `_load_*_authority_points`, sort key `_candidate_sort_key`, focus funkce) byla odstraněna.
 
-### Jak funguje
+### Aktuální obsah modulu
+
+1. **Payload helper funkce** — `_payload_program`, `_payload_year_start`, `_payload_matches_program`, `_payload_matches_degree_level`, `_payload_matches_study_year`, `_payload_study_form`, `_payload_page_distance_penalty`, `_query_overlap_score` atd.
+2. **Predikáty autoritativních stránek** — `_is_authoritative_study_office_page`, `_is_authoritative_admissions_page`, `_is_temporary_study_office_notice`, `_is_study_rules_chunk` atd.
+3. **Authority cache** — budování a načítání cache z `.authority_cache.json`
+4. **Konstanty** — `_ORG_PAGE_CATEGORIES` (používá search.py pro orgpage_injection)
+
+### Authority cache
 
 1. **Při startu**: Jeden scroll celé Qdrant kolekce
 2. **Klasifikace**: Každý chunk se vyhodnotí podle URL a obsahu:
@@ -335,43 +325,86 @@ Zajišťuje, že pro dotazy na klíčová témata (studijní oddělení, přijí
    - `/studium/prijimaci-rizeni/` → authority přijímačky
    - Programy se extrahují z payloadu
    - Kalendářní chunky se identifikují + doplní všechny chunky ze stejného PDF
-   - Studijní předpisy: hardcoded doc IDs + "kredit" + "postup/ročník/průběh/kontrola"
-3. **Cache**: Uloženo do `.authority_cache.json` s fingerprintem kolekce
+   - Studijní předpisy: hardcoded doc IDs (`_STUDY_RULES_DOC_IDS`)
+3. **Cache**: Uloženo do `.authority_cache.json` s fingerprintem kolekce a `AUTHORITY_CACHE_VERSION`
 4. **Invalidace**: Fingerprint = hash všech point IDs v kolekci
-
-### Ranking heuristiky
-
-**Sort key** pro kandidáty (authority):
-- Shoda programu s dotazem
-- Shoda stupně studia
-- Shoda ročníku
-- Forma studia (penalty 0 pokud match, 1 pokud mismatch)
-- Page distance penalty (u PDF: `|page_num - study_year|`)
-
-**Focus funkce**:
-- `_focus_study_office_candidates`: Filtruje na auth SO stránky + volitelně dočasná oznámení
-- `_focus_program_candidates`: Kaskádové fallbacky (exact match → stupeň studia → cokoliv)
 
 ---
 
-## 8. Klíčové parametry na jednom místě (`config.py`)
+## 8. Klíčové parametry na jednom místě (`constants.py`)
+
+Všechny tuning parametry jsou definovány v `constants.py` (single source of truth). Ostatní moduly importují z tohoto souboru.
+
+### Search a reranking
 
 ```
 TOP_K_RESULTS           = 12    # Finální počet výsledků
-RERANK_TOP_N            = 40    # Kolik kandidátů se skóruje cross-encoderem
-MIN_CE_RELEVANCE        = 0.15  # Práh pro low-confidence warning
-MIN_CE_REJECT           = 0.15  # Práh pro hard rejection
+RERANK_TOP_N            = 20    # Kolik kandidátů se skóruje cross-encoderem (40 hanguje na 4GB VRAM)
+ADMIN_RERANK_CAP        = 30    # Horní limit pro admin-query reranking pool
 DENSE_PREFETCH_LIMIT    = 300   # Dense prefetch
 SPARSE_PREFETCH_LIMIT   = 500   # BM25 prefetch
 RRF_LIMIT_MULTIPLIER    = 8     # RRF výstup = TOP_K × 8
 CONTACT_PREFETCH_LIMIT  = 30    # Kontaktní prefetch
 CONTACT_RESULT_LIMIT    = 5     # Kontaktní výsledky
-CALENDAR_SOURCE_CAP     = 5     # Max chunků na kalendářní zdroj
+MAX_PER_SOURCE          = 3     # Max chunků z jedné stránky
+MAX_PER_PROGRAM         = 5     # Max chunků na program
+```
+
+### Relevance thresholds
+
+```
+MIN_CE_RELEVANCE        = 0.15  # Práh pro low-confidence warning
+MIN_CE_REJECT           = 0.15  # Práh pro hard rejection
 CE_CONTEXT_MARGIN       = 0.30  # CE margin od nejlepšího skóre
 CE_EXTRA_MARGIN         = 0.40  # Širší margin pro authority
 CE_ABS_FLOOR            = 0.20  # Absolutní minimum CE skóre
-MAX_PER_SOURCE          = 3     # Max chunků z jedné stránky
-MAX_PER_PROGRAM         = 5     # Max chunků na program
+CE_AUTHORITY_FLOOR      = 0.10  # Minimum CE skóre pro authority chunky
+```
+
+### Embedding a reranker modely
+
+```
+EMBEDDING_MODEL_NAME    = "BAAI/bge-m3"     # 1024-dim, raw text (bez prefixu)
+SPARSE_MODEL_NAME       = "Qdrant/bm25"
+RERANKER_MODEL_NAME     = "jinaai/jina-reranker-v2-base-multilingual"
+RERANKER_MAX_LENGTH     = 1024              # tokenů
+RERANKER_TEXT_CHARS     = 1500              # znaků textu poslaných do CE
+```
+
+### BGE-M3 remote API
+
+```
+BGE_M3_API_URL_DEFAULT  = "http://34.68.72.138:8000/embed"
+BGE_M3_API_TIMEOUT      = 120   # sekund
+BGE_M3_API_BATCH_SIZE   = 8     # textů na API call
+```
+
+### Chunking
+
+```
+CHUNK_SIZE              = 250   # slov
+CHUNK_OVERLAP           = 30    # slov overlap
+SECTION_CHUNK_SIZE      = 500   # slov – section-aware chunking
+MIN_CONTENT_LENGTH      = 100   # znaků – minimum meaningful content
+TABLE_GROUP_MAX_ROWS    = 15    # max řádků v jednom web-table chunku
+```
+
+### Intent detection thresholds
+
+```
+SPECIFIC_TOPIC_THRESHOLD = 0.60  # cosine sim pro specific-topic (BGE-M3 range: 0.25-0.78)
+OFFICE_HOURS_THRESHOLD   = 0.77  # cosine sim pro office-hours (BGE-M3 range: 0.27-0.93)
+CONTACT_QUERY_THRESHOLD  = 0.57  # cosine sim pro contact (BGE-M3 range: 0.27-0.76)
+```
+
+### Qdrant
+
+```
+COLLECTION_NAME             = "fai_utb_bge"     # produkční BGE-M3 kolekce
+COLLECTION_NAME_LEGACY_E5   = "fai_utb"         # legacy E5 cold backup
+AUTHORITY_CACHE_VERSION     = 7
+CHUNK_SCHEMA_VERSION        = 7
+INDEXING_BATCH_SIZE         = 32
 ```
 
 ---
@@ -415,7 +448,7 @@ Uživatel → Dotaz
               │
               ▼
      ┌─────────────────┐
-     │   Embedding      │  Dense (E5-large 1024d) + 2× Sparse (BM25 + lemma)
+     │   Embedding      │  Dense (BGE-M3 1024d) + 2× Sparse (BM25 + lemma)
      └────────┬────────┘
               │
               ▼
@@ -431,14 +464,8 @@ Uživatel → Dotaz
               │
               ▼
      ┌─────────────────┐
-     │  Authority       │  Injekce předem cachovaných autoritativních chunků
-     │  injection       │
-     └────────┬────────┘
-              │
-              ▼
-     ┌─────────────────┐
-     │  Post-processing │  Diversity caps, programme pinning, subject expansion,
-     │                  │  semester filter, CE pruning, absolute floor
+     │  Post-processing │  Source dedup (MAX_PER_SOURCE), orgpage injection,
+     │                  │  CE pruning, source expansion, band-based sort
      └────────┬────────┘
               │
               ▼

@@ -32,3 +32,5 @@ fai_analysis_output/
 # Contextual retrieval experiment (contextual_index.py)
 .contextual_checkpoint.json
 contextual_pilot_sources.json
+contextual_descriptions.json
+contextual_descriptions.json.bak

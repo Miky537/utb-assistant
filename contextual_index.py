@@ -54,9 +54,10 @@ from pathlib import Path
 
 import requests
 
-# Force unbuffered stdout so tail -f on the generate log shows live progress.
+# Force UTF-8 stdout on Windows so emoji prints don't crash under cp1250,
+# and line-buffer so `tail -f` on generate logs shows live progress.
 try:
-    sys.stdout.reconfigure(line_buffering=True)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 except AttributeError:
     pass
 
@@ -87,11 +88,12 @@ COLLECTION_NAME = os.environ.get("QDRANT_COLLECTION", "fai_utb_bge")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
 
-BGE_API_URL = os.environ.get("BGE_M3_API_URL", os.environ.get("BGE_API_URL", "http://34.135.216.148:8000/embed"))
+from constants import BGE_M3_API_URL_DEFAULT
+BGE_API_URL = os.environ.get("BGE_M3_API_URL", os.environ.get("BGE_API_URL", BGE_M3_API_URL_DEFAULT))
 BGE_API_KEY = os.environ.get("BGE_API_KEY", "")  # sent as X-API-Key if set
 
 DOC_TEXT_MAX_CHARS = 4000
-TARGET_CONTENT_KINDS = frozenset({"web_page", "pdf_page"})
+TARGET_CONTENT_KINDS = frozenset({"web_page", "pdf_page", "content"})
 
 # Ollama call tuning
 OLLAMA_TIMEOUT = 30          # per-request seconds
@@ -704,7 +706,7 @@ def cmd_apply(args) -> None:
                     BGE_API_URL,
                     json={"texts": texts, "return_sparse": False},
                     headers=bge_headers,
-                    timeout=120,
+                    timeout=300,
                 )
                 if r.status_code == 401:
                     raise RuntimeError("BGE API 401 Unauthorized — check BGE_API_KEY in .env")
@@ -717,15 +719,20 @@ def cmd_apply(args) -> None:
                 time.sleep(2 ** attempt)
         return []
 
-    BATCH = 32
+    BATCH = 4
     t0 = time.time()
     for i in range(0, len(to_update), BATCH):
         batch = to_update[i:i + BATCH]
         texts = [t for _, _, t in batch]
 
+        t_bge = time.time()
         dense_vecs = bge_embed_batch(texts)
+        t_sp = time.time()
         sparse_vecs = list(sparse_model.embed(texts))
+        t_lem = time.time()
         sparse_lemma_vecs = list(sparse_model.embed([lemmatize_text(t) for t in texts]))
+        t_done = time.time()
+        print(f"   batch timing: bge={t_sp-t_bge:.1f}s sparse={t_lem-t_sp:.1f}s lemma={t_done-t_lem:.1f}s", flush=True)
 
         points = []
         for j, (pid, payload, new_text) in enumerate(batch):
