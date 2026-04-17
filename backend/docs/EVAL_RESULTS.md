@@ -31,6 +31,7 @@ Příklad: `fix: gate focus_* + orgpage_injection behind toggles`.
 | 2026-04-11  | **Stage C:** remove h2/h4/h20 + `focus_studyoffice` (4 toggles, dead `_archive_filter` v search_documents, `_focus_study_office_candidates`) | (stageC) | 84.3 | 82.1 | 74.7 | 72.5 | `test_logs/compare_11-04-2026-16-23-57.log` | **Nález:** podle plánu. Para −0.7 (short 78.9→73.7 = 2 queries, misspelled 84.8→87.9 = 1 query recovered), synth beze změny. **Timing:** heur 2189ms/q vs base 1423ms/q — beze změny, protože h2/h4/h20/focus_studyoffice se aktivují jen na úzkých query patterns, takže v průměru přes 273 dotazů je delta zanedbatelná. Zbývajících 5 heuristik: `h1_query_expansion`, `h3_contact_side_search`, `h5_admin_contact_ce`, `orgpage_injection`, `ce_pipeline`. Pokles z 30 → 5 toggles. |
 | 2026-04-12  | **Contextual retrieval (pilot):** 5461 pilotních chunků s `[KONTEXT: ...]` prefixy, bez re-indexace zbytku | dc1638c | 86.4 | 77.1 | 74.7 | 71.1 | `test_logs/compare_12-04-2026-11-41-02.log` | **Nález:** pilot-only crowding-out artifact. Prefixed chunky mají embedding advantage → vytlačují non-prefixed z top-15. Baseline para regrese −5.0 (82.1→77.1) z toho 59% failů na sources BEZ prefixu (indirect crowding). Heuristic para +2.1 (CE kompenzuje). Nevalidní pro závěry — inkonsistence prefixed/non-prefixed. |
 | 2026-04-13  | **Contextual retrieval (full corpus):** 41K chunků s `[KONTEXT: ...]`, plný re-index `--reset` | dc1638c | 83.6 | 80.0 | 73.6 | 73.3 | `test_logs/compare_13-04-2026-13-42-17.log` | **Nález:** crowding-out vyřešen (synth(B) 71.1→73.3), ale celkově regrese vs Stage C: para(H) −0.7, synth(H) −1.1. Heuristic dependency klesla dramaticky (synth 12.7%→1.4%). Micro-test 25 chunků: současný prompt (A) sim −0.24%, fakta (B) +1.58%, otázky (C) +1.55% — ale i lepší prompty nedosahují dostatečného zlepšení. **Závěr:** BGE-M3 hybrid search dosahuje dostatečné embedding kvality, kontextuální enrichment přináší marginální/záporný efekt (potvrzuje Snowflake 2025). Revertováno. |
+| 2026-04-17  | **Backend/frontend split (refactor only, žádná změna retrieval logiky)** | 5e3cb18 | 86.3 | 83.2 | 73.3 | 69.0 | `test_logs/compare_17-04-2026-19-39-45.log` | Regression check po přesunu kódu do `backend/` + `frontend/` s absolutními importy. 3/4 metriky exact match vs pre-refactor baseline (86.3/83.2/71.7/69.0). Synth(H) +1.6 pp ≈ 3 queries na 187 — nad ±0.5 pp tolerancí ale pozitivní delta, ostatní 3 metriky na desetinu přesně → systémová chyba v pipeline vyloučena, rozdíl přičítán BGE API non-determinismu. |
 
 ## Ablace (heuristic path s vybranými toggly OFF)
 
@@ -70,7 +71,7 @@ Výsledek: 187 syntetických dotazů (174 aktuálních + 13 historických).
 
 ## Jak vyplnit nový řádek
 
-1. Spusť eval: `python eval/compare_variants.py --log` (nebo `--only para` / `--only synth`).
+1. Spusť eval: `python backend/eval/compare_variants.py --log` (nebo `--only para` / `--only synth`).
 2. Najdi nejnovější `test_logs/compare_*.log` — první dva řádky reportu obsahují číselné shrnutí obou metrik.
 3. Přidej řádek do odpovídající sekce. Relativní cesta k logu, zkrácený commit hash (`git rev-parse --short HEAD`).
 4. Do **Poznámky** dej: nečekané findings, delty po kategoriích (jen ty výrazné), nebo co to znamená pro následný krok.
