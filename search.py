@@ -233,12 +233,16 @@ def search_documents(
                 ce_scores[pt.id] = float(s)
             if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
 
-    # Sort by CE score desc. Unscored candidates fall to the bottom with a
-    # -999 sentinel, matching search_documents_baseline.
+    # Sort by CE score desc, with year-aware tie-breaking: within the same
+    # CE band (0.1), prefer newer documents. This ensures fresh content
+    # (e.g. 2025/2026 harmonogram) enters the diverse pool before old versions.
     _t = time.perf_counter()
     ranked_points = sorted(
         all_candidates,
-        key=lambda pt: -(ce_scores.get(pt.id, -999) if ce_scores else 0.0),
+        key=lambda pt: (
+            round(-(ce_scores.get(pt.id, -999) if ce_scores else 0.0) * 10),
+            -_payload_year_start(pt.payload or {}),
+        ),
     )
     _authority_ids: set = set()
     if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")

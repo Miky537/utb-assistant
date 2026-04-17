@@ -49,7 +49,22 @@ Příklad: `fix: gate focus_* + orgpage_injection behind toggles`.
 
 | Datum       | Změna                                        | Commit  | Pass%  | Strict% | Log                                          | Poznámka |
 |---          |---                                           |---      |--:     |--:      |---                                           |---       |
-| 2026-04-09  | unified eval runner, 330 otázek              | 5cb37d6 | 96.1   | —       | `test_logs/faithfulness_09-04-2026-00-09-02.log` | z memory |
+| 2026-04-09  | unified eval runner, 330 otázek              | 5cb37d6 | 96.1   | —       | `test_logs/faithfulness_09-04-2026-00-09-02.log` | z memory; self-judge llama3.1:8b, answer[:500] truncation — inflated |
+| 2026-04-16  | cross-judge qwen3:14b, ctx 8K→30K, Zdroje strip, full answer, judge prompt calibration, system prompt rule 9, year-aware initial ranking | cb28cbb | 80.8 | 71.2 | `eval/faithfulness_results_verification_60q.json` | 60q vzorek (52 evaluated, 8 skipped). Před: 96.1% self-judge (inflated answer[:500] + same-model bias). Po: 71.2% strict / 80.8% F+P s nezávislým qwen3:14b judge. 6/7 cílených fixů úspěšných (#5,#8,#10,#13,#31,#50 opraveny; #20 harmonogram stále fail — 2025/2026 calendar chunky neprocházejí RRF). Hlavní zdroj unfaithful: LLM hallucination (fabricated URLs, doplňování mimo kontext). |
+
+---
+
+## Revize eval setu (2026-04-14)
+
+Z původních 140 parafráze-variant bylo po manuální revizi odstraněno 9 a přeformulováno 5 (výsledek: 131 variant).
+Hlavní důvody: nereálné překlepy měnící intent dotazu („přijímčí" nahrazeno reálnými překlepy), varianty ptající se na jiný fakt než originál.
+
+Z původních 273 automaticky generovaných syntetických dotazů bylo po manuální revizi vyřazeno 86 dotazů:
+nekoherentní formulace (24), irelevantní pro cílovou skupinu studentů — specifické publikace, ISSN, úřední deska, osobní údaje (59), duplicity (3).
+Historické dotazy na starší akademické roky (13) byly zachovány jako samostatná kategorie (`"category": "historical"`) pro ověření retrieval z archivních dokumentů.
+Výsledek: 187 syntetických dotazů (174 aktuálních + 13 historických).
+
+**Všechny eval běhy od tohoto data používají revidovaný dataset (131 para / 187 synth).**
 
 ---
 
@@ -60,3 +75,19 @@ Příklad: `fix: gate focus_* + orgpage_injection behind toggles`.
 3. Přidej řádek do odpovídající sekce. Relativní cesta k logu, zkrácený commit hash (`git rev-parse --short HEAD`).
 4. Do **Poznámky** dej: nečekané findings, delty po kategoriích (jen ty výrazné), nebo co to znamená pro následný krok.
 5. Když zjistíš že starý řádek je špatně (chyba v měření), neškrtej — přidej poznámku „*viz řádek z YYYY-MM-DD, retrakce*".
+
+## Model comparison (LLM swap, retrieval constant)
+
+Judge: qwen3:14b (zvolen pro nejlepší porozumění češtině).
+Sloupce: **Faith%** = reportováno run scriptem (judge auto-značí každý refusal/„nemám info" jako `faithful`); **Faith%(adj)** = `(faithful − refusals) / (total − refusals)` — odečítá **refusal-bias** a porovnává jen reálně zodpovězené dotazy. **Ref%** = podíl odpovědí, kde model odmítl odpovědět („Na tuto otázku nemám v databázi dostatek informací" apod., n=245).
+
+| Datum       | Model                | Para(H) | Para(B) | Synth(H) | Synth(B) | Faith%  | Faith%(adj) | Ref%   | Log                | Poznámka |
+|---          |---                   |--:      |--:      |--:       |--:       |--:      |--:          |--:     |---                 |---       |
+| 2026-04-16  | llama3.1:8b          |    86.3 |       — |     71.7 |        — |       — |           — |      — | `test_logs\compare_llama3.1_8b_16-04-2026-18-25-01.log` | |
+| 2026-04-17  | llama3.1:8b          |    85.5 |       — |     71.7 |        — |    81.2 |        79.6 |    7.8 | `test_logs\compare_llama3.1_8b_17-04-2026-14-06-24.log` | Současný produkční default. Refusal rate nejnižší ze všech, takže reportované Faith% je téměř identické s adjusted (-1.6 pp). |
+| 2026-04-17  | gemma3:4b            |    86.3 |       — |     72.2 |        — |    79.6 |        76.3 |   13.9 | `test_logs\compare_gemma3_4b_17-04-2026-14-39-59.log` | Nejrychlejší (t_llm 1.24s), ale nejvyšší podíl unfaithful (16.3 %). Adjusted Faith −3.3 pp pod llama 8B. |
+| 2026-04-17  | qwen3.5:4b           |    87.0 |       — |     71.7 |        — |    86.1 |        80.7 |   28.2 | `test_logs\compare_qwen3.5_4b_17-04-2026-15-11-53.log` | **Reportované Faith inflated** — 28 % otázek odmítl odpovědět (nejvíce ze všech 5 modelů, 3.6× víc než llama). Po očištění klesá na 80.7 %, jen +1.1 pp nad llama 8B. Vysoká refusal rate je sama o sobě UX problém. |
+| 2026-04-17  | phi4-mini:latest     |    86.3 |       — |     71.1 |        — |    61.2 |        57.8 |    8.2 | `test_logs\compare_phi4-mini_latest_17-04-2026-15-46-09.log` | **Vyřadit** — 30.6 % unfaithful, adjusted 57.8 %. Nepoužitelný i přes nízkou refusal rate. |
+| 2026-04-17  | qwen3:14b            |    85.5 |       — |     71.7 |        — |    91.0 |        89.1 |   18.0 | `test_logs\compare_qwen3_14b_17-04-2026-16-19-58.log` | **Jasný vítěz na faithfulness** (+9.5 pp adj. nad llama 8B). 1.75× pomalejší (t_llm 2.74 s vs 1.56 s). Refusal rate střední (18 %). |
+
+**Nález refusal-bias (2026-04-17):** Faithfulness judge automaticky značí každou „odmítavou" odpověď (model říká „nemám info") jako `faithful` s reasonem *„Odmítnutí/upřesnění → automaticky faithful"*. To je metodologicky obhajitelné (refusal není halucinace), ale zkresluje cross-model srovnání, protože **modely se výrazně liší v ochotě odpovídat**: refusal rate sahá od 7.8 % (llama 8B) do 28.2 % (qwen3.5:4b). Adjusted sloupec očišťuje tuto bias — dva modely s identickou kvalitou na zodpovězených otázkách můžou mít rozdíl v reportovaném Faith% jen kvůli rozdílné citlivosti k „nevím". Pro thesis používej primárně **Faith%(adj)** + Ref% jako oddělenou metriku UX.

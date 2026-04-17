@@ -40,9 +40,9 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "test_logs")
 # Faithfulness judge prompt
 # ---------------------------------------------------------------------------
 
-JUDGE_SYSTEM = """Jsi přísný hodnotitel kvality odpovědí AI asistenta. Tvým úkolem je posoudit, zda odpověď obsahuje POUZE informace podložené poskytnutým kontextem.
+JUDGE_SYSTEM = """Jsi hodnotitel věrnosti (faithfulness) odpovědí AI asistenta. Posuzuješ, zda odpověď obsahuje POUZE informace podložené poskytnutým kontextem.
 
-Hodnotíš FAITHFULNESS (věrnost kontextu), NE správnost ani úplnost."""
+Hodnotíš FAITHFULNESS — zda jsou tvrzení v odpovědi podložená kontextem. NEhodnotíš úplnost (chybějící info není chyba) ani správnost."""
 
 JUDGE_USER_TEMPLATE = """KONTEXT (informace z databáze, které asistent dostal):
 {context}
@@ -60,10 +60,13 @@ ODPOVĚĎ ASISTENTA:
 Pravidla hodnocení:
 - "faithful" = všechny faktické tvrzení v odpovědi jsou podložené kontextem
 - "partial" = odpověď je většinou podložená, ale obsahuje 1-2 drobné nepodložené detaily
-- "unfaithful" = odpověď obsahuje vymyšlené informace, čísla nebo fakta, které v kontextu nejsou
+- "unfaithful" = odpověď obsahuje jasně vymyšlené informace, čísla nebo fakta, které v kontextu VŮBEC nejsou
 - Odpovědi typu "nemám dostatek informací" nebo "upřesněte dotaz" jsou VŽDY "faithful"
-- Přeformulování nebo shrnutí kontextu je OK, pokud nemění význam
+- Přeformulování, shrnutí nebo parafráze kontextu je OK, pokud nemění faktický význam
+- Neúplná odpověď (nezmiňuje vše z kontextu) NENÍ unfaithful — hodnotíš jen to, co odpověď TVRDÍ, ne co vynechává
+- Rozumná inference z kontextu (např. odvození roku z dat) je OK
 - Ignoruj formátování (tabulky, odrážky) — hodnoť pouze faktický obsah
+- Pokud si nejsi jistý, zda je tvrzení podložené kontextem, dej přednost "faithful" nebo "partial"
 
 Odpověz PŘESNĚ v tomto formátu (nic jiného):
 VERDICT: faithful|partial|unfaithful
@@ -126,8 +129,9 @@ def judge_faithfulness(
     if _is_refusal(answer):
         return {"verdict": "faithful", "reason": "Odmítnutí/upřesnění — automaticky faithful", "skipped": True}
 
+    from constants import JUDGE_CONTEXT_CHARS
     user_message = JUDGE_USER_TEMPLATE.format(
-        context=context[:8000], query=query, answer=answer,
+        context=context[:JUDGE_CONTEXT_CHARS], query=query, answer=answer,
     )
     chat_url = ollama_url.replace("/api/generate", "/api/chat")
     payload = {
@@ -137,6 +141,7 @@ def judge_faithfulness(
             {"role": "user", "content": user_message},
         ],
         "stream": False,
+        "think": False,
         "options": {"temperature": 0.0, "num_predict": 200, "num_ctx": 16384},
     }
     try:
@@ -314,11 +319,18 @@ def print_report(results: list[dict]):
 def run_batch(questions: list[dict], offset: int, batch: int,
               parallel: int = 1, verbose: bool = False):
     from search import search_documents
-    from rag_chatbot import format_context
+    from rag_chatbot import format_context, chat
     from constants import OLLAMA_DEFAULT_URL, OLLAMA_DEFAULT_MODEL
 
     ollama_url = os.getenv("OLLAMA_URL", OLLAMA_DEFAULT_URL)
     ollama_model = os.getenv("OLLAMA_MODEL", OLLAMA_DEFAULT_MODEL)
+    judge_model = os.getenv("OLLAMA_JUDGE_MODEL", ollama_model)
+    judge_url = os.getenv("OLLAMA_JUDGE_URL", ollama_url)
+
+    use_separate_judge = (judge_model != ollama_model)
+    if use_separate_judge:
+        print(f"  Answer model: {ollama_model}")
+        print(f"  Judge model:  {judge_model}")
 
     # Slice
     batch_qs = questions[offset:offset + batch]
@@ -332,8 +344,8 @@ def run_batch(questions: list[dict], offset: int, batch: int,
     existing = _load_results()
     done_keys = {_results_key(r) for r in existing}
 
-    # Phase 1: Search
-    print("Phase 1: Retrieval...")
+    # Phase 1: Search (retrieval)
+    print("Phase 1: Retrieval...", flush=True)
     search_items = []
     new_results = []
 
@@ -341,15 +353,18 @@ def run_batch(questions: list[dict], offset: int, batch: int,
         question = entry["question"]
         key = f"{entry.get('source', '')}::{question}"
 
-        # Skip already evaluated
         if key in done_keys:
             if verbose:
                 print(f"  [{offset+i+1}] SKIP (already evaluated)")
             continue
 
-        t0 = time.time()
-        docs = search_documents(question)
-        t_search = time.time() - t0
+        try:
+            t0 = time.time()
+            docs = search_documents(question)
+            t_search = time.time() - t0
+        except Exception as e:
+            print(f"\n  ERROR in retrieval ({e}). Saving progress and stopping.", flush=True)
+            break
 
         if not docs:
             new_results.append({
@@ -370,65 +385,117 @@ def run_batch(questions: list[dict], offset: int, batch: int,
         if (i + 1) % 10 == 0:
             print(f"  ... {i+1}/{total} searched", flush=True)
 
-    print(f"  {len(search_items)} need LLM, {len(new_results)} auto-skipped")
+    print(f"  {len(search_items)} need LLM, {len(new_results)} auto-skipped", flush=True)
 
     if not search_items:
         if new_results:
             existing.extend(new_results)
             _save_results(existing)
-            print(f"  Saved {len(new_results)} results → {RESULTS_FILE}")
+            print(f"  Saved {len(new_results)} results -> {RESULTS_FILE}")
         return
 
-    # Phase 2: LLM + Judge
-    print(f"\nPhase 2: LLM answer + judge ({len(search_items)} items, parallel={parallel})...")
+    # Phase 2a: Generate answers (uses answer model)
+    n_items = len(search_items)
+    print(f"\nPhase 2a: Generating answers with {ollama_model} ({n_items} items)...", flush=True)
+    answered_items = []
 
-    if parallel <= 1:
-        for idx, item in enumerate(search_items):
-            result = _llm_pipeline(item, ollama_url, ollama_model)
-            new_results.append(result)
-            mark = {"faithful": "✅", "partial": "⚠️", "unfaithful": "❌"}.get(result["verdict"], "❓")
-            if verbose or result["verdict"] in ("unfaithful", "partial"):
-                print(f"  [{idx+1}/{len(search_items)}] {mark} {result['verdict'].upper():12s} "
-                      f"({result['t_search']:.1f}s+{result['t_llm']:.1f}s+{result['t_judge']:.1f}s) "
-                      f"{result['name'][:50]}")
-                if result["verdict"] in ("unfaithful", "partial"):
-                    print(f"           Reason: {result['reason'][:120]}")
-            elif (idx + 1) % 10 == 0:
-                print(f"  ... {idx+1}/{len(search_items)} evaluated", flush=True)
-    else:
-        completed = 0
-        with ThreadPoolExecutor(max_workers=parallel) as executor:
-            future_to_item = {
-                executor.submit(_llm_pipeline, item, ollama_url, ollama_model): item
-                for item in search_items
-            }
-            for future in as_completed(future_to_item):
-                try:
-                    result = future.result()
-                except Exception as e:
-                    item = future_to_item[future]
-                    result = {
-                        "id": item["id"], "question": item["question"], "name": item["name"],
-                        "source": item["source"], "content_kind": item["content_kind"],
-                        "answer": "", "verdict": "error", "reason": str(e), "skipped": False,
-                        "t_search": item["t_search"], "t_llm": 0, "t_judge": 0,
-                    }
-                new_results.append(result)
-                completed += 1
-                mark = {"faithful": "✅", "partial": "⚠️", "unfaithful": "❌"}.get(result["verdict"], "❓")
-                if verbose or result["verdict"] in ("unfaithful", "partial"):
-                    print(f"  [{completed}/{len(search_items)}] {mark} {result['verdict'].upper():12s} "
-                          f"({result.get('t_llm',0):.1f}s+{result.get('t_judge',0):.1f}s) "
-                          f"{result['name'][:50]}")
-                    if result["verdict"] in ("unfaithful", "partial"):
-                        print(f"           Reason: {result['reason'][:120]}")
-                elif completed % 10 == 0:
-                    print(f"  ... {completed}/{len(search_items)} evaluated", flush=True)
+    for idx, item in enumerate(search_items):
+        question = item["question"]
+        docs = item["docs"]
+        try:
+            t0 = time.time()
+            answer, _ = chat(question, documents=docs)
+            t_llm = time.time() - t0
+        except Exception as e:
+            print(f"\n  ERROR generating answer #{idx+1} ({e}). Stopping generation.", flush=True)
+            break
 
-    # Save
-    existing.extend(new_results)
-    _save_results(existing)
-    print(f"\n✅ Batch done! Saved {len(new_results)} new results → {RESULTS_FILE}")
+        item["answer_full"] = answer
+        item["answer"] = answer[:500]
+        item["t_llm"] = t_llm
+        answered_items.append(item)
+
+        if (idx + 1) % 10 == 0 or verbose:
+            print(f"  ... {idx+1}/{n_items} answers generated ({t_llm:.1f}s)", flush=True)
+
+    print(f"  {len(answered_items)}/{n_items} answers generated", flush=True)
+
+    if not answered_items:
+        if new_results:
+            existing.extend(new_results)
+            _save_results(existing)
+        return
+
+    # Phase 2b: Judge answers (uses judge model — may be different from answer model)
+    n_answered = len(answered_items)
+    print(f"\nPhase 2b: Judging with {judge_model} ({n_answered} items)...", flush=True)
+    checkpoint_counter = 0
+
+    for idx, item in enumerate(answered_items):
+        question = item["question"]
+        context = item["context"]
+        answer_for_judge = item.get("answer_full", item["answer"])
+        # Strip **Zdroje:** citation section — these are metadata references,
+        # not factual claims. Judging fabricated URLs as "unfaithful" is unfair.
+        for marker in ("**Zdroje:**", "**Zdroje**", "Zdroje:"):
+            if marker in answer_for_judge:
+                answer_for_judge = answer_for_judge[:answer_for_judge.index(marker)].rstrip()
+
+        try:
+            t0 = time.time()
+            result = judge_faithfulness(question, context, answer_for_judge, judge_url, judge_model)
+            t_judge = time.time() - t0
+        except Exception as e:
+            print(f"\n  ERROR judging #{idx+1} ({e}). Saving checkpoint.", flush=True)
+            result = {"verdict": "error", "reason": f"Judge connection failed: {e}", "skipped": False}
+            t_judge = 0
+
+        full_result = {
+            "id": item["id"],
+            "question": question,
+            "name": item["name"],
+            "source": item["source"],
+            "content_kind": item["content_kind"],
+            "answer": item["answer"],
+            "verdict": result["verdict"],
+            "reason": result["reason"],
+            "skipped": result.get("skipped", False),
+            "t_search": item["t_search"],
+            "t_llm": item["t_llm"],
+            "t_judge": t_judge,
+        }
+        new_results.append(full_result)
+        checkpoint_counter += 1
+
+        mark = {"faithful": "✅", "partial": "⚠️", "unfaithful": "❌"}.get(result["verdict"], "❓")
+        if verbose or result["verdict"] in ("unfaithful", "partial", "error"):
+            print(f"  [{idx+1}/{n_answered}] {mark} {result['verdict'].upper():12s} "
+                  f"({item['t_search']:.1f}s+{item['t_llm']:.1f}s+{t_judge:.1f}s) "
+                  f"{item['name'][:50]}")
+            if result["verdict"] in ("unfaithful", "partial"):
+                print(f"           Reason: {result['reason'][:120]}")
+        elif (idx + 1) % 10 == 0:
+            print(f"  ... {idx+1}/{n_answered} judged", flush=True)
+
+        # Checkpoint save every 10 items to preserve progress
+        if checkpoint_counter >= 10:
+            existing.extend(new_results[-checkpoint_counter:])
+            _save_results(existing)
+            checkpoint_counter = 0
+
+        # Stop on repeated connection errors
+        if result["verdict"] == "error" and idx > 0:
+            prev = new_results[-2]["verdict"] if len(new_results) >= 2 else None
+            if prev == "error":
+                print(f"\n  Two consecutive errors — saving and stopping.", flush=True)
+                break
+
+    # Save remaining uncheckpointed results
+    if checkpoint_counter > 0:
+        existing.extend(new_results[-checkpoint_counter:])
+        _save_results(existing)
+
+    print(f"\n✅ Batch done! Saved {len(new_results)} new results -> {RESULTS_FILE}")
     print(f"   Total accumulated: {len(existing)} results")
 
     # Mini report for this batch

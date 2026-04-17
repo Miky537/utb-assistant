@@ -49,6 +49,7 @@ def expand_query(query: str) -> str:
                 "model": OLLAMA_MODEL,
                 "prompt": prompt,
                 "stream": False,
+                "think": False,
                 "options": {"temperature": 0, "num_predict": EXPAND_QUERY_MAX_TOKENS, "stop": ["\n", "Dotaz:"]}
             },
             timeout=EXPAND_QUERY_TIMEOUT
@@ -92,6 +93,7 @@ def rewrite_query(query: str) -> str:
                 "model": OLLAMA_MODEL,
                 "prompt": prompt,
                 "stream": False,
+                "think": False,
                 "options": {"temperature": 0.1, "num_predict": REWRITE_QUERY_MAX_TOKENS, "stop": ["\n", "Vstup:"]}
             },
             timeout=REWRITE_QUERY_TIMEOUT

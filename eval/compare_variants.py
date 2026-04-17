@@ -37,6 +37,8 @@ def main():
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
     parser.add_argument("--disable", default="",
                         help="Comma-separated heuristic names to disable on the heuristic path (ablation)")
+    parser.add_argument("--skip-baseline", action="store_true",
+                        help="Skip baseline runs (heuristic-only, for multi-model comparison)")
     args = parser.parse_args()
 
     disabled = frozenset(n.strip() for n in args.disable.split(",") if n.strip())
@@ -72,21 +74,28 @@ def main():
         h_para = run_paraphrase_eval(verbose=args.verbose, search_fn=heuristic_fn)
         print(f"  Done in {time.time()-t0:.0f}s")
 
-        print("\n[baseline] Running paraphrase evaluation...")
-        t0 = time.time()
-        b_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
-        print(f"  Done in {time.time()-t0:.0f}s")
-
-        full_report += print_comparison_report(h_para, b_para, f"PARAPHRASE: {heuristic_label} vs baseline")
-
-        if args.rewrite:
-            print("\n[rewrite] Running paraphrase evaluation...")
+        if args.skip_baseline:
+            # Heuristic-only mode: emit parseable summary without baseline
+            h_pct = h_para.get("pct", 0)
+            print(f"\nCOMPARISON: PARAPHRASE: {heuristic_label} (heuristic-only)")
+            print(f"{'Overall':<20} {h_pct:>11.1f}%")
+            full_report += f"\nPARAPHRASE heuristic-only: {h_pct:.1f}%\n"
+        else:
+            print("\n[baseline] Running paraphrase evaluation...")
             t0 = time.time()
-            r_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_rewrite)
+            b_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
             print(f"  Done in {time.time()-t0:.0f}s")
 
-            full_report += "\n" + print_comparison_report(b_para, r_para, "PARAPHRASE: baseline vs rewrite")
-            full_report += "\n" + print_comparison_report(h_para, r_para, "PARAPHRASE: heuristic vs rewrite")
+            full_report += print_comparison_report(h_para, b_para, f"PARAPHRASE: {heuristic_label} vs baseline")
+
+            if args.rewrite:
+                print("\n[rewrite] Running paraphrase evaluation...")
+                t0 = time.time()
+                r_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_rewrite)
+                print(f"  Done in {time.time()-t0:.0f}s")
+
+                full_report += "\n" + print_comparison_report(b_para, r_para, "PARAPHRASE: baseline vs rewrite")
+                full_report += "\n" + print_comparison_report(h_para, r_para, "PARAPHRASE: heuristic vs rewrite")
 
     if run_synth:
         print(f"\n[{heuristic_label}] Running synthetic recall evaluation...")
@@ -94,21 +103,27 @@ def main():
         h_synth = run_synthetic_eval(verbose=args.verbose, search_fn=heuristic_fn)
         print(f"  Done in {time.time()-t0:.0f}s")
 
-        print("\n[baseline] Running synthetic recall evaluation...")
-        t0 = time.time()
-        b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
-        print(f"  Done in {time.time()-t0:.0f}s")
-
-        full_report += "\n" + print_comparison_report(h_synth, b_synth, f"SYNTHETIC: {heuristic_label} vs baseline")
-
-        if args.rewrite:
-            print("\n[rewrite] Running synthetic recall evaluation...")
+        if args.skip_baseline:
+            h_pct = h_synth.get("pct", 0)
+            print(f"\nCOMPARISON: SYNTHETIC: {heuristic_label} (heuristic-only)")
+            print(f"{'Overall':<20} {h_pct:>11.1f}%")
+            full_report += f"\nSYNTHETIC heuristic-only: {h_pct:.1f}%\n"
+        else:
+            print("\n[baseline] Running synthetic recall evaluation...")
             t0 = time.time()
-            r_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_rewrite)
+            b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
             print(f"  Done in {time.time()-t0:.0f}s")
 
-            full_report += "\n" + print_comparison_report(b_synth, r_synth, "SYNTHETIC: baseline vs rewrite")
-            full_report += "\n" + print_comparison_report(h_synth, r_synth, "SYNTHETIC: heuristic vs rewrite")
+            full_report += "\n" + print_comparison_report(h_synth, b_synth, f"SYNTHETIC: {heuristic_label} vs baseline")
+
+            if args.rewrite:
+                print("\n[rewrite] Running synthetic recall evaluation...")
+                t0 = time.time()
+                r_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_rewrite)
+                print(f"  Done in {time.time()-t0:.0f}s")
+
+                full_report += "\n" + print_comparison_report(b_synth, r_synth, "SYNTHETIC: baseline vs rewrite")
+                full_report += "\n" + print_comparison_report(h_synth, r_synth, "SYNTHETIC: heuristic vs rewrite")
 
     if args.log and full_report:
         os.makedirs(LOG_DIR, exist_ok=True)

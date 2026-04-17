@@ -84,7 +84,11 @@ ADMIN_RERANK_CAP     = 30    # upper cap for admin-query reranking pool
 # =============================================================================
 
 OLLAMA_DEFAULT_URL   = "http://10.5.32.17:11434/api/generate"
+OLLAMA_TUNNEL_URL    = "https://wiring-earlier-musician-quiz.trycloudflare.com/api/generate"
 OLLAMA_DEFAULT_MODEL = "llama3.1:latest"
+OLLAMA_JUDGE_MODEL_DEFAULT = "qwen3:14b"
+JUDGE_CONTEXT_CHARS  = 30000  # chars of context passed to faithfulness judge (must fit in num_ctx 16384)
+OLLAMA_COMPARE_MODELS = ["llama3.1:8b", "gemma3:4b", "qwen3.5:4b", "phi4-mini:latest", "qwen3:14b"]
 EXPAND_QUERY_TIMEOUT = 5     # seconds – max wait for query expansion LLM call
 EXPAND_QUERY_MAX_TOKENS = 60 # num_predict for query expansion
 REWRITE_QUERY_TIMEOUT = 8    # seconds – max wait for full query rewrite LLM call

@@ -207,7 +207,7 @@ else:
         _warmup_resp = requests.post(
             OLLAMA_URL,
             json={"model": OLLAMA_MODEL, "prompt": "Hi", "stream": False,
-                  "options": {"num_predict": 1}},
+                  "think": False, "options": {"num_predict": 1}},
             timeout=30,
         )
         if _warmup_resp.status_code == 200:
@@ -481,7 +481,8 @@ ZÁSADY:
    Nekombinuj, nezaokrouhluj a nepřepočítávej data.
 6. Pokud je odpověď seznam (např. předměty), vypiš položky přesně tak jak jsou v kontextu.
 7. Historické informace ignoruj, pokud je v kontextu uveden aktuální stav.
-8. Neodpovídej na základě slabých nebo nejasných důkazů. Raději řekni, že nemáš dost informací."""
+8. Neodpovídej na základě slabých nebo nejasných důkazů. Raději řekni, že nemáš dost informací.
+9. Pokud si nejsi jistý nebo informace není v kontextu explicitně uvedena, řekni že nemáš dostatek informací. Nikdy nedoplňuj vlastní znalosti."""
 
     low_confidence_note = (
         "\n[POZNÁMKA: Relevance nalezeného kontextu je nízká. "
@@ -510,6 +511,7 @@ Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
         "model": OLLAMA_MODEL,
         "messages": messages,
         "stream": stream,
+        "think": False,
         "options": {
             "temperature": 0.1,
             "num_predict": 1200,
