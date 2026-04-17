@@ -19,86 +19,86 @@ When the answer is not supported by retrieved context, the chatbot returns:
 
 | Source | Format | Location |
 | --- | --- | --- |
-| FAI web content export | JSON | `fai_analysis_output/usable_content.json` |
-| PDF URL list | text | `fai_analysis_output/pdf_urls.txt` |
-| Downloaded PDF documents | PDF | `downloaded_pdfs/` |
-| Study programme overview from UTB | HTML scrape | `scrape_programs.py` |
+| FAI web content export | JSON | `backend/data/scraped/usable_content.json` |
+| PDF URL list | text | `backend/data/scraped/pdf_urls.txt` |
+| Downloaded PDF documents | PDF | `backend/data/downloaded_pdfs/` |
+| Study programme overview from UTB | HTML scrape | `backend/ingest/scrape_programs.py` |
 
 Indexed web content types: `page`, `post`, `contacts`, `mdocs-posts`.
 
 ## Current Architecture
 
 ```text
-usable_content.json + downloaded_pdfs/ + scraped study programs
+backend/data/scraped/usable_content.json + backend/data/downloaded_pdfs/ + scraped study programs
         |
         v
-update_pipeline.py
+backend/ingest/update_pipeline.py
   - loads web content and PDFs
   - incremental comparison via content hashes
   - text cleaning and chunking
   - PDF table and calendar event extraction
-  - dense embeddings + sparse BM25 embeddings
+  - dense embeddings (BGE-M3 via remote API) + sparse BM25 embeddings
         |
         v
-Qdrant (`fai_utb`)
+Qdrant (`fai_utb_bge`)
   - local storage (`qdrant_database/`) or remote server via `QDRANT_URL`
   - hybrid retrieval via dense + sparse + RRF fusion
         |
         v
-config.py
+backend/config.py
   - shared model initialization, Qdrant client and global state
         |
-        +--> intent.py
+        +--> backend/intent.py
         |     query intent detection, programme/year extraction, synonyms and BM25 normalization
         |
-        +--> authority.py
+        +--> backend/authority.py
         |     authoritative pages, cache, ranking and result pinning
         |
-        +--> search.py
+        +--> backend/search.py
         |     hybrid search, reranking, diversity capping and authority injection
         |
         v
-rag_chatbot.py
+backend/rag_chatbot.py
   - context formatting
   - Ollama LLM query
-  - CLI chat loop
+  - Streamlit UI
 ```
 
 ## Main Files
 
-### `rag_chatbot.py`
+### `backend/rag_chatbot.py`
 
-Main CLI chatbot.
+Streamlit chatbot UI.
 
 - initializes authority cache
 - checks Ollama server availability
-- calls retrieval via `search.py`
+- calls retrieval via `backend/search.py`
 - assembles context and streams LLM response
 
 Run:
 
 ```bash
-python rag_chatbot.py
+streamlit run backend/rag_chatbot.py
 ```
 
-### `update_pipeline.py`
+### `backend/ingest/update_pipeline.py`
 
 Main ingest pipeline for Qdrant.
 
-- reads `fai_analysis_output/usable_content.json`
-- loads PDFs from `downloaded_pdfs/`
+- reads `backend/data/scraped/usable_content.json`
+- loads PDFs from `backend/data/downloaded_pdfs/`
 - supports incremental update and full rebuild
-- automatically includes scraped study programmes from `scrape_programs.py`
+- automatically includes scraped study programmes from `backend/ingest/scrape_programs.py`
 
 Run:
 
 ```bash
-python update_pipeline.py
-python update_pipeline.py --reset
-python update_pipeline.py --content fai_analysis_output/usable_content.json --pdfs downloaded_pdfs
+python backend/ingest/update_pipeline.py
+python backend/ingest/update_pipeline.py --reset
+python backend/ingest/update_pipeline.py --content backend/data/scraped/usable_content.json --pdfs backend/data/downloaded_pdfs
 ```
 
-### `config.py`
+### `backend/config.py`
 
 Shared configuration and startup:
 
@@ -107,7 +107,7 @@ Shared configuration and startup:
 - Qdrant connection
 - shared utilities for other modules
 
-### `search.py`
+### `backend/search.py`
 
 Retrieval layer:
 
@@ -117,7 +117,7 @@ Retrieval layer:
 - cross-encoder reranking
 - result diversity capping and authority page handling
 
-### `intent.py`
+### `backend/intent.py`
 
 Query heuristics and normalization:
 
@@ -126,7 +126,7 @@ Query heuristics and normalization:
 - BM25 query normalization
 - query type detection (contacts, office hours, schedule, etc.)
 
-### `authority.py`
+### `backend/authority.py`
 
 Authoritative source rules:
 
@@ -138,40 +138,38 @@ Authoritative source rules:
 
 Cache is stored in `.authority_cache.json`.
 
-### `scrape_programs.py`
+### `backend/ingest/scrape_programs.py`
 
 Study programme scraper from the UTB website. Called automatically by the pipeline, but can also run standalone:
 
 ```bash
-python scrape_programs.py
-python scrape_programs.py --json
+python backend/ingest/scrape_programs.py
+python backend/ingest/scrape_programs.py --json
 ```
 
-### Refactor Helper Modules
+### Refactor Helper Modules (backend/ingest/)
 
-The repo contains smaller modules extracted from the pipeline:
+Smaller modules that make up the ingest pipeline:
 
-- `text_utils.py` — text cleaning, chunking, date/calendar parsing, contact parsing, language detection
-- `pdf_extraction.py` — PDF text/table extraction, formatting, caching
-- `chunking.py` — document chunk building with metadata
-
-These modules contain the logic that was previously inlined in `update_pipeline.py`.
+- `backend/ingest/text_utils.py` — text cleaning, chunking, date/calendar parsing, contact parsing, language detection
+- `backend/ingest/pdf_extraction.py` — PDF text/table extraction, formatting, caching
+- `backend/ingest/chunking.py` — document chunk building with metadata
 
 ## Tools and Diagnostics
 
-Helper scripts are in `tools/`:
+Helper scripts are in `backend/tools/`:
 
-- `tools/download_pdfs.py` — download PDFs from `fai_analysis_output/pdf_urls.txt`
-- `tools/clean_pdfs.py` — clean PDF cache files
-- `tools/clean_database.py` — rebuild a clean Qdrant database
-- `tools/diagnose_query.py` — detailed diagnostics for a specific query
-- `tools/json_statistics.py` — statistics on the web content export
-- `tools/test_calendar_parser.py` — quick test of the academic calendar parser
+- `backend/tools/download_pdfs.py` — download PDFs from the scraped URL list
+- `backend/tools/clean_pdfs.py` — clean PDF cache files
+- `backend/tools/clean_database.py` — rebuild a clean Qdrant database
+- `backend/tools/diagnose_query.py` — detailed diagnostics for a specific query
+- `backend/tools/json_statistics.py` — statistics on the web content export
+- `backend/tools/test_calendar_parser.py` — quick test of the academic calendar parser
 
 Download PDFs:
 
 ```bash
-python tools/download_pdfs.py
+python backend/tools/download_pdfs.py
 ```
 
 ## Testing
@@ -179,16 +177,16 @@ python tools/download_pdfs.py
 The repo does not use a standard `pytest` suite as the main entry point. The primary regression check is:
 
 ```bash
-python test_retrieval.py
+python backend/tests/test_retrieval.py
 ```
 
 CLI flags:
 
 ```bash
-python test_retrieval.py              # default: retrieval + LLM checks + log output
-python test_retrieval.py --no-full    # retrieval only, no LLM validation
-python test_retrieval.py --test SWI   # only tests whose name contains "SWI"
-python test_retrieval.py --no-log     # skip writing to test_logs/
+python backend/tests/test_retrieval.py              # default: retrieval + LLM checks + log output
+python backend/tests/test_retrieval.py --no-full    # retrieval only, no LLM validation
+python backend/tests/test_retrieval.py --test SWI   # only tests whose name contains "SWI"
+python backend/tests/test_retrieval.py --no-log     # skip writing to test_logs/
 ```
 
 Test run results are saved to `test_logs/`.
@@ -225,7 +223,7 @@ Test run results are saved to `test_logs/`.
 
 ### Pipeline arguments
 
-`update_pipeline.py` supports:
+`backend/ingest/update_pipeline.py` supports:
 
 - `--content` — path to `usable_content.json`
 - `--pdfs` — path to the PDF folder
@@ -271,49 +269,45 @@ Then set `QDRANT_URL=http://localhost:6333`.
 docker compose up -d
 
 # 2. Download new PDF files
-python tools/download_pdfs.py
+python backend/tools/download_pdfs.py
 
 # 3. Update / build the index
-python update_pipeline.py
+python backend/ingest/update_pipeline.py
 
-# 4. Start the chatbot
-python rag_chatbot.py
+# 4. Start the chatbot (Streamlit)
+streamlit run backend/rag_chatbot.py
 
 # 5. Verify retrieval
-python test_retrieval.py --no-full
+python backend/tests/test_retrieval.py --no-full
 ```
 
 ## Project Structure
 
 ```text
 AI asistent UTB/
-|-- rag_chatbot.py
-|-- update_pipeline.py
-|-- config.py
-|-- search.py
-|-- intent.py
-|-- authority.py
-|-- text_utils.py
-|-- pdf_extraction.py
-|-- chunking.py
-|-- scrape_programs.py
-|-- test_retrieval.py
+|-- backend/
+|   |-- rag_chatbot.py                # Streamlit UI + LLM generation (entry)
+|   |-- search.py, intent.py, authority.py, config.py, constants.py, bge_client.py
+|   |-- ingest/                       # doc processing + indexing pipeline
+|   |   |-- text_utils.py, pdf_extraction.py, chunking.py
+|   |   |-- update_pipeline.py
+|   |   `-- scrape_programs.py
+|   |-- tests/
+|   |   `-- test_retrieval.py
+|   |-- tools/                        # maintenance skripty
+|   |-- eval/                         # eval framework + datasety (paraphrases, synthetic, faithfulness)
+|   |-- data/                         # gitignored, velká data
+|   |   |-- downloaded_pdfs/
+|   |   `-- scraped/                  # usable_content.json, pdf_urls.txt
+|   |-- docs/                         # Architecture.md, EVAL_RESULTS.md, IMPROVEMENTS_PLAN.md, TODO.md
+|   `-- archive/                      # revertované experimenty (gitignored)
+|-- frontend/                         # placeholder pro budoucí frontend
+|-- test_logs/                        # audit trail pro EVAL_RESULTS.md (gitignored)
 |-- docker-compose.yml
 |-- .authority_cache.json
-|-- fai_analysis_output/
-|   |-- usable_content.json
-|   `-- pdf_urls.txt
-|-- downloaded_pdfs/
-|-- qdrant_database/
-|-- test_logs/
-|-- tools/
-|   |-- download_pdfs.py
-|   |-- clean_database.py
-|   |-- clean_pdfs.py
-|   |-- diagnose_query.py
-|   |-- json_statistics.py
-|   `-- test_calendar_parser.py
-`-- utb assistent.drawio
+|-- .env
+|-- CLAUDE.md
+`-- README.md
 ```
 
 ## Notes

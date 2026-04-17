@@ -1,0 +1,749 @@
+#!/usr/bin/env python3
+"""
+RAG Chatbot pro FAI UTB.
+Propojuje Ollama (lokální LLM) s Qdrant (vektorová databáze, hybrid search).
+
+Použití:
+    python rag_chatbot.py
+
+Požadavky:
+    pip install qdrant-client[fastembed] sentence-transformers requests
+    + běžící Ollama (ollama serve)
+"""
+
+import os
+import sys
+import time
+import unicodedata
+
+# Ensure repo root on sys.path so "from backend.X import Y" resolves when
+# this file is launched directly (e.g. `streamlit run backend/rag_chatbot.py`).
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)))
+
+import requests
+
+# Import shared config and models
+from backend.config import (
+    OLLAMA_URL, OLLAMA_MODEL, MIN_CE_RELEVANCE, MIN_CE_REJECT,
+    MAX_CONTEXT_CHARS,
+    _FAI_PROGRAMS,
+    _CACHED_STUDY_OFFICE_POINTS, _CACHED_ADMISSIONS_POINTS,
+    _CACHED_PROGRAM_POINTS, _CACHED_ACADEMIC_CALENDAR_POINTS,
+    _CACHED_STUDY_RULES_POINTS,
+    _startup_t0,
+)
+
+# Import intent detection
+from backend.intent import (
+    _query_asks_subject_list, _query_program, _query_degree_level,
+)
+
+# Import authority cache initialization
+from backend.authority import _init_authority_cache
+
+# Import search
+from backend.search import search_documents
+
+
+# =============================================================================
+# OLLAMA DIAGNOSTICS
+# =============================================================================
+
+# Build the /api/tags URL from the configured Ollama endpoint
+def _ollama_tags_url() -> str:
+    if "/api/generate" in OLLAMA_URL:
+        return OLLAMA_URL.replace("/api/generate", "/api/tags")
+    return OLLAMA_URL.rstrip("/") + "/api/tags"
+
+
+# Build the /api/chat URL from the configured Ollama endpoint
+def _ollama_chat_url() -> str:
+    if "/api/generate" in OLLAMA_URL:
+        return OLLAMA_URL.replace("/api/generate", "/api/chat")
+    return OLLAMA_URL.rstrip("/") + "/api/chat"
+
+
+# Extract model names from the /api/tags response
+def _available_ollama_models(tags_payload: dict) -> list[str]:
+    models = []
+    for item in tags_payload.get("models", []) or []:
+        name = str(item.get("name", "")).strip()
+        if name:
+            models.append(name)
+    return models
+
+
+# Format a list of model names for display, truncating if too many
+def _format_model_list(model_names: list[str], max_items: int = 6) -> str:
+    if not model_names:
+        return "žádné modely"
+    shown = ", ".join(model_names[:max_items])
+    if len(model_names) > max_items:
+        shown += f", ... (+{len(model_names) - max_items} dalších)"
+    return shown
+
+
+# Get the error message from an Ollama API error response
+def _extract_ollama_error(response: requests.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return response.text[:200].strip()
+    error = str(payload.get("error", "")).strip()
+    if error:
+        return error
+    return str(payload)[:200]
+
+
+# Format a user-friendly error message from an Ollama API failure
+def _format_ollama_api_error(response: requests.Response) -> str:
+    error_text = _extract_ollama_error(response)
+    error_lower = error_text.lower()
+    if "model" in error_lower and "not found" in error_lower:
+        return (
+            f"❌ Model '{OLLAMA_MODEL}' na Ollama serveru neexistuje. "
+            f"Zkontroluj nastavení OLLAMA_MODEL nebo dostupné modely na serveru."
+        )
+    return f"Chyba API: {response.status_code} — {error_text}"
+
+
+# Check if the Ollama server is reachable and the configured model is available
+def _check_ollama_status(timeout: float = 3.0) -> dict:
+    tags_url = _ollama_tags_url()
+    try:
+        response = requests.get(tags_url, timeout=timeout)
+    except requests.exceptions.ConnectionError as exc:
+        return {
+            "reachable": False,
+            "reason": "connection",
+            "message": f"Nelze se připojit na {tags_url} ({exc})",
+            "models": [],
+            "model_available": False,
+        }
+    except requests.exceptions.Timeout:
+        return {
+            "reachable": False,
+            "reason": "timeout",
+            "message": f"Timeout při spojení s {tags_url}",
+            "models": [],
+            "model_available": False,
+        }
+    except requests.exceptions.RequestException as exc:
+        return {
+            "reachable": False,
+            "reason": "request_error",
+            "message": f"Chyba komunikace s {tags_url}: {exc}",
+            "models": [],
+            "model_available": False,
+        }
+
+    if response.status_code != 200:
+        return {
+            "reachable": False,
+            "reason": "http_error",
+            "message": f"LLM server odpověděl HTTP {response.status_code}: {_extract_ollama_error(response)}",
+            "models": [],
+            "model_available": False,
+        }
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        return {
+            "reachable": False,
+            "reason": "invalid_json",
+            "message": f"LLM server vrátil neplatnou odpověď z /api/tags ({exc})",
+            "models": [],
+            "model_available": False,
+        }
+
+    models = _available_ollama_models(payload)
+    return {
+        "reachable": True,
+        "reason": "ok",
+        "message": "LLM server dostupný",
+        "models": models,
+        "model_available": OLLAMA_MODEL in models,
+    }
+
+
+# =============================================================================
+# AUTHORITY CACHE INIT
+# =============================================================================
+
+_t = time.perf_counter()
+print("🔄 Načítám cache autoritativních stránek a studijních programů...")
+(
+    _so, _adm, _prg, _cal, _sr, _prg_names,
+) = _init_authority_cache()
+
+# Populate the mutable global lists in config so all modules see the data
+_CACHED_STUDY_OFFICE_POINTS.clear()
+_CACHED_STUDY_OFFICE_POINTS.extend(_so)
+_CACHED_ADMISSIONS_POINTS.clear()
+_CACHED_ADMISSIONS_POINTS.extend(_adm)
+_CACHED_PROGRAM_POINTS.clear()
+_CACHED_PROGRAM_POINTS.extend(_prg)
+_CACHED_ACADEMIC_CALENDAR_POINTS.clear()
+_CACHED_ACADEMIC_CALENDAR_POINTS.extend(_cal)
+_CACHED_STUDY_RULES_POINTS.clear()
+_CACHED_STUDY_RULES_POINTS.extend(_sr)
+_FAI_PROGRAMS.clear()
+_FAI_PROGRAMS.extend(_prg_names)
+
+print(f"✅ Cache připravena ({len(_FAI_PROGRAMS)} studijních programů)  ⏱ {time.perf_counter()-_t:.1f}s")
+print(f"🚀 Celková inicializace: {time.perf_counter()-_startup_t0:.1f}s")
+
+# LLM connectivity check & warm-up
+_t = time.perf_counter()
+print(f"🔄 Testuji připojení k LLM ({OLLAMA_URL})...")
+_ollama_status = _check_ollama_status()
+if not _ollama_status["reachable"]:
+    print(f"❌ LLM NEDOSTUPNÝ ({_ollama_status['message']})  ⏱ {time.perf_counter()-_t:.2f}s")
+    print("   → Odpovídání nebude fungovat. Zkontroluj VPN, endpoint a Ollama server.\n")
+elif not _ollama_status["model_available"]:
+    print(f"⚠️  LLM server dostupný, ale model '{OLLAMA_MODEL}' nebyl nalezen  ⏱ {time.perf_counter()-_t:.2f}s")
+    print(f"   → Dostupné modely: {_format_model_list(_ollama_status['models'])}\n")
+else:
+    print(f"✅ LLM dostupný a model '{OLLAMA_MODEL}' existuje  ⏱ {time.perf_counter()-_t:.2f}s\n")
+    _t = time.perf_counter()
+    print(f"🔄 Zahřívám LLM model ({OLLAMA_MODEL})...")
+    try:
+        _warmup_resp = requests.post(
+            OLLAMA_URL,
+            json={"model": OLLAMA_MODEL, "prompt": "Hi", "stream": False,
+                  "think": False, "options": {"num_predict": 1}},
+            timeout=30,
+        )
+        if _warmup_resp.status_code == 200:
+            print(f"   ✅ Model připraven  ⏱ {time.perf_counter()-_t:.1f}s\n")
+        else:
+            print(f"   ⚠️  Warm-up selhal ({_format_ollama_api_error(_warmup_resp)})\n")
+    except Exception as _we:
+        print(f"   ⚠️  Warm-up selhal ({_we}) — první dotaz může být pomalejší\n")
+
+
+# =============================================================================
+# CONTEXT FORMATTING
+# =============================================================================
+
+# Remove near-duplicate chunks so the LLM sees diverse context, not 10 copies of the same text
+_SAME_SOURCE_DEDUP_THRESHOLD = 0.50
+
+def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 0.85) -> list[dict]:
+    kept = []
+    kept_word_sets: list[set] = []
+    kept_sources: list[str] = []
+    kept_program_names: set = set()
+    for doc in documents:
+        words = set(doc.get('text', '').lower().split())
+        if not words:
+            kept.append(doc)
+            kept_word_sets.append(words)
+            kept_sources.append('')
+            continue
+        # Study program chunks share a template so word-overlap dedup wrongly
+        # treats distinct programs as duplicates.  Dedup by program name instead
+        # (catches CZ/EN duplicates while keeping different programs).
+        if doc.get('document_kind') == 'study_program':
+            prog = doc.get('program', '')
+            if prog and prog in kept_program_names:
+                continue
+            kept.append(doc)
+            kept_word_sets.append(words)
+            kept_sources.append(doc.get('source', '').split('#')[0])
+            if prog:
+                kept_program_names.add(prog)
+            continue
+        doc_source_base = doc.get('source', '').split('#')[0]
+        is_dup = False
+        for j, prev_words in enumerate(kept_word_sets):
+            if not prev_words:
+                continue
+            # Chunks from the same document (e.g. different pages of one PDF)
+            # cover overlapping content — use a tighter threshold.
+            threshold = similarity_threshold
+            if doc_source_base and doc_source_base == kept_sources[j]:
+                threshold = _SAME_SOURCE_DEDUP_THRESHOLD
+            overlap = len(words & prev_words) / min(len(words), len(prev_words))
+            if overlap >= threshold:
+                is_dup = True
+                break
+        if not is_dup:
+            kept.append(doc)
+            kept_word_sets.append(words)
+            kept_sources.append(doc_source_base)
+    return kept
+
+
+# Extract the structured header (before the first blank line) from program text
+def _program_header(text: str) -> str:
+    for idx, ch in enumerate(text):
+        if ch == '\n' and idx + 1 < len(text) and text[idx + 1] == '\n':
+            return text[:idx]
+    return text
+
+
+# Format retrieved documents into a text context for the LLM prompt
+def format_context(documents: list[dict]) -> str:
+    documents = _deduplicate_documents(documents)
+
+    # When many study-program chunks are present (program-list scenario),
+    # merge them into one compact block so the LLM can list every programme
+    # without being overwhelmed by repetitive per-chunk boilerplate.
+    program_docs = [d for d in documents if d.get('document_kind') == 'study_program']
+    if len(program_docs) >= 5:
+        lines = []
+        for d in program_docs:
+            lines.append(_program_header(d.get('text', '')))
+        documents = [d for d in documents if d.get('document_kind') != 'study_program']
+        # Prepend the consolidated list as the first context block
+        documents.insert(0, {
+            'text': '\n\n'.join(lines),
+            'title': 'Přehled studijních programů FAI UTB',
+            'source': '',
+            'source_type': 'web',
+            'url': '',
+            'document_kind': '_merged_program_list',
+        })
+
+    context_parts = []
+    char_budget = MAX_CONTEXT_CHARS
+    doc_num = 0
+    i = 0
+    while i < len(documents):
+        doc = documents[i]
+
+        # Merge consecutive pdf_table_row chunks from the same source
+        if doc.get('content_kind') == 'pdf_table_row' and doc.get('source'):
+            source = doc['source']
+            group = []
+            while i < len(documents) \
+                    and documents[i].get('source') == source \
+                    and documents[i].get('content_kind') == 'pdf_table_row':
+                group.append(documents[i])
+                i += 1
+
+            doc_num += 1
+            source_type = doc.get('source_type', '')
+            type_label  = 'webová stránka' if source_type == 'web' else 'PDF dokument'
+            ref      = doc.get('url') or doc.get('source', '')
+            ref_line = f"\nZdroj ({type_label}): {ref}" if ref else f"\nZdroj ({type_label})"
+            meta_lines = []
+            if doc.get('program'):
+                meta_lines.append(f"Studijní program: {doc['program']}")
+            if doc.get('academic_year'):
+                meta_lines.append(f"Akademický rok: {doc['academic_year']}")
+            meta_block = ''.join(f"\n{l}" for l in meta_lines)
+
+            winter, summer, other = [], [], []
+            for d in group:
+                text = d.get('text', '').strip()
+                if not text:
+                    continue
+                text_lower = text.lower()
+                if 'zimní semestr' in text_lower or 'zimni semestr' in text_lower:
+                    winter.append(text)
+                elif 'letní semestr' in text_lower or 'letni semestr' in text_lower:
+                    summer.append(text)
+                else:
+                    other.append(text)
+
+            # Extract category from table header (e.g. "Povinné předměty")
+            table_header = doc.get('table_header', '')
+            category = ''
+            for kw in ('Povinné předměty', 'Povinně volitelné', 'Volitelné předměty'):
+                if kw.lower() in table_header.lower():
+                    category = kw
+                    break
+
+            parts_list = []
+            if category:
+                parts_list.append(f"\n{category}:")
+            if winter:
+                parts_list.append("\nZimní semestr:")
+                parts_list.append('\n'.join(winter))
+            if summer:
+                parts_list.append("\nLetní semestr:")
+                parts_list.append('\n'.join(summer))
+            if other:
+                if winter or summer:
+                    parts_list.append("\nOstatní:")
+                parts_list.append('\n'.join(other))
+            if not parts_list:
+                continue
+
+            rows_text = '\n'.join(parts_list)
+            part = f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}{rows_text}"
+            char_budget -= len(part)
+            if char_budget < 0 and context_parts:
+                break
+            context_parts.append(part)
+            continue
+
+        # Normal single-chunk document
+        doc_num += 1
+        source_type = doc.get('source_type', '')
+        type_label = 'webová stránka' if source_type == 'web' else 'PDF dokument'
+        ref = doc.get('url') or doc.get('source', '')
+        # Append #page=N for PDFs so the link jumps to the right page
+        if ref and source_type == 'pdf' and doc.get('page_number'):
+            ref = f"{ref}#page={doc['page_number']}"
+        ref_line = f"\nZdroj ({type_label}): {ref}" if ref else f"\nZdroj ({type_label})"
+        meta_lines = []
+        if doc.get('section_heading'):
+            meta_lines.append(f"Sekce: {doc['section_heading']}")
+        # Show chunk position so LLM knows if it's a fragment
+        total = doc.get('total_chunks') or 1
+        idx = doc.get('chunk_index') or 0
+        if total > 1:
+            meta_lines.append(f"Část: {idx + 1}/{total}")
+        if doc.get('program'):
+            meta_lines.append(f"Studijní program: {doc['program']}")
+        if doc.get('academic_year'):
+            meta_lines.append(f"Akademický rok: {doc['academic_year']}")
+        if doc.get('page_number'):
+            meta_lines.append(f"Strana: {doc['page_number']}")
+        if doc.get('table_header'):
+            meta_lines.append(f"Hlavička tabulky: {doc['table_header']}")
+        # Calendar event metadata
+        content_kind = doc.get('content_kind', '')
+        if content_kind == 'calendar_event':
+            if doc.get('date_start'):
+                date_range = doc['date_start']
+                if doc.get('date_end'):
+                    date_range += f" – {doc['date_end']}"
+                meta_lines.append(f"Datum: {date_range}")
+            if doc.get('semester'):
+                sem_label = 'zimní semestr' if doc['semester'] == 'winter' else 'letní semestr'
+                meta_lines.append(f"Semestr: {sem_label}")
+        # Contact info label
+        if content_kind in ('contact_card', 'contact_group'):
+            meta_lines.append("Typ: kontaktní informace")
+        if doc.get('page_category'):
+            meta_lines.append(f"Kategorie: {doc['page_category']}")
+        date_val = (doc.get('modified_at') or doc.get('published_at') or '')[:10]
+        if date_val:
+            meta_lines.append(f"Aktualizováno: {date_val}")
+        meta_block = ''.join(f"\n{line}" for line in meta_lines)
+        part = f"[Zdroj]\nNázev: {doc['title']}{ref_line}{meta_block}\n{doc['text']}"
+        char_budget -= len(part)
+        if char_budget < 0 and context_parts:
+            break
+        context_parts.append(part)
+        i += 1
+
+    return "\n\n".join(context_parts)
+
+
+# =============================================================================
+# CONVERSATION HISTORY
+# =============================================================================
+
+MAX_HISTORY = 3
+
+_CZECH_QUESTION_WORDS = frozenset({
+    'jak', 'kde', 'co', 'kdo', 'kdy', 'kolik', 'jake', 'jaky',
+    'jaka', 'ktery', 'ktera', 'ktere', 'proc', 'cim',
+})
+
+
+def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> str:
+    """If the query looks like a short follow-up, prepend the previous question."""
+    if not history:
+        return user_input
+    words = user_input.lower().split()
+    if len(words) > 6:
+        return user_input
+    stripped = unicodedata.normalize('NFKD', user_input.lower())
+    stripped = ''.join(ch for ch in stripped if not unicodedata.combining(ch))
+    if any(qw in stripped.split() for qw in _CZECH_QUESTION_WORDS):
+        return user_input
+    prev_question = history[-1][0]
+    return f"{prev_question} {user_input}"
+
+
+# =============================================================================
+# LLM INTERFACE
+# =============================================================================
+
+# Send a query to Ollama with context and return the response (supports streaming)
+def ask_ollama(prompt: str, context: str, stream: bool = False,
+               low_confidence: bool = False,
+               history: list[tuple[str, str]] | None = None) -> str:
+
+    system_prompt = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
+
+ZÁSADY:
+1. Odpovídej VÝHRADNĚ na základě poskytnutého kontextu. Nepoužívej vlastní znalosti.
+2. Pokud se dotaz netýká FAI, UTB ani studia (např. počasí, sport, politika), odpověz:
+   "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia."
+3. Pokud odpověď v kontextu není nebo je nejasná, odpověz:
+   "Na tuto otázku nemám v databázi dostatek informací."
+4. Pokud kontext obsahuje data z více studijních programů a uživatel neupřesnil který,
+   zeptej se na upřesnění a vypiš dostupné programy z kontextu.
+5. U otázek na data, termíny a deadliny cituj přesný řádek ze zdroje.
+   Nekombinuj, nezaokrouhluj a nepřepočítávej data.
+6. Pokud je odpověď seznam (např. předměty), vypiš položky přesně tak jak jsou v kontextu.
+7. Historické informace ignoruj, pokud je v kontextu uveden aktuální stav.
+8. Neodpovídej na základě slabých nebo nejasných důkazů. Raději řekni, že nemáš dost informací.
+9. Pokud si nejsi jistý nebo informace není v kontextu explicitně uvedena, řekni že nemáš dostatek informací. Nikdy nedoplňuj vlastní znalosti."""
+
+    low_confidence_note = (
+        "\n[POZNÁMKA: Relevance nalezeného kontextu je nízká. "
+        "Odpověz pouze pokud kontext dotaz jednoznačně zodpovídá, "
+        "jinak řekni že nemáš dostatek informací.]\n"
+        if low_confidence else ""
+    )
+
+    user_message = f"""KONTEXT Z DATABÁZE FAI:
+{context}
+
+---
+DOTAZ: {prompt}
+{low_confidence_note}
+Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
+
+    chat_url = _ollama_chat_url()
+    messages = [{"role": "system", "content": system_prompt}]
+    if history:
+        for prev_q, prev_a in history:
+            messages.append({"role": "user", "content": prev_q})
+            messages.append({"role": "assistant", "content": prev_a})
+    messages.append({"role": "user", "content": user_message})
+
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": messages,
+        "stream": stream,
+        "think": False,
+        "options": {
+            "temperature": 0.1,
+            "num_predict": 1200,
+            "num_ctx": 16384,
+            "top_p": 0.9,
+            "repeat_penalty": 1.1,
+        }
+    }
+
+    try:
+        if stream:
+            import json as _json
+            collected = []
+            _t_stream_start = time.perf_counter()
+            _first_token_time = None
+            with requests.post(chat_url, json=payload, stream=True, timeout=60) as resp:
+                if resp.status_code != 200:
+                    return _format_ollama_api_error(resp)
+                for raw_line in resp.iter_lines():
+                    if not raw_line:
+                        continue
+                    try:
+                        chunk = _json.loads(raw_line)
+                    except ValueError:
+                        continue
+                    token = chunk.get("message", {}).get("content", "")
+                    if token:
+                        if _first_token_time is None:
+                            _first_token_time = time.perf_counter() - _t_stream_start
+                        print(token, end="", flush=True)
+                        collected.append(token)
+                    if chunk.get("done"):
+                        break
+            print()
+            if _first_token_time is not None:
+                print(f"   [⏱ první token: {_first_token_time:.1f}s]")
+            return "".join(collected)
+        else:
+            response = requests.post(chat_url, json=payload, timeout=60)
+            if response.status_code == 200:
+                data = response.json()
+                text = data.get('message', {}).get('content', '').strip()
+                if not text:
+                    err = data.get('error', data)
+                    return f"⚠️ Prázdná odpověď od modelu. Ollama: {err}"
+                return text
+            else:
+                return _format_ollama_api_error(response)
+
+    except requests.exceptions.ConnectionError:
+        return f"❌ Nelze se připojit k Ollama endpointu {chat_url}. Zkontroluj VPN a Ollama server."
+    except requests.exceptions.Timeout:
+        return "❌ Timeout - model odpovídá příliš dlouho"
+    except Exception as e:
+        return f"❌ Chyba: {e}"
+
+
+# =============================================================================
+# SOURCE LINKS
+# =============================================================================
+
+# Build a "Zdroje:" section from the documents used in context
+def _append_source_links(answer: str, documents: list[dict]) -> str:
+    if not documents or answer.startswith("❌") or answer.startswith("⚠️"):
+        return answer
+    sources = []
+    seen_urls = set()
+    for doc in documents:
+        url = doc.get('url') or doc.get('source', '')
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        title = doc.get('title', 'Zdroj')
+        page = doc.get('page_number')
+        if page and doc.get('source_type') == 'pdf':
+            url = f"{url}#page={page}"
+        sources.append(f"- [{title}]({url})")
+    if sources:
+        return answer + "\n\n**Zdroje:**\n" + "\n".join(sources[:5])
+    return answer
+
+
+# =============================================================================
+# CHAT FUNCTION
+# =============================================================================
+
+# Main RAG function: search for relevant docs and generate an LLM answer
+def chat(user_input: str, documents: list[dict] | None = None,
+         history: list[tuple[str, str]] | None = None) -> tuple[str, list[dict]]:
+
+    search_query = _reformulate_followup(user_input, history) if history else user_input
+    if documents is None:
+        documents = search_documents(search_query)
+
+    max_ce = getattr(documents, 'max_ce_score', None)
+    if max_ce is not None and max_ce < MIN_CE_REJECT:
+        return "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.", []
+    if not documents:
+        return "Na tuto otázku nemám v databázi dostatek informací.", []
+
+    low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
+
+    if _query_asks_subject_list(user_input) and not _query_program(user_input):
+        programmes = {d.get('program') for d in documents if d.get('program')}
+        if len(programmes) < 2:
+            programmes = set(_FAI_PROGRAMS)
+        if programmes:
+            prog_list = '\n'.join(f"- {p}" for p in sorted(programmes))
+            return (
+                f"Na FAI existuje více studijních programů. "
+                f"Upřesněte prosím, který program máte na mysli:\n{prog_list}",
+                documents,
+            )
+        return (
+            "Na FAI existuje více studijních programů. "
+            "Upřesněte prosím název studijního programu, který vás zajímá.",
+            documents,
+        )
+
+    context = format_context(documents)
+    answer = ask_ollama(user_input, context, low_confidence=low_confidence, history=history)
+
+    # Append source links to the answer so the user gets references
+    answer = _append_source_links(answer, documents)
+
+    return answer, documents
+
+
+# =============================================================================
+# MAIN LOOP
+# =============================================================================
+
+# Interactive CLI loop: read user questions, search, answer
+def main():
+    print("="*60)
+    print("🎓 FAI UTB Asistent")
+    print("="*60)
+    print("Zeptej se na cokoliv ohledně studia na FAI.")
+    print("Pro ukončení napiš 'quit' nebo 'exit'.\n")
+
+    conversation_history: list[tuple[str, str]] = []
+
+    while True:
+        try:
+            user_input = input("👤 Ty: ").strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\n\n👋 Nashledanou!")
+            break
+
+        if not user_input:
+            continue
+
+        if user_input.lower() in ['quit', 'exit', 'bye', 'konec']:
+            print("\n👋 Nashledanou!")
+            break
+
+        print("\n🔍 Hledám relevantní informace...")
+        _t_query = time.perf_counter()
+
+        recent_history = conversation_history[-MAX_HISTORY:]
+        search_query = _reformulate_followup(user_input, recent_history)
+        if search_query != user_input:
+            print(f"   (reformulováno: {search_query})")
+        documents = search_documents(search_query)
+
+        max_ce = getattr(documents, 'max_ce_score', None)
+        low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
+        if max_ce is not None and max_ce < MIN_CE_REJECT:
+            answer = "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia."
+            sources = []
+            print(f"\n🤖 Asistent: {answer}  (max_ce={max_ce:.2f})")
+        elif not documents:
+            answer = "Na tuto otázku nemám v databázi dostatek informací."
+            sources = []
+            print(f"\n🤖 Asistent: {answer}")
+        elif _query_asks_subject_list(search_query) and not _query_program(search_query):
+            programmes = {d.get('program') for d in documents if d.get('program')}
+            if len(programmes) < 2:
+                programmes = set(_FAI_PROGRAMS)
+            if programmes:
+                prog_list = '\n'.join(f"- {p}" for p in sorted(programmes))
+                answer = (
+                    f"Na FAI existuje více studijních programů. "
+                    f"Upřesněte prosím, který program máte na mysli:\n{prog_list}"
+                )
+                sources = documents
+                print(f"\n🤖 Asistent: {answer}")
+            else:
+                context = format_context(documents)
+                _ctx_chars = len(context)
+                print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")
+                _t = time.perf_counter()
+                print(f"\n🤖 Asistent: ", end="", flush=True)
+                answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence, history=recent_history)
+                if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
+                    print(answer)
+                print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
+                sources = documents
+        else:
+            context = format_context(documents)
+            _ctx_chars = len(context)
+            print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")
+            if os.getenv("DEBUG_CONTEXT"):
+                for _i, _d in enumerate(documents, 1):
+                    _snippet = (_d.get('text') or '')[:120].replace('\n', ' ')
+                    print(f"   [{_i}] {_d.get('title','')[:60]}  |  {_snippet}")
+            _t = time.perf_counter()
+            print(f"\n🤖 Asistent: ", end="", flush=True)
+            answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence, history=recent_history)
+            if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
+                print(answer)
+            print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
+            sources = documents
+
+        conversation_history.append((user_input, answer))
+        print(f"   ⏱ QUERY TOTAL: {time.perf_counter()-_t_query:.2f}s")
+
+        if sources:
+            print("\n📚 Zdroje:")
+            for i, src in enumerate(sources[:5], 1):
+                title = src['title'][:50] + "..." if len(src['title']) > 50 else src['title']
+                print(f"   {i}. {title}")
+                if src['url']:
+                    print(f"      {src['url']}")
+
+        print("\n" + "-"*60 + "\n")
+
+
+if __name__ == '__main__':
+    main()

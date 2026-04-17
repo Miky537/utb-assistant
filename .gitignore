@@ -1,6 +1,11 @@
 # Stažené PDF soubory
 downloaded_pdfs/
 newDownloaded_pdfs/
+backend/data/downloaded_pdfs/
+
+# Scrapovaná data (generovaná z UTB webu)
+fai_analysis_output/
+backend/data/scraped/
 
 # Generované cache a logy
 __pycache__/
@@ -28,13 +33,16 @@ qdrant_storage/
 
 # Velký Elasticsearch export (>50 MB, generovaný ze zdroje)
 utb-fai-*.json
-fai_analysis_output/
 
 # Claude Code nastavení
 .claude/
 
-# Contextual retrieval experiment (contextual_index.py)
+# Contextual retrieval experiment (archivováno v backend/archive/)
 .contextual_checkpoint.json
 contextual_pilot_sources.json
 contextual_descriptions.json
 contextual_descriptions.json.bak
+
+# Archive složka (revertované experimenty) — všechno krom README
+backend/archive/*
+!backend/archive/README.md
