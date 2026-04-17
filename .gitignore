@@ -8,10 +8,14 @@ __pycache__/
 *.cache.txt
 *.cache.json
 .authority_cache.json
+.bge_reindex_checkpoint.json
 pdf_error_info.txt
 *.log
 _retrieval_sweep.txt
 test_logs/
+
+# Claude Code installer (not project code)
+install.cmd
 
 # Konfigurace prostředí (může obsahovat hesla/tokeny)
 .env

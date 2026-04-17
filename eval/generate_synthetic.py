@@ -215,6 +215,7 @@ def generate_qa_from_chunk(chunk: dict, dry_run: bool = False) -> list[dict]:
         "model": OLLAMA_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
+        "think": False,
         "options": {"temperature": 0.5, "num_predict": 400},
     }
 

@@ -1,23 +1,5 @@
 [
   {
-    "id": "syn_f604d493",
-    "question": "Jaké jsou úřední hodiny Inženýrské informatiky v úterý?",
-    "expected_answer": "8:00 - 11:00 a 13:00 - 14:30",
-    "source_chunk_id": "2b487ed0-48ba-530e-b10c-1c830ea5abb3",
-    "source_url": "https://fai.utb.cz/contacts/referentka-studijniho-oddeleni-2/",
-    "source_title": "Referentka studijního oddělení",
-    "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_6e1dbd4c",
-    "question": "Jaký je název oboru v tabulce CRITICAL CARE MEDICINE?",
-    "expected_answer": "",
-    "source_chunk_id": "6ecc4dd4-de8e-549a-b0b9-a9750f8177ce",
-    "source_url": "https://fai.utb.cz/?mdocs-file=34084",
-    "source_title": "# Příloha č. 1 Pravidla pro určení umístění časopisu v příslušném oboru | **CRITICAL CARE MEDICINE** | **EMERGENCY MEDICINE**",
-    "content_kind": "pdf_table_row"
-  },
-  {
     "id": "syn_045c4a65",
     "question": "Jak se nazývá dokument, který uděluje právo účasti na programu Erasmus+?",
     "expected_answer": "Erasmus Charter for Higher Education.",
@@ -45,15 +27,6 @@
     "content_kind": "pdf_page"
   },
   {
-    "id": "syn_5cdd3996",
-    "question": "Jaký je název časopisu s ISSN číslem 2156-342X?",
-    "expected_answer": "IEEE Transactions on Terahertz Science and Technology",
-    "source_chunk_id": "6ac48e2b-7f5a-5c9c-ade2-7bbe003dd743",
-    "source_url": "https://fai.utb.cz/?mdocs-file=3713",
-    "source_title": "Programming and Computer Software 0361-7688 0.9238 | Kybernetes 0368-492X 0.8571 | **JOURNAL OF THE KOREAN PHYSICAL SOCIETY 0374-4884 0.9103**",
-    "content_kind": "pdf_table_row"
-  },
-  {
     "id": "syn_b6b1488d",
     "question": "Jaké jsou povinné předměty zimního semestru programu Applied Informatics in Industrial Automation?",
     "expected_answer": "",
@@ -72,24 +45,6 @@
     "content_kind": "pdf_table_row"
   },
   {
-    "id": "syn_3005674e",
-    "question": "Uzavření všech studijních povinností v letním semestru akademického roku 2021/2022 je kým?",
-    "expected_answer": "1. září 2022.",
-    "source_chunk_id": "02cc8e95-dc66-5cb9-9176-51f6c75ac5f0",
-    "source_url": "https://fai.utb.cz/?mdocs-file=20666",
-    "source_title": "jen UTB ) ve studijních programech bakalářského a magisterského studia na Fakultě | aplikované informatiky (dále jen FAI ) a navazuje na Rozhodnutí rektora č. 10/2021 - | Rámcový časový plán výuky na ",
-    "content_kind": "calendar_event"
-  },
-  {
-    "id": "syn_46d76afb",
-    "question": "Jaké jsou hodiny, kdy je děkanské volno pro studenty prvních ročníků prezenční formy bakalářského studia?",
-    "expected_answer": "",
-    "source_chunk_id": "d425a613-ba02-568e-9783-b18e06a17e82",
-    "source_url": "https://fai.utb.cz/aktuality-akce/dekanske-volno-7-rijna-2022/",
-    "source_title": "Děkanské volno - 7. října 2022",
-    "content_kind": "web_page"
-  },
-  {
     "id": "syn_9760928c",
     "question": "Kdo vyhlašuje děkanské volno?",
     "expected_answer": "",
@@ -105,25 +60,8 @@
     "source_chunk_id": "c66a3815-e078-5e0d-a891-b37c0f1cbdc1",
     "source_url": "https://fai.utb.cz/?mdocs-file=13285",
     "source_title": "Časový plán výuky a akcí spojených s výukou na FAI UTB ve Zlíně",
-    "content_kind": "calendar_event"
-  },
-  {
-    "id": "syn_3f8aedf6",
-    "question": "Kdo je autor článku Hiden APK publikovaného v Hakin9 IT SECURITY MAGAZINU?",
-    "expected_answer": "Ing. Milan Oulehla, Ph.D.",
-    "source_chunk_id": "90692097-7a4b-5f3f-b786-09a2191ad2a6",
-    "source_url": "https://fai.utb.cz/contacts/ing-milan-oulehla-ph-d/",
-    "source_title": "Ing. Milan Oulehla, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_ef494fda",
-    "question": "Jak se jmenuje testovací platforma vytvořená pro výzkum v oblasti bezpečnostních mechanismů distribuční platformy Google Play?",
-    "expected_answer": "neúplná informace",
-    "source_chunk_id": "90692097-7a4b-5f3f-b786-09a2191ad2a6",
-    "source_url": "https://fai.utb.cz/contacts/ing-milan-oulehla-ph-d/",
-    "source_title": "Ing. Milan Oulehla, Ph.D.",
-    "content_kind": "contact_page"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_ed46dbf0",
@@ -133,24 +71,6 @@
     "source_url": "https://fai.utb.cz/contacts/ing-milan-oulehla-ph-d/",
     "source_title": "Ing. Milan Oulehla, Ph.D.",
     "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_0b353c50",
-    "question": "Který student dokončil práci v roce 2015 s názvem Segmentácia obrazu pomocou aktívnych kontúr?",
-    "expected_answer": "",
-    "source_chunk_id": "27e4c600-3830-5c7f-923b-e606ae193a50",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32267",
-    "source_title": "Jméno studenta *Název práce* Studijní program Rok | (obor) | 1 KOZELNICKÝ, L. Simulácia náhodného procesu a Aplikovaná 2009",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_dd541053",
-    "question": "V jakém studijním programu (oboru) absolvoval L. Koželniček svou diplomovou práci v roce 2009?",
-    "expected_answer": "",
-    "source_chunk_id": "27e4c600-3830-5c7f-923b-e606ae193a50",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32267",
-    "source_title": "Jméno studenta *Název práce* Studijní program Rok | (obor) | 1 KOZELNICKÝ, L. Simulácia náhodného procesu a Aplikovaná 2009",
-    "content_kind": "pdf_table_row"
   },
   {
     "id": "syn_f6c7d8ed",
@@ -177,7 +97,8 @@
     "source_chunk_id": "5f0bd5b6-b371-5c73-ba06-c20e8f4aee88",
     "source_url": "https://fai.utb.cz/?mdocs-file=28138",
     "source_title": "**degree programmes in the academic year 2022/23** | **Organizational** **The Faculty of Applied Informatics, Tomas Bata University in Zlín** | **relevance:**",
-    "content_kind": "pdf_page"
+    "content_kind": "pdf_page",
+    "category": "historical"
   },
   {
     "id": "syn_97fcf6a5",
@@ -196,33 +117,6 @@
     "source_url": "https://fai.utb.cz/en/contacts-2/",
     "source_title": "Contacts",
     "content_kind": "contact_group"
-  },
-  {
-    "id": "syn_da96e664",
-    "question": "Od kterého roku se zabýváte tvorbou mobilních a PWA aplikací pro určené k multiplatformnímu použití napříč všemi OS?",
-    "expected_answer": "Od roku 2016",
-    "source_chunk_id": "121b8186-18d0-585b-95a9-b9094248ddbe",
-    "source_url": "https://fai.utb.cz/contacts/ing-jakub-josef-forman/",
-    "source_title": "Ing. Jakub Josef Forman",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_3c4ad83f",
-    "question": "Kdo je autorem článku Virtual Reality in Control z roku 2015?",
-    "expected_answer": "KODYM, O., KEBO, V., STAŠA, P., BENEŠ, F., ŠVUB, J.",
-    "source_chunk_id": "b6251d42-3876-5774-9fb9-88dfb5ca1e30",
-    "source_url": "https://fai.utb.cz/?mdocs-file=33609",
-    "source_title": "*Vnitřní norma Fakulty aplikované informatiky Univerzity Tomáše Bati ve Zlíně*",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_1f9aedd8",
-    "question": "Jaká je cena publikace International Carpathian Control Conference, ICCC 2012?",
-    "expected_answer": "10",
-    "source_chunk_id": "b6251d42-3876-5774-9fb9-88dfb5ca1e30",
-    "source_url": "https://fai.utb.cz/?mdocs-file=33609",
-    "source_title": "*Vnitřní norma Fakulty aplikované informatiky Univerzity Tomáše Bati ve Zlíně*",
-    "content_kind": "pdf_table_row"
   },
   {
     "id": "syn_895951eb",
@@ -258,7 +152,8 @@
     "source_chunk_id": "fadbf772-511c-5ede-8439-e202b8871dab",
     "source_url": "https://fai.utb.cz/?mdocs-file=20455",
     "source_title": "- Směrnice k veřejně vyhlášenému přijímacímu řízení pro bakalářské studijní programy | realizované na Fakultě aplikované informatiky pro akademický rok 2021/2022. Schválena | dne 19. 10. 2020.",
-    "content_kind": "pdf_page"
+    "content_kind": "pdf_page",
+    "category": "historical"
   },
   {
     "id": "syn_3ccbf2be",
@@ -285,15 +180,6 @@
     "source_chunk_id": "1afde31e-e328-5fcd-8a87-15c9077dc4a0",
     "source_url": "https://fai.utb.cz/o-fakulte/mezinarodni-vztahy/partnerske-instituce/erasmus/",
     "source_title": "Erasmus +",
-    "content_kind": "html_table_row"
-  },
-  {
-    "id": "syn_538aa9c7",
-    "question": "Kdo je školitelem (konzultantem) předmětu Systém na podporu výuky žáků základních škol s pomocí AI?",
-    "expected_answer": "doc. Ing. Jiří Vojtěšek, Ph.D.",
-    "source_chunk_id": "ff501682-d4b2-57b5-8cac-337c01aa702f",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/temata-disertacnich-praci/studijni-program-informacni-technologie/",
-    "source_title": "Studijní program Informační technologie",
     "content_kind": "html_table_row"
   },
   {
@@ -360,15 +246,6 @@
     "content_kind": "web_page"
   },
   {
-    "id": "syn_5388cc9b",
-    "question": "Jaký je název instituce v Španělsku?",
-    "expected_answer": "University of Deusto.",
-    "source_chunk_id": "f448ab8b-e92d-5d44-ae81-c196e87892d6",
-    "source_url": "https://fai.utb.cz/o-fakulte/mezinarodni-vztahy/partnerske-instituce/erasmus/",
-    "source_title": "Erasmus +",
-    "content_kind": "html_table_row"
-  },
-  {
     "id": "syn_49bfabe2",
     "question": "Jaký je telefonní kontakt doc. Ing. Martina Sysela, Ph.D.?",
     "expected_answer": "+420 576 035 180",
@@ -378,24 +255,6 @@
     "content_kind": "contact_card"
   },
   {
-    "id": "syn_2d0af738",
-    "question": "Do kterého ročníku se v roce 2022 narodilo nejvíce absolventů studijního oboru Bezpečnostní technologie?",
-    "expected_answer": "",
-    "source_chunk_id": "b12093e0-0534-5547-9843-3b875b12b598",
-    "source_url": "https://fai.utb.cz/?mdocs-file=27829",
-    "source_title": "**Forma Studijní obor** | **přihl. 10 11 20 21 30 71 80 90** | Bezpeĉnostní technologie, P 190 97 93",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_c12b81cd",
-    "question": "Do kdy se ruší konzultační hodiny akademických pracovníků?",
-    "expected_answer": "23. 2. 2022 od 13:00 do 15:00 hodin",
-    "source_chunk_id": "ad1744d9-fa1a-5abc-bb08-5890412ba814",
-    "source_url": "https://fai.utb.cz/aktuality-akce/dekan-vyhlasuje-na-23-2-2022-od-1300-do-1500-hodin-dekanske-volno/",
-    "source_title": "Děkan vyhlašuje na 23. 2. 2022 od 13:00 do 15:00 hodin Děkanské volno",
-    "content_kind": "web_page"
-  },
-  {
     "id": "syn_42eef10b",
     "question": "Kdo vede Doctoral Studies Programme Board?",
     "expected_answer": "prof. Mgr. Roman Jašek, Ph.D., DBA.",
@@ -403,24 +262,6 @@
     "source_url": "https://fai.utb.cz/en/research-and-development/ph-d-studies/doctoral-studies-program-board-information-engineering/doctoral-studies-program-board/",
     "source_title": "Doctoral Studies Programme Board",
     "content_kind": "contact_card"
-  },
-  {
-    "id": "syn_43ce0f50",
-    "question": "Kdo je spoluautorem článku \"Stacked bidirectional and unidirectional LSTM recurrent neural network\"?",
-    "expected_answer": "Jan Kohout, Ludmila Veréšpejová a Pavel Kříž.",
-    "source_chunk_id": "dba193dc-f9d6-5dba-baef-927271a59a79",
-    "source_url": "https://fai.utb.cz/?mdocs-file=29036",
-    "source_title": "[27] KOHOUT, Jan; VEREŠPEJOVÁ, Ludmila; KŘÍŽ, Pavel; ČERVENÁ,",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_57f243dc",
-    "question": "V jakém roce byl článek \"Mask R-CNN\" publikován?",
-    "expected_answer": "2017.",
-    "source_chunk_id": "dba193dc-f9d6-5dba-baef-927271a59a79",
-    "source_url": "https://fai.utb.cz/?mdocs-file=29036",
-    "source_title": "[27] KOHOUT, Jan; VEREŠPEJOVÁ, Ludmila; KŘÍŽ, Pavel; ČERVENÁ,",
-    "content_kind": "pdf_page"
   },
   {
     "id": "syn_ea6223b1",
@@ -450,39 +291,12 @@
     "content_kind": "study_program"
   },
   {
-    "id": "syn_a9172a10",
-    "question": "Jak se jmenuje prof. Hromadova dizertační práce?",
-    "expected_answer": "Technologické aspekty ochrany kritické infrastruktury ČR.",
-    "source_chunk_id": "ced1bff5-ea47-57ff-97cb-6592c9c8daf1",
-    "source_url": "https://fai.utb.cz/contacts/prof-ing-martin-hromada-ph-d/",
-    "source_title": "prof. Ing. Martin Hromada, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
     "id": "syn_37ac8460",
     "question": "Na které fakultě pracuje prof. Hromada jako odborný asistent?",
     "expected_answer": "Fakulta aplikovaná informatiky, Univerzity Tomáše Bati ve Zlíně.",
     "source_chunk_id": "ced1bff5-ea47-57ff-97cb-6592c9c8daf1",
     "source_url": "https://fai.utb.cz/contacts/prof-ing-martin-hromada-ph-d/",
     "source_title": "prof. Ing. Martin Hromada, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_632555fd",
-    "question": "Jaký je název programu GAČR č. 101/06/0920?",
-    "expected_answer": "Vývoj a využití řídicích algoritmů vyšší úrovně pro řízení teplárenských soustav jako nástroje pro snižování cen energií a zlepšování životního prostředí.",
-    "source_chunk_id": "6124e7b1-ff82-5391-9f3b-1beb3916c535",
-    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/akademicti-funkcionari/prodekan-pro-tvurci-cinnost-a-doktorske-studium-zastupce-dekana-v-plnem-rozsahu/",
-    "source_title": "Proděkan pro tvůrčí činnost a doktorské studium, zástupce děkana v plném rozsahu",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_f20f009d",
-    "question": "Kdy skončil projekt GAČR č. 101/01/0345?",
-    "expected_answer": "2003",
-    "source_chunk_id": "6124e7b1-ff82-5391-9f3b-1beb3916c535",
-    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/akademicti-funkcionari/prodekan-pro-tvurci-cinnost-a-doktorske-studium-zastupce-dekana-v-plnem-rozsahu/",
-    "source_title": "Proděkan pro tvůrčí činnost a doktorské studium, zástupce děkana v plném rozsahu",
     "content_kind": "contact_page"
   },
   {
@@ -510,7 +324,8 @@
     "source_chunk_id": "de121a82-7264-5a51-bf6b-80d945de3d10",
     "source_url": "https://fai.utb.cz/?mdocs-file=20666",
     "source_title": "jen UTB ) ve studijních programech bakalářského a magisterského studia na Fakultě | aplikované informatiky (dále jen FAI ) a navazuje na Rozhodnutí rektora č. 10/2021 - | Rámcový časový plán výuky na ",
-    "content_kind": "calendar_event"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_dab4d740",
@@ -547,33 +362,6 @@
     "source_url": "https://www.utb.cz/vyhledavac-oboru/aplikovana-informatika-v-prumyslove-automatizaci-bc/inteligentni-systemy-s-roboty-bc/",
     "source_title": "Studijní program: Inteligentní systémy s roboty — Inteligentní systémy s roboty (Bc.)",
     "content_kind": "study_program"
-  },
-  {
-    "id": "syn_90557b91",
-    "question": "Jak je odborný název docenta Matušů uveden v seznamu publikací?",
-    "expected_answer": "doc. Ing. Radek Matušů, Ph.D.",
-    "source_chunk_id": "621440c0-c6db-53ea-8b13-3af4a8da4d37",
-    "source_url": "https://fai.utb.cz/en/contacts/doc-ing-radek-matusu-ph-d-2/",
-    "source_title": "doc. Ing. Radek Matušů, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_29d054e4",
-    "question": "Kolik článků publikoval tým Navrátil, Pekar, Matušů, Song, Gao a Kandala?",
-    "expected_answer": "1",
-    "source_chunk_id": "621440c0-c6db-53ea-8b13-3af4a8da4d37",
-    "source_url": "https://fai.utb.cz/en/contacts/doc-ing-radek-matusu-ph-d-2/",
-    "source_title": "doc. Ing. Radek Matušů, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_86f208a7",
-    "question": "V jakém časopise byl článek Optimal V-Plane Robust Stabilization Method publikován?",
-    "expected_answer": "Fractal and Fractional",
-    "source_chunk_id": "621440c0-c6db-53ea-8b13-3af4a8da4d37",
-    "source_url": "https://fai.utb.cz/en/contacts/doc-ing-radek-matusu-ph-d-2/",
-    "source_title": "doc. Ing. Radek Matušů, Ph.D.",
-    "content_kind": "contact_page"
   },
   {
     "id": "syn_37d6e7e6",
@@ -657,15 +445,6 @@
     "content_kind": "contact_page"
   },
   {
-    "id": "syn_231847c9",
-    "question": "Jak se nazývá studijní program, který je popsán v textu?",
-    "expected_answer": "",
-    "source_chunk_id": "24aabf04-5cce-5e0f-8194-4f879a428aa0",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/automaticke-rizeni-a-informatika-v-prumyslu4-mgr/",
-    "source_title": "Studijní program: Automatické řízení a informatika v průmyslu 4.0 (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
     "id": "syn_9610f4ba",
     "question": "Jak se jmenuje sekretářka fakultní rady FAI?",
     "expected_answer": "Mgr. Eva Navrátilová",
@@ -699,7 +478,8 @@
     "source_chunk_id": "e7598b5e-cf8d-5e22-bf73-fff170d1f81d",
     "source_url": "https://fai.utb.cz/?mdocs-file=1668",
     "source_title": "## Časový plán výuky a akcí spojených s výukou na FAI UTB ve Zlíně",
-    "content_kind": "calendar_event"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_096deb9c",
@@ -861,16 +641,8 @@
     "source_chunk_id": "9958392b-4737-5bf3-b6df-6638b4c3b1ef",
     "source_url": "https://fai.utb.cz/?mdocs-file=22143",
     "source_title": "***Bezpečnost a ochrana zdraví při práci /***",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_d1d11ae8",
-    "question": "Který grant získal Dušan Hrabec v letech 2020 až 22 a byl vyhodnocen stupněm vynikající?",
-    "expected_answer": "Prestižní juniorský grant financovaný Grantovou agenturou ČR (GAČR).",
-    "source_chunk_id": "5c26cbe9-9a38-58d7-8dd1-59d9470ccc0f",
-    "source_url": "https://fai.utb.cz/aktuality-akce/dusan-hrabec-neuspesna-zadost-o-projekt-neni-konec-je-to-naopak-zacatek/",
-    "source_title": "Dušan Hrabec: Neúspěšná žádost o projekt není konec. Je to naopak začátek",
-    "content_kind": "web_page"
+    "content_kind": "pdf_page",
+    "category": "historical"
   },
   {
     "id": "syn_56caf832",
@@ -880,33 +652,6 @@
     "source_url": "https://fai.utb.cz/aktuality-akce/dusan-hrabec-neuspesna-zadost-o-projekt-neni-konec-je-to-naopak-zacatek/",
     "source_title": "Dušan Hrabec: Neúspěšná žádost o projekt není konec. Je to naopak začátek",
     "content_kind": "web_page"
-  },
-  {
-    "id": "syn_f04e2940",
-    "question": "Kdo je autorem článku \"Dušan Hrabec: Neúspěšná žádost o projekt není konec. Je to naopak začátek\"?",
-    "expected_answer": "Dušan Hrabec.",
-    "source_chunk_id": "5c26cbe9-9a38-58d7-8dd1-59d9470ccc0f",
-    "source_url": "https://fai.utb.cz/aktuality-akce/dusan-hrabec-neuspesna-zadost-o-projekt-neni-konec-je-to-naopak-zacatek/",
-    "source_title": "Dušan Hrabec: Neúspěšná žádost o projekt není konec. Je to naopak začátek",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_c1823e67",
-    "question": "Který projekt je spojen s Ton Duc Thang University v Ho Chi Minh City, Vietnam?",
-    "expected_answer": "Projekt Merlin",
-    "source_chunk_id": "f84c7675-bf7b-57ed-a45d-72b5703c5e6e",
-    "source_url": "https://fai.utb.cz/?mdocs-file=14007",
-    "source_title": "uskutečňovány prostřednictvím programu Erasmus Plus a jsou zaměřeny do různých aplikačních oblastí informatiky. | University of Maribor, Slovinsko | Spolupráce v oblasti odborných stáží, v oblasti výv",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_b3aa1225",
-    "question": "Kdo vedl výjezd do Španělska na University of Las Palmas de Gran Canaria v roce 2018?",
-    "expected_answer": "Jašek, R. a Vařacha, P.",
-    "source_chunk_id": "f84c7675-bf7b-57ed-a45d-72b5703c5e6e",
-    "source_url": "https://fai.utb.cz/?mdocs-file=14007",
-    "source_title": "uskutečňovány prostřednictvím programu Erasmus Plus a jsou zaměřeny do různých aplikačních oblastí informatiky. | University of Maribor, Slovinsko | Spolupráce v oblasti odborných stáží, v oblasti výv",
-    "content_kind": "pdf_page"
   },
   {
     "id": "syn_8af689ec",
@@ -960,7 +705,8 @@
     "source_chunk_id": "54ab9b15-b677-5b30-80fe-15357fc18e04",
     "source_url": "https://fai.utb.cz/?mdocs-file=13285",
     "source_title": "Časový plán výuky a akcí spojených s výukou na FAI UTB ve Zlíně",
-    "content_kind": "calendar_event"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_7c4e44c8",
@@ -1014,24 +760,6 @@
     "source_chunk_id": "5e4b5b13-f02b-56fc-8f0a-2366c482c44a",
     "source_url": "https://fai.utb.cz/contacts/ing-lubomir-macku-ph-d/",
     "source_title": "Ing. Lubomír Macků, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_25d0425a",
-    "question": "Jaký byl název konference, kde Ing. Milan Oulehla vedl workshop MOBILE SECURITY v roce 2017?",
-    "expected_answer": "Kybernetická bezpečnost - řízení procesů a aplikace moderních technologií.",
-    "source_chunk_id": "6bf95872-9b28-58bc-9c4d-cef041366c1a",
-    "source_url": "https://fai.utb.cz/contacts/ing-milan-oulehla-ph-d/",
-    "source_title": "Ing. Milan Oulehla, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_4329de57",
-    "question": "Na které události se Ing. Milan Oulehla zúčastnil jako přednášející v roce 2017?",
-    "expected_answer": "OWASP Czech Chapter Meeting a mDevTalk.",
-    "source_chunk_id": "6bf95872-9b28-58bc-9c4d-cef041366c1a",
-    "source_url": "https://fai.utb.cz/contacts/ing-milan-oulehla-ph-d/",
-    "source_title": "Ing. Milan Oulehla, Ph.D.",
     "content_kind": "contact_page"
   },
   {
@@ -1089,33 +817,6 @@
     "content_kind": "study_program"
   },
   {
-    "id": "syn_0a663e36",
-    "question": "Kým byla práce Ing. Michala Krbečka otištěna?",
-    "expected_answer": "doc. RNDr. Miroslavou Ožvoldovou, CSc.",
-    "source_chunk_id": "68fff88c-a9f2-5016-a0c3-82e5b93d9822",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
-    "source_title": "Přehled absolventů doktorského studia",
-    "content_kind": "html_table_row"
-  },
-  {
-    "id": "syn_519df772",
-    "question": "Kdo je spoluřešitelem projektu Inteligentní robotická ochrana zdraví ekosystému hydroponického skleníku?",
-    "expected_answer": "",
-    "source_chunk_id": "dae086ef-7655-533c-a2ac-f2e6cd451266",
-    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/ustavy/ustav-informatiky-a-umele-inteligence/tvurci-cinnost/resene-projekty/",
-    "source_title": "Řešené projekty",
-    "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_7b2280fd",
-    "question": "Do kterého roku se projekt Vývoj nového bezpilotního systému pro monitorování a řízení ekologického hospodářství (Airmobis R5D) rozkládá?",
-    "expected_answer": "",
-    "source_chunk_id": "dae086ef-7655-533c-a2ac-f2e6cd451266",
-    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/ustavy/ustav-informatiky-a-umele-inteligence/tvurci-cinnost/resene-projekty/",
-    "source_title": "Řešené projekty",
-    "content_kind": "html_table_group"
-  },
-  {
     "id": "syn_f95030e3",
     "question": "Jaký je název programu s kódem N1032A020003?",
     "expected_answer": "",
@@ -1131,57 +832,13 @@
     "source_chunk_id": "20d92abf-1fa5-58dd-90f1-7b5ae0d85347",
     "source_url": "https://fai.utb.cz/?mdocs-file=20666",
     "source_title": "jen UTB ) ve studijních programech bakalářského a magisterského studia na Fakultě | aplikované informatiky (dále jen FAI ) a navazuje na Rozhodnutí rektora č. 10/2021 - | Rámcový časový plán výuky na ",
-    "content_kind": "calendar_event"
-  },
-  {
-    "id": "syn_2f7db015",
-    "question": "Jaké jsou názvy publikací registrovaných v Scopus?",
-    "expected_answer": "Intuitionistic fuzzy sets and their use in image classification / Alžbeta Michalíková, An intuitionistic fuzzy estimation approach on a magnetic resonance imaging.",
-    "source_chunk_id": "3aca756f-63d1-5fe4-8281-b7725eb5743b",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32267",
-    "source_title": "1 VOŠTINÁR, Patrik. EduScrum method for teaching programming microcontroller | Arduino. In MIPRO 2021 proceedings : 44th international convention on information, | communication and electronic technol",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_0fc67596",
-    "question": "Kdo je autorem článku „Intuitionistic fuzzy sets and their use in image classification“?",
-    "expected_answer": "Alžbeta Michalíková.",
-    "source_chunk_id": "3aca756f-63d1-5fe4-8281-b7725eb5743b",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32267",
-    "source_title": "1 VOŠTINÁR, Patrik. EduScrum method for teaching programming microcontroller | Arduino. In MIPRO 2021 proceedings : 44th international convention on information, | communication and electronic technol",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_0ca1864e",
-    "question": "Který vydavatel publikuje časopis „Notes on intuitionistic fuzzy sets“?",
-    "expected_answer": "Academic Publishing House.",
-    "source_chunk_id": "3aca756f-63d1-5fe4-8281-b7725eb5743b",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32267",
-    "source_title": "1 VOŠTINÁR, Patrik. EduScrum method for teaching programming microcontroller | Arduino. In MIPRO 2021 proceedings : 44th international convention on information, | communication and electronic technol",
-    "content_kind": "pdf_table_row"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_7c2262ba",
     "question": "Jaký je název studijního programu, který navštěvuje Ing. Jakub Husár?",
     "expected_answer": "Rozsahem není uveden, ale podle kontextu se jedná o bakalářský nebo magisterský program Fakulty aplikované informatiky.",
-    "source_chunk_id": "ab0bac18-4474-5b8b-9abb-790a786e4ef0",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2017/",
-    "source_title": "Archiv 2017",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_5d38b5f7",
-    "question": "Která budova obsahuje uložené zásilky?",
-    "expected_answer": "Budova U5 - FAI",
-    "source_chunk_id": "ab0bac18-4474-5b8b-9abb-790a786e4ef0",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2017/",
-    "source_title": "Archiv 2017",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_3a25f3eb",
-    "question": "Do kdy byla uložena zásilka č.j.: 102447/17/S ze dne 20. 7. 2017 ve věci: Rozhodnutí o zanechání studia, Bc. Lukáš Vašut?",
-    "expected_answer": "Dne 4. srpna 2017",
     "source_chunk_id": "ab0bac18-4474-5b8b-9abb-790a786e4ef0",
     "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2017/",
     "source_title": "Archiv 2017",
@@ -1222,15 +879,6 @@
     "source_url": "https://fai.utb.cz/?mdocs-file=24704",
     "source_title": "**studijní programy realizované na Fakultě aplikované informatiky pro** | **akademický rok 2023/2024** | **Organizační** **Fakulta aplikované informatiky Univerzity Tomáše Bati ve Zlíně**",
     "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_056234f7",
-    "question": "Jaký je název sekce o třetí funkční období fakulty v roce 2012-2015?",
-    "expected_answer": "Zprávy o činnosti AS FAI",
-    "source_chunk_id": "5fd77188-2476-577a-b50b-10972c010295",
-    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/organy-fakulty/akademicky-senat-fai/zpravy-o-cinnosti-as-fai/",
-    "source_title": "Zprávy o činnosti AS FAI",
-    "content_kind": "web_page"
   },
   {
     "id": "syn_562a3a5c",
@@ -1314,24 +962,6 @@
     "content_kind": "contact_page"
   },
   {
-    "id": "syn_c13dbb22",
-    "question": "Kdo jsou autoři článku Tothova, M., Hrehova, S.?",
-    "expected_answer": "",
-    "source_chunk_id": "0bf08e6e-84a8-5acb-bbe6-ab7a9b410241",
-    "source_url": "https://fai.utb.cz/?mdocs-file=29149",
-    "source_title": "*Vnitřní norma Fakulty aplikované informatiky Univerzity Tomáše Bati ve Zlíně*",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_f7c8d90b",
-    "question": "Do kterého roku se vztahuje studie publikovaná v článku?",
-    "expected_answer": "",
-    "source_chunk_id": "0bf08e6e-84a8-5acb-bbe6-ab7a9b410241",
-    "source_url": "https://fai.utb.cz/?mdocs-file=29149",
-    "source_title": "*Vnitřní norma Fakulty aplikované informatiky Univerzity Tomáše Bati ve Zlíně*",
-    "content_kind": "pdf_table_row"
-  },
-  {
     "id": "syn_c3c21fe3",
     "question": "Do konce kterého roku 2023 musí být uzávřeny všechny studijní povinnosti, bakalářských a magisterských studijních programů?",
     "expected_answer": "Roku 2023",
@@ -1368,42 +998,6 @@
     "content_kind": "html_table_row"
   },
   {
-    "id": "syn_8e78bfb8",
-    "question": "Kdo je školitelem tématu VYUŽITÍ METOD HEJNOVÉ INTELIGENCE...?",
-    "expected_answer": "doc. Ing. Roman Šenkeřík, Ph.D.",
-    "source_chunk_id": "0e855687-9539-5166-a87a-61e09c6d2732",
-    "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/faculty-centres-and-other-web-pages/ailab/thesis-topics/",
-    "source_title": "Thesis Topics",
-    "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_f73f80f7",
-    "question": "Jak se jmenuje konzultant tématu VYUŽITÍ METOD HEJNOVÉ INTELIGENCE...?",
-    "expected_answer": "Ing. Michal Pluháček, Ph.D.",
-    "source_chunk_id": "0e855687-9539-5166-a87a-61e09c6d2732",
-    "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/faculty-centres-and-other-web-pages/ailab/thesis-topics/",
-    "source_title": "Thesis Topics",
-    "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_55767dd7",
-    "question": "Kolik robotických jednotek je v popsaném problému běžné obsluhovat centrální řízení?",
-    "expected_answer": "Velký počet",
-    "source_chunk_id": "0e855687-9539-5166-a87a-61e09c6d2732",
-    "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/faculty-centres-and-other-web-pages/ailab/thesis-topics/",
-    "source_title": "Thesis Topics",
-    "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_dbdfaba5",
-    "question": "Co je název studijního programu?",
-    "expected_answer": "Information technologies",
-    "source_chunk_id": "8d711847-eb3d-507e-9ff6-854e289515f0",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22832",
-    "source_title": "Master s Degree Study Program: Information technologies | Specialization: Software engineering | ## Computer and Communication Systems",
-    "content_kind": "pdf_table_row"
-  },
-  {
     "id": "syn_ef854d7f",
     "question": "Do kterého ročníku patří předmět \"State Final Examinations\"?",
     "expected_answer": "Akademický rok 2021/2022 - 4. ročník",
@@ -1438,51 +1032,6 @@
     "source_url": "https://fai.utb.cz/contacts/doc-ing-ales-mizera-ph-d/",
     "source_title": "doc. Ing. Aleš Mizera, Ph.D.",
     "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_04eff16f",
-    "question": "Jaký je název vyhlášky, která je zmiňována v textu?",
-    "expected_answer": "Vyhláška č. 99/1989 Sb.",
-    "source_chunk_id": "c017e1ae-f7b0-5f03-85f4-bf4e11c9eb4f",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22145",
-    "source_title": "4.2 Jednotlivé judikáty",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_d14647c9",
-    "question": "Kdy byl žalobce naposledy seznamován s dopravními předpisy?",
-    "expected_answer": "V březnu roku 1993",
-    "source_chunk_id": "c017e1ae-f7b0-5f03-85f4-bf4e11c9eb4f",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22145",
-    "source_title": "4.2 Jednotlivé judikáty",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_f51069a2",
-    "question": "Jaký zákon vyžaduje kontrolu znalostí a dodržování dopravních předpisů?",
-    "expected_answer": "Zákon č. Policie ČR",
-    "source_chunk_id": "c017e1ae-f7b0-5f03-85f4-bf4e11c9eb4f",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22145",
-    "source_title": "4.2 Jednotlivé judikáty",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_28fa0028",
-    "question": "Jaký je celkový výdělek zdroje 1100 za rok 2023?",
-    "expected_answer": "",
-    "source_chunk_id": "4f164474-03bc-5338-b0a2-7c190c9a5bd2",
-    "source_url": "https://fai.utb.cz/?mdocs-file=30266",
-    "source_title": "Fakulta aplikované informatiky Výroční zpráva o hospodaření za rok 2023",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_96dfe3d6",
-    "question": "Kolik činí výdělek zdroje 8501 za rok 2023?",
-    "expected_answer": "",
-    "source_chunk_id": "4f164474-03bc-5338-b0a2-7c190c9a5bd2",
-    "source_url": "https://fai.utb.cz/?mdocs-file=30266",
-    "source_title": "Fakulta aplikované informatiky Výroční zpráva o hospodaření za rok 2023",
-    "content_kind": "pdf_table_row"
   },
   {
     "id": "syn_742f1867",
@@ -1528,24 +1077,6 @@
     "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/academic-functionaries/the-vice-dean-for-master-study/",
     "source_title": "Vice-Dean for Master Study",
     "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_6406e6d0",
-    "question": "Je-li creditová hodnota předmětu AP7MT vyšší než 40%, jaká je jeho creditová hodnota?",
-    "expected_answer": "",
-    "source_chunk_id": "9cb12d95-5792-5ad7-bb98-b3d1567255f9",
-    "source_url": "https://fai.utb.cz/?mdocs-file=26799",
-    "source_title": "AP7MP Multiplatformní programování 38 30 79% 4.53 4.07 4.67 | AP7MS Matematická statistika 42 31 74% 3.48 3.58 3.32 | AP7MT Mobilnítechnologie 43 32 74% 4.56 4.22 3.94",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_d9815d72",
-    "question": "V jakém období se řešení projektu \"Knowledge transfer of mobile app development (Cathedral)\" konalo?",
-    "expected_answer": "2017 - 2018",
-    "source_chunk_id": "2cda9cc5-cd11-53c5-81e8-4a9fb0cf8590",
-    "source_url": "https://fai.utb.cz/en/research-and-development/research/projects-undertaken/projects-funded-by-the-mit-of-the-czech-republic/",
-    "source_title": "Projects funded by the MIT of the Czech Republic",
-    "content_kind": "html_table_row"
   },
   {
     "id": "syn_ada7890d",
@@ -1635,7 +1166,8 @@
     "source_chunk_id": "3b0fcace-dfbe-527f-9116-0b3156d0ab85",
     "source_url": "https://fai.utb.cz/?mdocs-file=9094",
     "source_title": "## Časový plán výuky a akcí spojených s výukou na FAI UTB ve Zlíně",
-    "content_kind": "calendar_event"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_53d3ba87",
@@ -1656,40 +1188,14 @@
     "content_kind": "pdf_table_row"
   },
   {
-    "id": "syn_ea3ccf67",
-    "question": "Který software byl použit pro zpracování dat?",
-    "expected_answer": "M ATLAB34.",
-    "source_chunk_id": "f2b95af5-09e7-5208-b74c-4ed76d917fd4",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32279",
-    "source_title": "set was exactly defined by its membership function. The data were processed in the program M ATLAB34. For | easily processing of the characters, the software application was developed in the program M",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_53c2f2c0",
-    "question": "Jaké jsou výhody soft computing nástrojů?",
-    "expected_answer": "Fast získání výsledků a informace o existenci prvků, které patří do různých skupin s určitou mírou (členství).",
-    "source_chunk_id": "f2b95af5-09e7-5208-b74c-4ed76d917fd4",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32279",
-    "source_title": "set was exactly defined by its membership function. The data were processed in the program M ATLAB34. For | easily processing of the characters, the software application was developed in the program M",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_ba74b4bb",
-    "question": "Jaký typ fuzzy inference systému byl vyvinut v tomto studiu?",
-    "expected_answer": "Sugeno-type FIS.",
-    "source_chunk_id": "f2b95af5-09e7-5208-b74c-4ed76d917fd4",
-    "source_url": "https://fai.utb.cz/?mdocs-file=32279",
-    "source_title": "set was exactly defined by its membership function. The data were processed in the program M ATLAB34. For | easily processing of the characters, the software application was developed in the program M",
-    "content_kind": "pdf_page"
-  },
-  {
     "id": "syn_8e846de3",
     "question": "Do kdy probíhá předzápis na sportovní aktivity v letním semestru akademického roku 2021/2022?",
     "expected_answer": "Od 21. ledna 2022 do 23. ledna 2022.",
     "source_chunk_id": "d602b9ee-791c-536b-96a3-994d48e5a813",
     "source_url": "https://fai.utb.cz/?mdocs-file=20666",
     "source_title": "jen UTB ) ve studijních programech bakalářského a magisterského studia na Fakultě | aplikované informatiky (dále jen FAI ) a navazuje na Rozhodnutí rektora č. 10/2021 - | Rámcový časový plán výuky na ",
-    "content_kind": "calendar_event"
+    "content_kind": "calendar_event",
+    "category": "historical"
   },
   {
     "id": "syn_71ae3f1e",
@@ -1699,42 +1205,6 @@
     "source_url": "https://fai.utb.cz/studium/prijimaci-rizeni/individualni-prijimaci-rizeni/",
     "source_title": "Individuální přijímací řízení",
     "content_kind": "web_page"
-  },
-  {
-    "id": "syn_a1c5fada",
-    "question": "Jaký je název programu, který používá outdoorové sportovní aktivity k vývoji dovedností zaměstnanců?",
-    "expected_answer": "Outdoor Programmes.",
-    "source_chunk_id": "1e963477-56e7-523d-a5c2-f43f6f74b4b2",
-    "source_url": "https://fai.utb.cz/?mdocs-file=20026",
-    "source_title": "## Outdoor Programmes | ## These use outdoor sports activities where employees naturally develop skills like | ## Analytical Thinking, Decision-making, Implementation, Planning, Organisation,",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_fae3f65a",
-    "question": "Kdo představil čtyři úrovně měření efektivity vzdělávání?",
-    "expected_answer": "Donald Kirkpatrick.",
-    "source_chunk_id": "1e963477-56e7-523d-a5c2-f43f6f74b4b2",
-    "source_url": "https://fai.utb.cz/?mdocs-file=20026",
-    "source_title": "## Outdoor Programmes | ## These use outdoor sports activities where employees naturally develop skills like | ## Analytical Thinking, Decision-making, Implementation, Planning, Organisation,",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_55d129d0",
-    "question": "Co se nazývá kombinací osobní účasti v učení a samostudia pomocí elektronických kanálů?",
-    "expected_answer": "B-learning Blended Learning.",
-    "source_chunk_id": "1e963477-56e7-523d-a5c2-f43f6f74b4b2",
-    "source_url": "https://fai.utb.cz/?mdocs-file=20026",
-    "source_title": "## Outdoor Programmes | ## These use outdoor sports activities where employees naturally develop skills like | ## Analytical Thinking, Decision-making, Implementation, Planning, Organisation,",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_f2ee62b2",
-    "question": "Co obsahuje sekce Topic ID?",
-    "expected_answer": "",
-    "source_chunk_id": "f38ad161-f902-5bcf-8aae-b5493caea8a0",
-    "source_url": "https://fai.utb.cz/?mdocs-file=29677",
-    "source_title": "***Programme:*** Information Technologies | ***Abstract:*** | The proposed doctoral research focuses on the exploration of advanced control techniques in the realm of",
-    "content_kind": "pdf_page"
   },
   {
     "id": "syn_cd5e483e",
@@ -1827,24 +1297,6 @@
     "content_kind": "pdf_page"
   },
   {
-    "id": "syn_0efff42b",
-    "question": "Kolik bodů má student za úspěšné ukončení ročníku?",
-    "expected_answer": "60",
-    "source_chunk_id": "203d3fa9-b9c2-5b36-83b8-06c07bc1dde1",
-    "source_url": "https://fai.utb.cz/?mdocs-file=27525",
-    "source_title": "Appl. Sci. **2022**, 12, 1277 15 of 16",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_409c4ff8",
-    "question": "Do kterého roku se vztahuje data z tabulky?",
-    "expected_answer": "2022",
-    "source_chunk_id": "203d3fa9-b9c2-5b36-83b8-06c07bc1dde1",
-    "source_url": "https://fai.utb.cz/?mdocs-file=27525",
-    "source_title": "Appl. Sci. **2022**, 12, 1277 15 of 16",
-    "content_kind": "pdf_page"
-  },
-  {
     "id": "syn_649b2134",
     "question": "Jaké je aktuální číslo uživatelů v Moodle?",
     "expected_answer": "68,7 milionů",
@@ -1861,24 +1313,6 @@
     "source_url": "https://fai.utb.cz/?mdocs-file=33623",
     "source_title": "materiálů, či metodické podpory pro učitele. Proto se implementace nového RVP posunula a je",
     "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_4db028ac",
-    "question": "Jaký název má dokument Strategie vzdělávací politiky České republiky do roku 2030+?",
-    "expected_answer": "Strategie vzdělávací politiky České republiky do roku 2030+",
-    "source_chunk_id": "9cf411ec-5acd-5cca-af9b-38ef34c0c621",
-    "source_url": "https://fai.utb.cz/?mdocs-file=33623",
-    "source_title": "materiálů, či metodické podpory pro učitele. Proto se implementace nového RVP posunula a je",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_7268cb0f",
-    "question": "Kdo je autorem textu \"Specifika kybernetické bezpečnosti organizace\"?",
-    "expected_answer": "Doc. Ing. Luděk Lukáš, CSc.",
-    "source_chunk_id": "16167805-2bfe-5393-b3bf-5841937ea443",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
-    "source_title": "Přehled absolventů doktorského studia",
-    "content_kind": "html_table_row"
   },
   {
     "id": "syn_d3d59c1f",
@@ -1917,42 +1351,6 @@
     "content_kind": "study_program"
   },
   {
-    "id": "syn_da569220",
-    "question": "Doktor Jiří Vojtěšek byl jmenován na co v roce 2015?",
-    "expected_answer": "FAI, UTB ve Zlíně",
-    "source_chunk_id": "a0555aeb-ef4b-5961-9107-bc2cbfc644b2",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/habilitacni-rizeni-a-rizeni-ke-jmenovani-profesorem/ukoncena-rizeni/",
-    "source_title": "Ukončená řízení",
-    "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_f3980ab7",
-    "question": "Kdo spoluautor článku *Pavel Staša: Význam počítačového modelování pro řešení technických úloh a jevů neživé přírody*?",
-    "expected_answer": "Docent Příhoda, docent Louda.",
-    "source_chunk_id": "7b82224c-d4aa-59e1-92bf-baafa661342e",
-    "source_url": "https://fai.utb.cz/?mdocs-file=27419",
-    "source_title": "*Pavel Staša: Význam počítačového modelování pro řešení technických úloh a jevů neživé přírody*",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_9b9d3d72",
-    "question": "Jak se nazývá metoda používaná v současnosti nejčastěji při simulaci turbulence?",
-    "expected_answer": "CFD (Computational Fluid Dynamics).",
-    "source_chunk_id": "7b82224c-d4aa-59e1-92bf-baafa661342e",
-    "source_url": "https://fai.utb.cz/?mdocs-file=27419",
-    "source_title": "*Pavel Staša: Význam počítačového modelování pro řešení technických úloh a jevů neživé přírody*",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_47477559",
-    "question": "Co je Large Eddy Simulation?",
-    "expected_answer": "Simulace pohybu velkých vírů.",
-    "source_chunk_id": "7b82224c-d4aa-59e1-92bf-baafa661342e",
-    "source_url": "https://fai.utb.cz/?mdocs-file=27419",
-    "source_title": "*Pavel Staša: Význam počítačového modelování pro řešení technických úloh a jevů neživé přírody*",
-    "content_kind": "pdf_page"
-  },
-  {
     "id": "syn_9ac7f260",
     "question": "Jaký je počet studentů programu N0613A140022 k 31. 10. 2023?",
     "expected_answer": "",
@@ -1960,15 +1358,6 @@
     "source_url": "https://fai.utb.cz/?mdocs-file=30704",
     "source_title": "N0613A140022 - Informační technologie 0 222 0 222",
     "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_f841c9c7",
-    "question": "Jak se jmenuje vedoucí ekonomické komise?",
-    "expected_answer": "Milan Navrátil",
-    "source_chunk_id": "318cd88c-0adc-5515-a3dc-644d930b6181",
-    "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/faculty-bodies/academic-senate/economic-commission/",
-    "source_title": "Economic Commission",
-    "content_kind": "contact_card"
   },
   {
     "id": "syn_085e6e1c",
@@ -2005,24 +1394,6 @@
     "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/departments/the-centre-for-security-information-and-advanced-technologies-cebia-tech/staff/research-team-2-security-research/",
     "source_title": "Research Team 2. \"Security Research\"",
     "content_kind": "contact_card"
-  },
-  {
-    "id": "syn_a2cf5d26",
-    "question": "Jak se nazývá publikace z roku 198, která se zabývá programováním datasetu?",
-    "expected_answer": "",
-    "source_chunk_id": "14f3dadc-9790-5f5a-8941-272147b51d72",
-    "source_url": "https://fai.utb.cz/?mdocs-file=33623",
-    "source_title": "programming dataset. Science of Computer Programming, 198, 102520. | https://doi.org/10.1016/j.scico.2020.102520. | Connell, J. (2019). Verbal Programming of Robot Behavior.",
-    "content_kind": "pdf_page"
-  },
-  {
-    "id": "syn_da650b49",
-    "question": "Kdo je autorem článku Verbal Programming of Robot Behavior z roku 2019?",
-    "expected_answer": "",
-    "source_chunk_id": "14f3dadc-9790-5f5a-8941-272147b51d72",
-    "source_url": "https://fai.utb.cz/?mdocs-file=33623",
-    "source_title": "programming dataset. Science of Computer Programming, 198, 102520. | https://doi.org/10.1016/j.scico.2020.102520. | Connell, J. (2019). Verbal Programming of Robot Behavior.",
-    "content_kind": "pdf_page"
   },
   {
     "id": "syn_224b3a3c",
@@ -2142,15 +1513,6 @@
     "content_kind": "html_table_group"
   },
   {
-    "id": "syn_cf9fd5e7",
-    "question": "Počítá se přijetí uchazečů do jednotlivých studijních programů? |",
-    "expected_answer": "",
-    "source_chunk_id": "b351c42f-fcfc-5a97-9458-656b832366c5",
-    "source_url": "https://fai.utb.cz/studium/prijimaci-rizeni/bakalarske-studium/",
-    "source_title": "Bakalářské studium",
-    "content_kind": "web_page"
-  },
-  {
     "id": "syn_f542e20d",
     "question": "Do kdy je termín ukončení 1. kola přijímacího řízení? |",
     "expected_answer": "",
@@ -2166,7 +1528,8 @@
     "source_chunk_id": "81f30daf-db5d-5500-bc9a-93695ed52da4",
     "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
     "source_title": "Přehled absolventů doktorského studia",
-    "content_kind": "html_table_row"
+    "content_kind": "html_table_row",
+    "category": "historical"
   },
   {
     "id": "syn_a81709a8",
@@ -2196,15 +1559,6 @@
     "content_kind": "contact_card"
   },
   {
-    "id": "syn_264790a0",
-    "question": "Jaké jsou vhodné pro pozemní DVB síťe jako DVB-T/T2?",
-    "expected_answer": "Doplňkové programové filtry s různými šírkami pásem mezi 5,6 MHz a 8 MHz.",
-    "source_chunk_id": "d3859970-427e-59f8-969c-79d95285b812",
-    "source_url": "https://fai.utb.cz/?mdocs-file=3857",
-    "source_title": "Doplňkové programové filtry s různými šírkami pásem mezi 5,6 MHz a 8 MHz | vhodné pro pozemní DVB síťe jako DVB-T/T2 | *Více informací naleznete na stránkách výrobce*",
-    "content_kind": "pdf_page"
-  },
-  {
     "id": "syn_6bc39096",
     "question": "Kdy jsou úřední hodiny na Fakultě aplikované informatiky UTB ve Zlíně?",
     "expected_answer": "",
@@ -2212,24 +1566,6 @@
     "source_url": "https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/",
     "source_title": "Úřední hodiny",
     "content_kind": "html_table_group"
-  },
-  {
-    "id": "syn_be295f8e",
-    "question": "Do kterého roku se vztahuje text jako zdroj informací?",
-    "expected_answer": "Není specifikováno",
-    "source_chunk_id": "6245db30-3fff-5787-ac7b-730411bba4dc",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22248",
-    "source_title": "## (cid:24)(cid:381)(cid:364)(cid:367)(cid:258)(cid:282)(cid:455)(cid:3)(cid:282)(cid:381)(cid:400)(cid:448)(cid:290)(cid:282)(cid:275)(cid:437)(cid:361)(cid:351)(cid:272)(cid:351)(cid:3)(cid:448)(cid",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_211d4c09",
-    "question": "Kdo vede sekci, ve které je text umístěn?",
-    "expected_answer": "doc. Ing. Radomil Matoušek, Ph.D.",
-    "source_chunk_id": "6245db30-3fff-5787-ac7b-730411bba4dc",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22248",
-    "source_title": "## (cid:24)(cid:381)(cid:364)(cid:367)(cid:258)(cid:282)(cid:455)(cid:3)(cid:282)(cid:381)(cid:400)(cid:448)(cid:290)(cid:282)(cid:275)(cid:437)(cid:361)(cid:351)(cid:272)(cid:351)(cid:3)(cid:448)(cid",
-    "content_kind": "pdf_table_row"
   },
   {
     "id": "syn_45d90be4",
@@ -2268,60 +1604,6 @@
     "content_kind": "study_program"
   },
   {
-    "id": "syn_1150cfb2",
-    "question": "Jaký je název budovy, kde jsou uloženy zásilky č.j.: A16591/st/V/16 a A16361/st/V/16?",
-    "expected_answer": "",
-    "source_chunk_id": "4a2abb97-66c5-59c0-b38e-1253f9a8332f",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2017/",
-    "source_title": "Archiv 2017",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_7ccd3c6c",
-    "question": "Kdo byla adresována rozhodnutí o ukončení studia č.j.: A16722/st/V/16?",
-    "expected_answer": "",
-    "source_chunk_id": "4a2abb97-66c5-59c0-b38e-1253f9a8332f",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2017/",
-    "source_title": "Archiv 2017",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_afe6774b",
-    "question": "Do kterého dne bylo zásilka č.j.: 93886/17/B uložena v budově U5 - FAI?",
-    "expected_answer": "",
-    "source_chunk_id": "4a2abb97-66c5-59c0-b38e-1253f9a8332f",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2017/",
-    "source_title": "Archiv 2017",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_0dbde233",
-    "question": "Jaký je název studijního programu, pro který je určeno rozhodnutí č.j.: FAI-2018-000747-VYS?",
-    "expected_answer": "",
-    "source_chunk_id": "8c5821f1-b63b-5948-af4b-6aa2a735aa6b",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2019/",
-    "source_title": "Archiv 2019",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_2dbb369c",
-    "question": "Kdo se rozhodl zanechat studia a byla mu uložena zásilka č. 127288/18/B?",
-    "expected_answer": "",
-    "source_chunk_id": "8c5821f1-b63b-5948-af4b-6aa2a735aa6b",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2019/",
-    "source_title": "Archiv 2019",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_37ec8748",
-    "question": "Do které budovy FAI byla uložena zásilka č.j.: 127053/18/S?",
-    "expected_answer": "",
-    "source_chunk_id": "8c5821f1-b63b-5948-af4b-6aa2a735aa6b",
-    "source_url": "https://fai.utb.cz/o-fakulte/uredni-deska/sdeleni-o-ulozeni-pisemnosti/archiv-2019/",
-    "source_title": "Archiv 2019",
-    "content_kind": "web_page"
-  },
-  {
     "id": "syn_b539a913",
     "question": "Kdo vede oddělení pro mezinárodní vztahy?",
     "expected_answer": "prof. Ing. Martin Hromada, Ph.D.",
@@ -2329,15 +1611,6 @@
     "source_url": "https://fai.utb.cz/en/contact-us/",
     "source_title": "Contact Us",
     "content_kind": "contact_card"
-  },
-  {
-    "id": "syn_88ff7972",
-    "question": "Kdo je autorem práce \"Informační podpora ochrany obyvatelstva na úrovni obce\"?",
-    "expected_answer": "Ing. Kateřina Víchová, Ph.D.",
-    "source_chunk_id": "9dd1aa37-3e8f-5a67-a697-c732eb0192cb",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
-    "source_title": "Přehled absolventů doktorského studia",
-    "content_kind": "html_table_row"
   },
   {
     "id": "syn_aa66225b",
@@ -2358,24 +1631,6 @@
     "content_kind": "web_page"
   },
   {
-    "id": "syn_9641c34a",
-    "question": "Kdo bude moderovat přednášky během dne otevřených dveří?",
-    "expected_answer": "proděkanka pro pedagogickou činnost",
-    "source_chunk_id": "adec122c-7b39-574c-8de3-e8417145a740",
-    "source_url": "https://fai.utb.cz/aktuality-akce/den-otevrenych-dveri-na-fai/",
-    "source_title": "Den otevřených dveří na FAI",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_c66f6906",
-    "question": "Jaký je název jazyka v kterém jsou vyhodnocovány algoritmy a datové struktury?",
-    "expected_answer": "Jazyk C/C++",
-    "source_chunk_id": "baaf19fc-66f2-59fd-8c72-d1bac73bc4cd",
-    "source_url": "https://fai.utb.cz/contacts/ing-tomas-vogeltanz-ph-d/",
-    "source_title": "Ing. Tomáš Vogeltanz, Ph.D.",
-    "content_kind": "contact_page"
-  },
-  {
     "id": "syn_561e427e",
     "question": "Kdo je vedoucím Programming Support Centre?",
     "expected_answer": "Ing. Tomáš Vogeltanz, Ph.D.",
@@ -2394,15 +1649,6 @@
     "content_kind": "contact_page"
   },
   {
-    "id": "syn_5b0f48c4",
-    "question": "Jaké jméno má jmenován za profesora programu Machine and Process Control?",
-    "expected_answer": "Jiří Pecha, Ph.D.",
-    "source_chunk_id": "dea13858-0cb1-55fe-a5cb-b8646dac90ee",
-    "source_url": "https://fai.utb.cz/en/research-and-development/habilitations-and-professorial-appointments/appointed-associate-professors-and-professors/",
-    "source_title": "Appointed Associate Professors and Professors",
-    "content_kind": "html_table_group"
-  },
-  {
     "id": "syn_a38aaf9a",
     "question": "Na jakém čísle dveří je Irena Vopatřilová?",
     "expected_answer": "51/714",
@@ -2418,16 +1664,8 @@
     "source_chunk_id": "d75c7f6b-fbec-589a-9000-777b587f5043",
     "source_url": "https://fai.utb.cz/?mdocs-file=28110",
     "source_title": "**programů v ak. roce 2022/23** | **Organizační Fakulta aplikované informatiky Univerzity Tomáše Bati ve Zlíně** | **závaznost:**",
-    "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_a8c40b7a",
-    "question": "Kdo je Dr.h.c. prof. Ing. Vladimír Vašek, CSc.?",
-    "expected_answer": "Řízení technologických procesů PLC automaty.",
-    "source_chunk_id": "e0ded115-c0f1-56fa-ad46-87272a80805b",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
-    "source_title": "Přehled absolventů doktorského studia",
-    "content_kind": "html_table_row"
+    "content_kind": "pdf_table_row",
+    "category": "historical"
   },
   {
     "id": "syn_b4c3d0eb",
@@ -2445,7 +1683,8 @@
     "source_chunk_id": "7b189001-4751-5e71-806f-9c07812508ea",
     "source_url": "https://fai.utb.cz/en/research-and-development/habilitations-and-professorial-appointments/appointed-associate-professors-and-professors/",
     "source_title": "Appointed Associate Professors and Professors",
-    "content_kind": "html_table_group"
+    "content_kind": "html_table_group",
+    "category": "historical"
   },
   {
     "id": "syn_862c7fff",

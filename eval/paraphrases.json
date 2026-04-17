@@ -32,10 +32,6 @@
         "query": "Jakou dobu má studijní oddělení FAI otevřeno?"
       },
       {
-        "type": "misspelled",
-        "query": "Převaděč přijímčí hodiny studijního oddělení FAI?"
-      },
-      {
         "type": "short",
         "query": "Kdy jsou ve studijním oddělení FAI otevření úřední hodiny?"
       },
@@ -64,15 +60,11 @@
       },
       {
         "type": "misspelled",
-        "query": "Hele, kde bydlí studijní oddělení?"
+        "query": "Jaký je kontak na studijní odělení FAI?"
       },
       {
         "type": "short",
-        "query": "Kontakt na příjímacího oddělení FAI?"
-      },
-      {
-        "type": "rephrased",
-        "query": "Oddělení studentů FAI?"
+        "query": "Kontakt studijní oddělení?"
       }
     ],
     "assertions": {
@@ -92,10 +84,6 @@
       {
         "type": "misspelled",
         "query": "Jaké jsou podmínky pro přijetí na bakalářské studium na fai?"
-      },
-      {
-        "type": "rephrased",
-        "query": "Kolik má studentů přijatých na bakalářské studium fai?"
       }
     ],
     "assertions": {
@@ -132,7 +120,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jaké předměty jsou v prvním roce softwarového inženýrství přijímčího studia?"
+        "query": "Jaké přeměty jsou v 1. ročníku bakalářského studia softwarovýho inženýrství?"
       },
       {
         "type": "short",
@@ -261,10 +249,6 @@
       {
         "type": "misspelled",
         "query": "Jaké jsou úřední hodiny studijního oddělení?"
-      },
-      {
-        "type": "short",
-        "query": "Kolik hodin jsou ve dnech na oddělení otevřeny?"
       }
     ],
     "assertions": {
@@ -287,7 +271,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jaké jsou příjímčí zkoušky pro magisterské studium?"
+        "query": "Jaké jsou přijímací zkošky pro magisterské studium?"
       },
       {
         "type": "short",
@@ -347,7 +331,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Kdy jsou přijímčí zápisy na předměty?"
+        "query": "Kdy jsou přijimací zápisy na předměty?"
       },
       {
         "type": "short",
@@ -431,7 +415,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Kdy začíná přijímčí semestr?"
+        "query": "Kdy začíná letní semesrt?"
       },
       {
         "type": "short",
@@ -497,7 +481,7 @@
       },
       {
         "type": "short",
-        "query": "Přijímčí rok se začíná 1. září?"
+        "query": "Akademický rok začíná 1. září?"
       },
       {
         "type": "rephrased",
@@ -524,7 +508,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Kdy skončí přijímčí do zimní doby?"
+        "query": "Kdy skončí výuka v zimním semsetru?"
       },
       {
         "type": "short",
@@ -555,7 +539,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Kdy je to přijímčí a kdy odevzdání bakalářských prací?"
+        "query": "Kdy je odevzdání bakalářskych prací?"
       },
       {
         "type": "short",
@@ -720,7 +704,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Co je potřeba pro přijímčí stipendium?"
+        "query": "Co je potřeba pro prospěchové stipedium?"
       },
       {
         "type": "short",
@@ -792,7 +776,7 @@
     "variants": [
       {
         "type": "informal",
-        "query": "Hele, kedy přijímči mám přijít na studijní oddělení?"
+        "query": "Hele, kdy mám přijít na studijní odělení?"
       },
       {
         "type": "misspelled",
@@ -841,7 +825,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jak moc stojí přijímčí podmínky pro ubytování na koleji UTB?"
+        "query": "Jak moc stojí ubytování na koleji UTB?"
       },
       {
         "type": "short",
@@ -886,7 +870,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jak mám získat přijímčí doklad?"
+        "query": "Jak mám získat potrvzení o studiu?"
       },
       {
         "type": "short",
@@ -941,7 +925,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jak změnit studijní program nebo obor přijímčím?"
+        "query": "Jak změnit studijní program nebo obor přijímacím řízením?"
       },
       {
         "type": "short",
@@ -1021,7 +1005,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Kde najdu přijímčí rozvrh hodin pro můj studijní program?"
+        "query": "Kde najdu rovrh hodin pro můj studijní program?"
       },
       {
         "type": "short",
@@ -1500,18 +1484,6 @@
       {
         "type": "informal",
         "query": "Hele, jak funguje kombinovaná forma studia na FAI?"
-      },
-      {
-        "type": "misspelled",
-        "query": "Kombinovaná forma přijímčí je podobná klasickému studiu?"
-      },
-      {
-        "type": "short",
-        "query": "Jak to vypadá na faimu s kombinovaným maturitnim?"
-      },
-      {
-        "type": "rephrased",
-        "query": "Co se učení dělí na obor a forma studia?"
       }
     ],
     "assertions": {
@@ -1550,19 +1522,11 @@
     "variants": [
       {
         "type": "informal",
-        "query": "Hele, kolik ty koli poplatků jsou za studium na FAI UTB?"
-      },
-      {
-        "type": "misspelled",
-        "query": "Jaké poplatky přijímčí při studiu na FAI UTB?"
+        "query": "Hele, kolik stojí studium na FAI?"
       },
       {
         "type": "short",
         "query": "Kolik stojí studium na Fakultě aplikované informatiky UTB?"
-      },
-      {
-        "type": "rephrased",
-        "query": "Jaké jsou náklady na studium na FAI v Třebíči?"
       }
     ],
     "assertions": {
@@ -1646,7 +1610,7 @@
       },
       {
         "type": "short",
-        "query": "Kde jsou přijímčí dokumenty pro studenty?"
+        "query": "Kde najdu formuláře pro studenty?"
       }
     ],
     "assertions": {

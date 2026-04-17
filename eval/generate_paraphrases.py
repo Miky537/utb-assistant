@@ -56,6 +56,7 @@ def generate_variants(query: str, dry_run: bool = False) -> list[dict]:
         "model": OLLAMA_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
+        "think": False,
         "options": {"temperature": 0.7, "num_predict": 200},
     }
 
