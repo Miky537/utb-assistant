@@ -1,0 +1,80 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --color-utb-primary: #d73800;
+  --color-utb-primary-dark: #a82d00;
+  --color-utb-primary-light: #ff6a33;
+  --color-utb-accent: #ffb81c;
+  --color-utb-accent-dark: #d99a12;
+  --color-utb-surface: #ffffff;
+  --color-utb-muted: #f4f6f9;
+  --color-utb-border: #e2e8f0;
+  --color-utb-text: #1a2332;
+  --color-utb-text-muted: #64748b;
+
+  --color-background: var(--color-utb-surface);
+  --color-foreground: var(--color-utb-text);
+  --color-primary: var(--color-utb-primary);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--color-utb-muted);
+  --color-secondary-foreground: var(--color-utb-text);
+  --color-muted: var(--color-utb-muted);
+  --color-muted-foreground: var(--color-utb-text-muted);
+  --color-accent: var(--color-utb-accent);
+  --color-accent-foreground: var(--color-utb-text);
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--color-utb-border);
+  --color-input: var(--color-utb-border);
+  --color-ring: var(--color-utb-primary);
+  --color-card: #ffffff;
+  --color-card-foreground: var(--color-utb-text);
+  --color-popover: #ffffff;
+  --color-popover-foreground: var(--color-utb-text);
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  --shadow-widget: 0 20px 60px -15px rgba(215, 56, 0, 0.4);
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--color-utb-surface);
+  color: var(--color-utb-text);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100%;
+  isolation: isolate;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-utb-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: var(--color-utb-border);
+  border-radius: 3px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: var(--color-utb-text-muted);
+}

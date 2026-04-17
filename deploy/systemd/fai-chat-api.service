@@ -1,0 +1,23 @@
+[Unit]
+Description=FAI Chat API (FastAPI + uvicorn)
+After=network-online.target bge-m3.service ollama.service qdrant-docker.service
+Wants=network-online.target
+Requires=qdrant-docker.service
+
+[Service]
+Type=simple
+User=fai-chat
+Group=fai-chat
+WorkingDirectory=/opt/fai-chat/app
+EnvironmentFile=/etc/fai-chat/env
+ExecStart=/opt/fai-chat/.venv/bin/uvicorn backend.api.main:app \
+          --host 127.0.0.1 --port 8080 --workers 1 \
+          --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=35s
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

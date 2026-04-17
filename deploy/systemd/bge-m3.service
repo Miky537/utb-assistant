@@ -1,0 +1,22 @@
+# Reference unit — BGE-M3 embedding server is already running on the VM.
+# Included for reproducibility; paths/users match the main service layout.
+[Unit]
+Description=BGE-M3 Embedding API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fai-chat
+Group=fai-chat
+WorkingDirectory=/opt/fai-chat/app
+EnvironmentFile=/etc/fai-chat/env
+ExecStart=/opt/fai-chat/.venv/bin/uvicorn backend.archive.deploy_bge_api_server:app \
+          --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

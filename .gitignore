@@ -24,6 +24,9 @@ install.cmd
 
 # Konfigurace prostředí (může obsahovat hesla/tokeny)
 .env
+deploy/env/env
+deploy/env/*.env
+!deploy/env/.env.example
 
 # Databáze (generované, velké binární soubory)
 rag_database/

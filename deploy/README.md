@@ -1,0 +1,71 @@
+# FAI Chat — single-VM deploy
+
+Co-hosted frontend + backend on one GCP T4 VM. Caddy terminates TLS, serves
+the Vite build from `/opt/fai-chat/frontend/dist/`, and reverse-proxies `/chat`
+to the FastAPI wrapper on `127.0.0.1:8080`. No Vercel, no separate proxy, no CORS.
+
+## Topology
+
+```
+Browser ──HTTPS──▶ Caddy :443 ──────▶ file_server  (SPA)
+                       │
+                       └──▶ :8080   FastAPI (fai-chat-api.service)
+                                     │
+                                     ├──▶ :6333   Qdrant (qdrant-docker.service)
+                                     ├──▶ :8000   BGE-M3 (bge-m3.service)
+                                     └──▶ :11434  Ollama (ollama.service)
+```
+
+Only ports 80/443 are exposed on the GCP VPC. Every other service binds
+`127.0.0.1`.
+
+## Bootstrap
+
+```bash
+git clone <repo> /tmp/fai-chat
+sudo bash /tmp/fai-chat/deploy/vm_bootstrap.sh
+sudo vim /etc/fai-chat/env          # fill FAI_CHAT_API_KEY, BGE_API_KEY
+sudo vim /etc/caddy/Caddyfile       # replace <HOST> with e.g. 35-224-12-34.nip.io
+sudo systemctl restart fai-chat-api caddy
+```
+
+Generate a 32-byte API key:
+
+```bash
+openssl rand -hex 32
+```
+
+## Verification
+
+```bash
+curl https://<HOST>/healthz
+curl https://<HOST>/readyz
+curl -X POST https://<HOST>/chat \
+    -H 'content-type: application/json' \
+    -d '{"query":"Jak funguje přijímací řízení?","history":[]}'
+```
+
+Caddy injects `X-API-Key` via `header_up`, so browser requests reach the origin
+with no visible key. Direct FastAPI calls that bypass Caddy (e.g. over an SSH
+tunnel) still must supply the key.
+
+## Ops
+
+- Logs:   `journalctl -u fai-chat-api -f` (structured, one line per request)
+- Status: `systemctl status fai-chat-api caddy qdrant-docker ollama`
+- Secret rotation: edit `/etc/fai-chat/env` → `systemctl restart fai-chat-api caddy`
+- Qdrant data: bind mount `/var/lib/qdrant` → survives container restarts.
+- VM stop to save cost: `gcloud compute instances stop fai-vm` — all services
+  come up automatically on next boot.
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `systemd/fai-chat-api.service` | uvicorn → FastAPI on `127.0.0.1:8080` |
+| `systemd/qdrant-docker.service` | Qdrant in docker with bind mount |
+| `systemd/bge-m3.service` | Reference unit for the embedding server |
+| `caddy/Caddyfile` | TLS + SPA + reverse proxy + header injection |
+| `caddy/override.conf` | systemd drop-in so Caddy reads `/etc/fai-chat/env` |
+| `env/.env.example` | Template for `/etc/fai-chat/env` |
+| `vm_bootstrap.sh` | Idempotent full-VM bootstrap |
