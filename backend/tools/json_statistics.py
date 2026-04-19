@@ -536,7 +536,7 @@ def print_report(stats: dict):
 
 def save_outputs(stats: dict, output_dir: Path):
     """Uloží výstupní soubory."""
-    output_dir.mkdir(exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     
     # PDF URL seznam
     pdf_file = output_dir / 'pdf_urls.txt'
@@ -596,7 +596,8 @@ def main():
     
     print_report(stats)
     
-    output_dir = input_file.parent / 'backend' / 'data' / 'scraped'
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    output_dir = repo_root / 'backend' / 'data' / 'scraped'
     save_outputs(stats, output_dir)
     
 if __name__ == '__main__':
