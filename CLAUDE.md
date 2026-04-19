@@ -43,7 +43,8 @@ User query -> backend/intent.py (classify & expand) -> backend/search.py (hybrid
 - **backend/authority.py** -- curated authority chunks for study office, admissions, fees, calendar, study rules
 - **backend/ingest/chunking.py** -- text -> chunks (section-aware, table-aware), with overlap
 - **backend/ingest/text_utils.py** -- text cleaning, normalization
-- **backend/ingest/update_pipeline.py** -- full indexing pipeline: scrape -> chunk -> embed -> upsert to Qdrant
+- **backend/ingest/update_pipeline.py** -- full indexing pipeline: auto-download missing PDFs -> scrape -> chunk -> embed -> upsert to Qdrant
+- **backend/ingest/pdf_download.py** -- `download_missing_pdfs()`: skip-on-exists parallel PDF downloader, used by pipeline + standalone tool
 - **backend/ingest/scrape_programs.py** -- scrapes study programmes from UTB finder, builds artificial programme chunks
 - **backend/rag_chatbot.py** -- Streamlit UI + LLM prompt construction + answer generation
 - **backend/bge_client.py** -- BGE-M3 remote embedding API wrapper (retry, batching, health check)
@@ -60,7 +61,7 @@ User query -> backend/intent.py (classify & expand) -> backend/search.py (hybrid
 - `backend/tools/clean_database.py` -- wipe and rebuild Qdrant collection
 - `backend/tools/diagnose_query.py` -- debug retrieval for a single query
 - `backend/tools/reindex_bge.py` -- re-index all chunks into fai_utb_bge with BGE-M3 embeddings (checkpoint, health check)
-- `backend/tools/download_pdfs.py` -- download PDFs from FAI website
+- `backend/tools/download_pdfs.py` -- thin CLI wrapper nad `backend/ingest/pdf_download.py` (běžně volat netřeba — `update_pipeline.py` to dělá sám)
 - `backend/tools/clean_pdfs.py` -- remove corrupt/empty PDFs
 - `backend/tools/json_statistics.py` -- stats on scraped JSON data
 
@@ -105,8 +106,11 @@ python -u backend/eval/compare_models.py
 # Embedding model benchmark
 python backend/eval/benchmark_embeddings.py --limit 50
 
-# Re-index everything with BGE-M3 (caution: takes a while, requires API)
+# Re-index everything with BGE-M3 (auto-stahuje chybějící PDFka proti pdf_urls.txt; takes a while, requires API)
 python backend/ingest/update_pipeline.py
+
+# Same, but skip auto-download (offline / když znáš že máš všechna PDFka)
+python backend/ingest/update_pipeline.py --no-download-pdfs
 
 # Re-index only (no scrape) via dedicated BGE tool
 python backend/tools/reindex_bge.py

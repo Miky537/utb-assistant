@@ -487,6 +487,8 @@ def main():
                         help='Název kolekce')
     parser.add_argument('--reset', action='store_true',
                         help='Smaž celou databázi a přebuduj od začátku')
+    parser.add_argument('--no-download-pdfs', action='store_true',
+                        help='Přeskoč auto-download chybějících PDFek (offline mode)')
     args = parser.parse_args()
 
     print("=" * 60)
@@ -525,6 +527,18 @@ def main():
     print("\n🔍 Načítám existující hashe z databáze...")
     existing_hashes = get_existing_hashes(client, args.collection)
     print(f"   Existující chunků v DB: {len(existing_hashes)}")
+
+    # Auto-download chybějících PDFek proti pdf_urls.txt
+    if not args.no_download_pdfs:
+        from backend.ingest.pdf_download import download_missing_pdfs
+        pdf_urls_file = Path('backend/data/scraped/pdf_urls.txt')
+        if pdf_urls_file.exists():
+            print("\n📥 Kontroluji a stahuji chybějící PDFka...")
+            dl, sk, fl = download_missing_pdfs(Path(args.pdfs), pdf_urls_file)
+            print(f"   Staženo: {dl} | Už existovalo: {sk} | Chyby: {fl}")
+        else:
+            print(f"\n⚠️  {pdf_urls_file} neexistuje — přeskakuji auto-download")
+            print(f"   (vygeneruj přes `python backend/tools/json_statistics.py <es_export.json>`)")
 
     # Načti dokumenty z nového exportu
     print("\n📥 Načítám dokumenty...")

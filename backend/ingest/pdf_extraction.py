@@ -386,7 +386,8 @@ def _extract_page_payload(page, page_number: int) -> dict:
 # PDF URL / FILENAME MAPPING
 # =============================================================================
 
-# Convert a PDF URL to the local filename used by the downloader
+# Convert a PDF URL to the local filename used by the downloader.
+# Returned name is filesystem-safe (Windows-invalid chars replaced with '_').
 def _url_to_pdf_filename(url: str) -> str:
     parsed = urlparse(url)
     if 'mdocs-file=' in parsed.query:
@@ -399,6 +400,8 @@ def _url_to_pdf_filename(url: str) -> str:
         filename = filename + '.pdf' if filename else 'unknown.pdf'
     if not filename or filename == '.pdf':
         filename = f"file_{hash(url) % 100000}.pdf"
+    for _bad in '<>:"/\\|?*':
+        filename = filename.replace(_bad, '_')
     return filename
 
 

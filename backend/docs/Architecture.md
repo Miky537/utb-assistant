@@ -23,21 +23,22 @@ Technický popis celého pipeline od indexace dokumentů po generování odpově
 ### Zdroje dat
 
 1. **Webový obsah** - Elasticsearch JSON export (`utb-fai-2025-05-12.json`) obsahující stránky webu FAI
-2. **PDF soubory** - stažené z webu FAI (`tools/download_pdfs.py`), zpracované multiprocessingem
+2. **PDF soubory** - automaticky stažené pipeline na základě `backend/data/scraped/pdf_urls.txt` (modul `ingest/pdf_download.py`, skip-on-exists), zpracované multiprocessingem
 3. **Studijní programy** - scrapované z vyhledávače UTB (`scrape_programs.py`), generují umělé chunky
 
 ### Postup indexace
 
-1. Načtení JSON exportu a PDF souborů
-2. **Inkrementální update** - hash comparison, přeskakuje nezměněné dokumenty
-3. Pro každý dokument:
+1. Auto-download chybějících PDFek (lze přeskočit přes `--no-download-pdfs`)
+2. Načtení JSON exportu a PDF souborů
+3. **Inkrementální update** - hash comparison, přeskakuje nezměněné dokumenty
+4. Pro každý dokument:
    - Extrakce textu, tabulek, metadat
    - Detekce jazyka, akademického roku, programu
    - Čištění textu (`text_utils.clean_text`)
    - Dělení na chunky (`chunking.py`)
    - **Kontextuální prefixy** — pokud existuje `contextual_descriptions.json` (generovaný skriptem `contextual_index.py`), pipeline načte LLM-generované popisy a prepend je k narativním chunkům ve formátu `[KONTEXT: ...]` pomocí `chunking.prepend_context()`. Prefix se vkládá za existující metadata hlavičku chunku.
    - Výpočet dense embeddingů (BGE-M3 via remote API, `bge_client.BgeM3Embedder`) + sparse embeddingů (BM25 + lemmatizovaný BM25)
-4. Uložení do Qdrantu s payloadem (metadata)
+5. Uložení do Qdrantu s payloadem (metadata)
 
 ### Komponenty pipeline
 

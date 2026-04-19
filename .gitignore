@@ -6,6 +6,10 @@ backend/data/downloaded_pdfs/
 # Scrapovaná data (generovaná z UTB webu)
 fai_analysis_output/
 backend/data/scraped/
+!backend/data/scraped/pdf_urls.txt
+
+# Originální zdrojová data (Elasticsearch export apod.) — provenance, mimo git kvůli velikosti
+backend/data/raw/
 
 # Generované cache a logy
 __pycache__/
