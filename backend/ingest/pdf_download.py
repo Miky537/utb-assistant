@@ -116,7 +116,15 @@ def download_missing_pdfs(
             for url, dest in to_download
         }
         for future in as_completed(futures):
-            url, ok, msg = future.result()
+            try:
+                url, ok, msg = future.result()
+            except Exception as e:
+                failed += 1
+                if on_failure is not None:
+                    on_failure.append((futures[future], f"unexpected: {e}"))
+                if iterator is not None:
+                    iterator.update(1)
+                continue
             if ok:
                 downloaded += 1
             else:

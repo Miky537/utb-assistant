@@ -28,5 +28,10 @@ def load_env() -> None:
                 if line and not line.startswith('#') and '=' in line:
                     k, v = line.split('=', 1)
                     os.environ.setdefault(k.strip(), v.strip())
+        except PermissionError as e:
+            print(f"⚠️  {path} existuje, ale není čitelný ({e}). "
+                  f"Spusť skript jako fai-chat user (`sudo -u fai-chat ...`) "
+                  f"nebo `sudo chmod 640 {path} && sudo chgrp fai-chat {path}`.")
+            continue
         except (OSError, UnicodeDecodeError):
             continue

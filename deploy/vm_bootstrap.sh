@@ -54,6 +54,10 @@ if [ ! -d "$VENV_DIR" ]; then
     sudo -u fai-chat python3.11 -m venv "$VENV_DIR"
 fi
 sudo -u fai-chat "$VENV_DIR/bin/pip" install --upgrade pip
+# Install CUDA torch wheel first so the generic torch entry in requirements.txt
+# is satisfied (avoids CPU wheel pull). T4 VM ships with CUDA 12.x driver.
+sudo -u fai-chat "$VENV_DIR/bin/pip" install \
+    torch --index-url https://download.pytorch.org/whl/cu121
 sudo -u fai-chat "$VENV_DIR/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
 
 echo "[8/12] frontend build"

@@ -15,8 +15,11 @@ simplemma>=1.0,<2
 requests>=2.32,<3
 numpy>=1.26,<3
 
-# --- Torch (CPU or CUDA, install separately per platform) ---
-# torch>=2.2  # commented: install via pip with appropriate index-url for CUDA/CPU
+# --- Torch (required by FlagEmbedding + sentence-transformers) ---
+# CPU wheel is the default. For CUDA install BEFORE this requirements file:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu121
+# (vm_bootstrap.sh does this automatically for the GCP T4 VM.)
+torch>=2.2,<3
 
 # --- Scraping / ingest (needed by update_pipeline, but harmless for API) ---
 beautifulsoup4>=4.12,<5

@@ -576,8 +576,11 @@ def _process_one_pdf(args: tuple) -> list[dict]:
     return docs
 
 
+_DEFAULT_PDF_URLS_FILE = Path(__file__).resolve().parent.parent.parent / 'backend' / 'data' / 'scraped' / 'pdf_urls.txt'
+
+
 # Load all PDFs from a directory, process them in parallel, return document dicts
-def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = Path('backend/data/scraped/pdf_urls.txt')) -> list[dict]:
+def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = _DEFAULT_PDF_URLS_FILE) -> list[dict]:
     if not HAS_PDFPLUMBER:
         return []
 
