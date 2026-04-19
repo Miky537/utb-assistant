@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """
 Analytický skript pro Elasticsearch JSON export z webu FAI UTB.
-OPRAVENÁ VERZE - správně parsuje pouze ES dokumenty (ignoruje vnořené objekty).
 
-Použití:
-    python analyze_fai_data_v2.py cesta/k/souboru.json
+Použití (CLI):
+    python backend/tools/json_statistics.py cesta/k/souboru.json
+    python backend/tools/json_statistics.py cesta/k/souboru.json --output-dir backend/data/scraped
 
-Výstup:
-    - Statistiky v konzoli
+Programové použití:
+    from backend.tools.json_statistics import run_json_stats
+    run_json_stats(Path('export.json'), output_dir=Path('backend/data/scraped'))
+
+Výstup (do --output-dir, default = složka inputu):
     - pdf_urls.txt - seznam unikátních PDF URL ke stažení
     - content_samples.txt - ukázky obsahu jednotlivých typů
     - usable_content.json - záznamy s použitelným obsahem pro RAG
+    - stats.json - agregované statistiky
 """
 
+import argparse
 import html
 import json
 import re
@@ -571,34 +576,43 @@ def save_outputs(stats: dict, output_dir: Path):
     print(f"✅ Statistiky: {stats_file}")
 
 
-def main():
-    if len(sys.argv) < 2:
-        print("Použití: python analyze_fai_data_v2.py cesta/k/elasticsearch_export.json")
-        sys.exit(1)
-    
-    input_file = Path(sys.argv[1])
+def run_json_stats(input_file: Path, output_dir: Path | None = None) -> None:
+    """Programatický entry point — načti ES export, analyzuj, zapiš outputy.
+
+    Args:
+        input_file: cesta k Elasticsearch JSON exportu (50+ MB).
+        output_dir: kam zapsat outputy. Default = složka inputu.
+    """
     if not input_file.exists():
-        print(f"❌ Soubor neexistuje: {input_file}")
-        sys.exit(1)
-    
+        raise FileNotFoundError(f"ES export neexistuje: {input_file}")
+
     print(f"📂 Načítám soubor: {input_file}")
     print(f"   Velikost: {input_file.stat().st_size / 1024 / 1024:.1f} MB")
-    
+
     records = load_elasticsearch_records(str(input_file))
     print(f"   Načteno ES dokumentů: {len(records):,}")
-    
     if not records:
-        print("❌ Nepodařilo se načíst žádné ES dokumenty.")
-        sys.exit(1)
-    
+        raise ValueError(f"Žádné ES dokumenty nenalezeny v {input_file}")
+
     print("\n⏳ Analyzuji data...")
     stats = analyze_records(records)
-    
     print_report(stats)
-    
-    repo_root = Path(__file__).resolve().parent.parent.parent
-    output_dir = repo_root / 'backend' / 'data' / 'scraped'
-    save_outputs(stats, output_dir)
-    
+
+    out = output_dir if output_dir is not None else input_file.parent
+    save_outputs(stats, out)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Analyzuj Elasticsearch JSON export -> vygeneruj scrape outputy pro pipeline'
+    )
+    parser.add_argument('input_file', type=Path,
+                        help='Cesta k ES JSON exportu')
+    parser.add_argument('--output-dir', type=Path, default=None,
+                        help='Kam zapsat outputy (default = složka inputu)')
+    args = parser.parse_args()
+    run_json_stats(args.input_file, args.output_dir)
+
+
 if __name__ == '__main__':
     main()

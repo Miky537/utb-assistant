@@ -35,6 +35,24 @@ Generate a 32-byte API key:
 openssl rand -hex 32
 ```
 
+## Fresh VM — full data pipeline (one-command index)
+
+After bootstrap + secrets are filled in, populate Qdrant from a single ES export:
+
+```bash
+# 1) clone, 2) bootstrap, 3) edit /etc/fai-chat/env (above)
+# 4) drop the Elasticsearch export onto the VM
+scp utb-fai-2025-05-12.json vm:/opt/fai-chat/app/backend/data/scraped/
+
+# 5) ONE COMMAND: generates usable_content.json + downloads PDFs + indexes everything
+sudo -u fai-chat /opt/fai-chat/.venv/bin/python /opt/fai-chat/app/backend/ingest/update_pipeline.py \
+    --reset \
+    --input-export /opt/fai-chat/app/backend/data/scraped/utb-fai-2025-05-12.json
+```
+
+`--input-export` triggers `json_statistics.py` if `usable_content.json` is missing.
+`pdf_urls.txt` ships in the repo, so the auto-downloader knows what to fetch.
+
 ## Verification
 
 ```bash

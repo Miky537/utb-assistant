@@ -1,5 +1,4 @@
-# Reference unit — BGE-M3 embedding server is already running on the VM.
-# Included for reproducibility; paths/users match the main service layout.
+# BGE-M3 embedding server. Enabled by vm_bootstrap.sh on fresh VMs.
 [Unit]
 Description=BGE-M3 Embedding API
 After=network-online.target

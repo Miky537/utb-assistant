@@ -483,6 +483,9 @@ def main():
                         help='Smaž celou databázi a přebuduj od začátku')
     parser.add_argument('--no-download-pdfs', action='store_true',
                         help='Přeskoč auto-download chybějících PDFek (offline mode)')
+    parser.add_argument('--input-export', type=Path, default=None,
+                        help='Cesta k ES JSON exportu — pokud usable_content.json chybí, '
+                             'automaticky ho vygeneruje přes json_statistics')
     args = parser.parse_args()
 
     print("=" * 60)
@@ -522,6 +525,16 @@ def main():
     existing_hashes = get_existing_hashes(client, args.collection)
     print(f"   Existující chunků v DB: {len(existing_hashes)}")
 
+    # Auto-generate scrape outputs (usable_content.json, pdf_urls.txt, ...) z ES exportu
+    content_path = Path(args.content)
+    if args.input_export and not content_path.exists():
+        if not args.input_export.exists():
+            print(f"❌ ES export neexistuje: {args.input_export}")
+            sys.exit(1)
+        print(f"\n📊 {content_path.name} chybí — generuji ze {args.input_export}")
+        from backend.tools.json_statistics import run_json_stats
+        run_json_stats(args.input_export, content_path.parent)
+
     # Auto-download chybějících PDFek proti pdf_urls.txt
     if not args.no_download_pdfs:
         from backend.ingest.pdf_download import download_missing_pdfs
@@ -532,7 +545,7 @@ def main():
             print(f"   Staženo: {dl} | Už existovalo: {sk} | Chyby: {fl}")
         else:
             print(f"\n⚠️  {pdf_urls_file} neexistuje — přeskakuji auto-download")
-            print(f"   (vygeneruj přes `python backend/tools/json_statistics.py <es_export.json>`)")
+            print(f"   (předej --input-export <es_export.json> nebo vygeneruj přes json_statistics.py)")
 
     # Načti dokumenty z nového exportu
     print("\n📥 Načítám dokumenty...")

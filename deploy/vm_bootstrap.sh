@@ -81,6 +81,7 @@ mkdir -p /etc/systemd/system/caddy.service.d
 cp "$APP_DIR/deploy/caddy/override.conf" /etc/systemd/system/caddy.service.d/
 systemctl daemon-reload
 systemctl enable --now qdrant-docker
+systemctl enable --now bge-m3   # embedding server, listens on 127.0.0.1:8000
 systemctl enable fai-chat-api   # start after secrets are filled in
 
 echo "[11/12] caddy config"
