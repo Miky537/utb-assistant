@@ -32,14 +32,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), os.pa
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-# Load .env file if present (python-dotenv not required — manual parse)
-_env_path = _REPO_ROOT / '.env'
-if _env_path.exists():
-    for _line in _env_path.read_text(encoding='utf-8').splitlines():
-        _line = _line.strip()
-        if _line and not _line.startswith('#') and '=' in _line:
-            _k, _v = _line.split('=', 1)
-            os.environ.setdefault(_k.strip(), _v.strip())
+from backend._env import load_env
+load_env()
 
 try:
     from qdrant_client import QdrantClient

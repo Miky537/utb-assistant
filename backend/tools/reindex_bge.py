@@ -33,14 +33,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from pathlib import Path
 
-# Load .env
-_env_path = Path(__file__).parent.parent.parent / '.env'
-if _env_path.exists():
-    for _line in _env_path.read_text(encoding='utf-8').splitlines():
-        _line = _line.strip()
-        if _line and not _line.startswith('#') and '=' in _line:
-            _k, _v = _line.split('=', 1)
-            os.environ.setdefault(_k.strip(), _v.strip())
+from backend._env import load_env
+load_env()
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (

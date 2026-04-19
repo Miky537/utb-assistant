@@ -29,15 +29,8 @@ logging.getLogger("transformers.modeling_utils").setLevel(logging.ERROR)
 
 import requests
 
-# Load .env file if present (python-dotenv not required — manual parse)
-# .env lives in repo root (one level above backend/).
-_env_path = Path(__file__).parent.parent / '.env'
-if _env_path.exists():
-    for _line in _env_path.read_text(encoding='utf-8').splitlines():
-        _line = _line.strip()
-        if _line and not _line.startswith('#') and '=' in _line:
-            _k, _v = _line.split('=', 1)
-            os.environ.setdefault(_k.strip(), _v.strip())
+from backend._env import load_env
+load_env()
 
 from qdrant_client import QdrantClient
 from qdrant_client import models as qdrant_models
