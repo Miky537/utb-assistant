@@ -19,6 +19,15 @@ export interface ChatResponse {
   sources: Source[]
 }
 
+// Streaming events from /chat NDJSON. Backend sends one JSON object per line.
+export type StreamChunk =
+  | { type: 'token'; text: string }
+  | { type: 'sources'; sources: Source[] }
+  | { type: 'done' }
+  | { type: 'error'; message: string }
+
 export interface ChatApi {
-  sendMessage(req: ChatRequest): Promise<ChatResponse>
+  // Returns an async iterable of chunks. Caller appends tokens to UI in real time.
+  // AbortSignal cancels both the network read and (best-effort) the backend stream.
+  sendMessage(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamChunk>
 }

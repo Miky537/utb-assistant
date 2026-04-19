@@ -154,7 +154,7 @@ def search_documents(
 
     # ── Embedding (production: with query expansion) ──────────────────────
     _t = time.perf_counter()
-    if "h1_query_expansion" not in disabled and len(query.split()) <= 7:
+    if "h1_query_expansion" not in disabled and len(query.split()) < 4:
         expansion = expand_query(query)
         dense_query = query + "\n" + expansion if expansion != query else query
     else:

@@ -8,6 +8,9 @@ export interface Message {
   content: string
   sources?: Source[]
   createdAt: number
+  // Set when stream was interrupted mid-answer (network drop, backend timeout, etc.).
+  // UI shows a "(přerušeno)" badge but keeps the partial text.
+  streamError?: string
 }
 
 export interface SuggestedQuery {

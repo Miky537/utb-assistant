@@ -1,9 +1,22 @@
 import { atom } from 'jotai'
 import { api } from '@/lib/api'
-import type { ChatHistoryItem } from '@/types/api'
+import type { ChatHistoryItem, Source } from '@/types/api'
 import type { Message } from '@/types/chat'
 
+// Committed messages — settled, no further updates after push.
 export const messagesAtom = atom<Message[]>([])
+
+// Volatile streaming bubble. While non-null, MessageList renders it as the last
+// assistant turn. On stream end we move it into messagesAtom and reset to null.
+// Split from messagesAtom so that per-token updates don't re-render every other bubble.
+export interface StreamingMessage {
+  id: string
+  content: string
+  sources: Source[]
+  streamError?: string
+}
+export const streamingMessageAtom = atom<StreamingMessage | null>(null)
+
 export const isLoadingAtom = atom<boolean>(false)
 export const errorAtom = atom<string | null>(null)
 
@@ -32,28 +45,56 @@ export const sendMessageAction = atom(null, async (get, set, text: string) => {
   set(messagesAtom, (prev) => [...prev, userMessage])
   set(isLoadingAtom, true)
 
+  // Initialise the streaming bubble. Empty content + empty sources; tokens append below.
+  const streamId = generateId()
+  set(streamingMessageAtom, { id: streamId, content: '', sources: [] })
+
+  let streamError: string | undefined
   try {
     const history = toHistory(get(messagesAtom).slice(0, -1))
-    const response = await api.sendMessage({ query: trimmed, history })
-
-    const assistantMessage: Message = {
-      id: generateId(),
-      role: 'assistant',
-      content: response.answer,
-      sources: response.sources,
-      createdAt: Date.now(),
+    for await (const chunk of api.sendMessage({ query: trimmed, history })) {
+      if (chunk.type === 'token') {
+        set(streamingMessageAtom, (curr) => curr && {
+          ...curr,
+          content: curr.content + chunk.text,
+        })
+      } else if (chunk.type === 'sources') {
+        set(streamingMessageAtom, (curr) => curr && {
+          ...curr,
+          sources: chunk.sources,
+        })
+      } else if (chunk.type === 'error') {
+        streamError = chunk.message
+        // Don't break — backend may still send 'done' after error event.
+      } else if (chunk.type === 'done') {
+        break
+      }
     }
-    set(messagesAtom, (prev) => [...prev, assistantMessage])
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Neznámá chyba při komunikaci s chatbotem.'
-    set(errorAtom, message)
+    streamError = err instanceof Error ? err.message : 'Neznámá chyba při komunikaci s chatbotem.'
   } finally {
+    // Commit streaming bubble into messagesAtom (always, even with partial text + error).
+    const streaming = get(streamingMessageAtom)
+    if (streaming) {
+      const assistantMessage: Message = {
+        id: streaming.id,
+        role: 'assistant',
+        content: streaming.content,
+        sources: streaming.sources,
+        createdAt: Date.now(),
+        streamError,
+      }
+      set(messagesAtom, (prev) => [...prev, assistantMessage])
+      set(streamingMessageAtom, null)
+    }
+    if (streamError) set(errorAtom, streamError)
     set(isLoadingAtom, false)
   }
 })
 
 export const clearChatAction = atom(null, (_get, set) => {
   set(messagesAtom, [])
+  set(streamingMessageAtom, null)
   set(errorAtom, null)
   set(isLoadingAtom, false)
 })

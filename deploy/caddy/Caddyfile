@@ -16,6 +16,9 @@
             header_up X-Forwarded-For {client_ip}
             health_uri /readyz
             health_interval 10s
+            # Flush each upstream chunk immediately — required for /chat NDJSON streaming
+            # (otherwise gzip/buffer would hold tokens until response complete = 38s wait).
+            flush_interval -1
             transport http {
                 dial_timeout 5s
                 response_header_timeout 80s

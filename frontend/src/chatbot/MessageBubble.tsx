@@ -62,6 +62,12 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             ))}
           </div>
         )}
+
+        {!isUser && message.streamError && (
+          <div className="text-xs text-destructive/80">
+            ⚠ Odpověď přerušena: {message.streamError}
+          </div>
+        )}
       </div>
     </motion.div>
   )

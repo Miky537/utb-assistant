@@ -1,55 +1,109 @@
-"""HTTP routes: /chat, /healthz, /readyz."""
+"""HTTP routes: /chat (NDJSON streaming), /healthz, /readyz."""
 import asyncio
+import json
 import logging
 import os
+import time
 from urllib.parse import urlparse
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from backend.rag_chatbot import chat as rag_chat
+from backend.rag_chatbot import chat_stream
 
-from .adapters import docs_to_sources, history_to_tuples, strip_source_links
+from .adapters import docs_to_sources, history_to_tuples
 from .auth import require_api_key
 from .schemas import ChatRequest, ChatResponse, HealthResponse, ReadinessResponse
 
 logger = logging.getLogger("fai_chat_api")
 router = APIRouter()
 
-CHAT_TIMEOUT_S = float(os.getenv("CHAT_TIMEOUT_S", "75"))
 API_VERSION = os.getenv("API_VERSION", "0.1.0")
 READINESS_PROBE_TIMEOUT = 2.0
+FIRST_TOKEN_TIMEOUT_S = float(os.getenv("CHAT_FIRST_TOKEN_TIMEOUT_S", "35"))
+INACTIVITY_TIMEOUT_S = float(os.getenv("CHAT_INACTIVITY_TIMEOUT_S", "30"))
+
+# Sentinel to signal end-of-stream from worker thread to async consumer.
+_STREAM_END = object()
 
 
 @router.post(
     "/chat",
-    response_model=ChatResponse,
     dependencies=[Depends(require_api_key)],
 )
-async def chat_endpoint(req: ChatRequest, request: Request) -> ChatResponse:
+async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse:
+    """NDJSON streaming endpoint. One JSON object per line:
+        {"type":"token","text":"..."}
+        {"type":"sources","sources":[...]}
+        {"type":"done"}
+        {"type":"error","message":"..."}
+    """
     rid = getattr(request.state, "rid", "-")
     try:
         history_tuples = history_to_tuples(req.history)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"Neplatná historie: {exc}")
 
-    try:
-        answer, docs = await asyncio.wait_for(
-            asyncio.to_thread(rag_chat, req.query, None, history_tuples),
-            timeout=CHAT_TIMEOUT_S,
-        )
-    except asyncio.TimeoutError:
-        logger.warning("chat timeout rid=%s query_len=%d", rid, len(req.query))
-        raise HTTPException(status_code=504, detail="Chatbot neodpověděl včas.")
-    except Exception:
-        logger.exception("chat failed rid=%s", rid)
-        raise HTTPException(status_code=502, detail="Interní chyba chatbota.")
+    queue: asyncio.Queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
 
-    return ChatResponse(
-        answer=strip_source_links(answer),
-        sources=docs_to_sources(docs),
-    )
+    def producer() -> None:
+        """Run sync chat_stream in this worker thread, push events to async queue."""
+        try:
+            for event_type, payload in chat_stream(req.query, history_tuples):
+                loop.call_soon_threadsafe(queue.put_nowait, (event_type, payload))
+        except Exception as e:
+            logger.exception("chat_stream crashed rid=%s", rid)
+            loop.call_soon_threadsafe(queue.put_nowait, ('error', str(e)))
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, _STREAM_END)
+
+    async def ndjson_stream():
+        worker = asyncio.create_task(asyncio.to_thread(producer))
+        t0 = time.perf_counter()
+        first_token_logged = False
+        timeout = FIRST_TOKEN_TIMEOUT_S
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=timeout)
+                except asyncio.TimeoutError:
+                    phase = "first_token" if not first_token_logged else "inactivity"
+                    logger.warning("chat stream %s timeout rid=%s after %.1fs",
+                                   phase, rid, timeout)
+                    yield (json.dumps({
+                        "type": "error",
+                        "message": f"Chatbot neodpověděl včas ({phase}).",
+                    }) + "\n").encode()
+                    return
+
+                if item is _STREAM_END:
+                    return
+
+                event_type, payload = item
+
+                if event_type == 'token':
+                    if not first_token_logged:
+                        dt_ms = int((time.perf_counter() - t0) * 1000)
+                        logger.info("first_token rid=%s dt_ms=%d", rid, dt_ms)
+                        first_token_logged = True
+                        timeout = INACTIVITY_TIMEOUT_S
+                    yield (json.dumps({"type": "token", "text": payload}) + "\n").encode()
+                elif event_type == 'sources':
+                    yield (json.dumps({
+                        "type": "sources",
+                        "sources": [s.model_dump() for s in docs_to_sources(payload)],
+                    }) + "\n").encode()
+                elif event_type == 'done':
+                    yield (json.dumps({"type": "done"}) + "\n").encode()
+                elif event_type == 'error':
+                    yield (json.dumps({"type": "error", "message": payload}) + "\n").encode()
+        finally:
+            if not worker.done():
+                worker.cancel()
+
+    return StreamingResponse(ndjson_stream(), media_type="application/x-ndjson")
 
 
 @router.get("/healthz", response_model=HealthResponse)

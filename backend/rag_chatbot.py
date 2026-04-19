@@ -467,12 +467,7 @@ def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> st
 # LLM INTERFACE
 # =============================================================================
 
-# Send a query to Ollama with context and return the response (supports streaming)
-def ask_ollama(prompt: str, context: str, stream: bool = False,
-               low_confidence: bool = False,
-               history: list[tuple[str, str]] | None = None) -> str:
-
-    system_prompt = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
+_SYSTEM_PROMPT = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
 
 ZÁSADY:
 1. Odpovídej VÝHRADNĚ na základě poskytnutého kontextu. Nepoužívej vlastní znalosti.
@@ -489,89 +484,118 @@ ZÁSADY:
 8. Neodpovídej na základě slabých nebo nejasných důkazů. Raději řekni, že nemáš dost informací.
 9. Pokud si nejsi jistý nebo informace není v kontextu explicitně uvedena, řekni že nemáš dostatek informací. Nikdy nedoplňuj vlastní znalosti."""
 
+_OLLAMA_OPTIONS = {
+    "temperature": 0.1,
+    "num_predict": 400,
+    "num_ctx": 8192,
+    "top_p": 0.9,
+    "repeat_penalty": 1.1,
+}
+
+
+def _build_chat_payload(prompt: str, context: str, low_confidence: bool,
+                        history: list[tuple[str, str]] | None,
+                        stream: bool) -> dict:
+    """Single source of truth for the Ollama /api/chat request body."""
     low_confidence_note = (
         "\n[POZNÁMKA: Relevance nalezeného kontextu je nízká. "
         "Odpověz pouze pokud kontext dotaz jednoznačně zodpovídá, "
         "jinak řekni že nemáš dostatek informací.]\n"
         if low_confidence else ""
     )
-
-    user_message = f"""KONTEXT Z DATABÁZE FAI:
-{context}
-
----
-DOTAZ: {prompt}
-{low_confidence_note}
-Odpověz striktně podle kontextu výše. Kontext nezmiňuj."""
-
-    chat_url = _ollama_chat_url()
-    messages = [{"role": "system", "content": system_prompt}]
+    user_message = (
+        f"KONTEXT Z DATABÁZE FAI:\n{context}\n\n"
+        f"---\nDOTAZ: {prompt}\n{low_confidence_note}"
+        f"Odpověz striktně podle kontextu výše. Kontext nezmiňuj."
+    )
+    messages = [{"role": "system", "content": _SYSTEM_PROMPT}]
     if history:
         for prev_q, prev_a in history:
             messages.append({"role": "user", "content": prev_q})
             messages.append({"role": "assistant", "content": prev_a})
     messages.append({"role": "user", "content": user_message})
-
-    payload = {
+    return {
         "model": OLLAMA_MODEL,
         "messages": messages,
         "stream": stream,
         "think": False,
-        "options": {
-            "temperature": 0.1,
-            "num_predict": 1200,
-            "num_ctx": 16384,
-            "top_p": 0.9,
-            "repeat_penalty": 1.1,
-        }
+        "options": _OLLAMA_OPTIONS,
     }
 
-    try:
-        if stream:
-            import json as _json
-            collected = []
-            _t_stream_start = time.perf_counter()
-            _first_token_time = None
-            with requests.post(chat_url, json=payload, stream=True, timeout=60) as resp:
-                if resp.status_code != 200:
-                    return _format_ollama_api_error(resp)
-                for raw_line in resp.iter_lines():
-                    if not raw_line:
-                        continue
-                    try:
-                        chunk = _json.loads(raw_line)
-                    except ValueError:
-                        continue
-                    token = chunk.get("message", {}).get("content", "")
-                    if token:
-                        if _first_token_time is None:
-                            _first_token_time = time.perf_counter() - _t_stream_start
-                        print(token, end="", flush=True)
-                        collected.append(token)
-                    if chunk.get("done"):
-                        break
-            print()
-            if _first_token_time is not None:
-                print(f"   [⏱ první token: {_first_token_time:.1f}s]")
-            return "".join(collected)
-        else:
-            response = requests.post(chat_url, json=payload, timeout=60)
-            if response.status_code == 200:
-                data = response.json()
-                text = data.get('message', {}).get('content', '').strip()
-                if not text:
-                    err = data.get('error', data)
-                    return f"⚠️ Prázdná odpověď od modelu. Ollama: {err}"
-                return text
-            else:
-                return _format_ollama_api_error(response)
 
+def _iter_ollama_tokens(payload: dict):
+    """Pure generator over Ollama streaming response. Yields token strings.
+
+    On error yields a single error string (prefixed with ❌ or ⚠️) and stops.
+    No print/collect side effects — caller decides what to do with tokens.
+    """
+    import json as _json
+    chat_url = _ollama_chat_url()
+    try:
+        with requests.post(chat_url, json=payload, stream=True, timeout=60) as resp:
+            if resp.status_code != 200:
+                yield _format_ollama_api_error(resp)
+                return
+            for raw_line in resp.iter_lines():
+                if not raw_line:
+                    continue
+                try:
+                    chunk = _json.loads(raw_line)
+                except ValueError:
+                    continue
+                token = chunk.get("message", {}).get("content", "")
+                if token:
+                    yield token
+                if chunk.get("done"):
+                    return
+    except requests.exceptions.ConnectionError:
+        yield f"❌ Nelze se připojit k Ollama endpointu {chat_url}. Zkontroluj VPN a Ollama server."
+    except requests.exceptions.Timeout:
+        yield "❌ Timeout - model odpovídá příliš dlouho"
+    except Exception as e:
+        yield f"❌ Chyba: {e}"
+
+
+# Send a query to Ollama with context and return the response (supports streaming).
+# Streaming mode prints tokens to stdout (CLI use). For pure programmatic streaming
+# (no print, no collect), use _iter_ollama_tokens(_build_chat_payload(..., stream=True)).
+def ask_ollama(prompt: str, context: str, stream: bool = False,
+               low_confidence: bool = False,
+               history: list[tuple[str, str]] | None = None) -> str:
+    payload = _build_chat_payload(prompt, context, low_confidence, history, stream=stream)
+    chat_url = _ollama_chat_url()
+
+    if stream:
+        collected = []
+        _t_stream_start = time.perf_counter()
+        _first_token_time = None
+        for token in _iter_ollama_tokens(payload):
+            if _first_token_time is None:
+                _first_token_time = time.perf_counter() - _t_stream_start
+            print(token, end="", flush=True)
+            collected.append(token)
+        print()
+        if _first_token_time is not None:
+            print(f"   [⏱ první token: {_first_token_time:.1f}s]")
+        return "".join(collected)
+
+    try:
+        response = requests.post(chat_url, json=payload, timeout=60)
     except requests.exceptions.ConnectionError:
         return f"❌ Nelze se připojit k Ollama endpointu {chat_url}. Zkontroluj VPN a Ollama server."
     except requests.exceptions.Timeout:
         return "❌ Timeout - model odpovídá příliš dlouho"
     except Exception as e:
         return f"❌ Chyba: {e}"
+
+    if response.status_code != 200:
+        return _format_ollama_api_error(response)
+    data = response.json()
+    text = data.get('message', {}).get('content', '').strip()
+    if not text:
+        err = data.get('error', data)
+        return f"⚠️ Prázdná odpověď od modelu. Ollama: {err}"
+    return text
 
 
 # =============================================================================
@@ -603,21 +627,25 @@ def _append_source_links(answer: str, documents: list[dict]) -> str:
 # CHAT FUNCTION
 # =============================================================================
 
-# Main RAG function: search for relevant docs and generate an LLM answer
-def chat(user_input: str, documents: list[dict] | None = None,
-         history: list[tuple[str, str]] | None = None) -> tuple[str, list[dict]]:
-
+# Classify a query into one of {reject, empty, ambiguous, llm}.
+# Returns (kind, documents, meta).
+#   reject     → off-topic (max_ce < REJECT). docs=[], meta has no extras.
+#   empty      → no documents found. docs=[].
+#   ambiguous  → subject-list query without specific program. meta['message'] = pre-built prompt.
+#   llm        → normal flow, caller should call ask_ollama. meta['low_confidence'] = bool.
+def _classify_for_llm(user_input: str,
+                      history: list[tuple[str, str]] | None,
+                      documents: list[dict] | None = None
+                      ) -> tuple[str, list[dict], dict]:
     search_query = _reformulate_followup(user_input, history) if history else user_input
     if documents is None:
         documents = search_documents(search_query)
 
     max_ce = getattr(documents, 'max_ce_score', None)
     if max_ce is not None and max_ce < MIN_CE_REJECT:
-        return "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.", []
+        return ('reject', [], {})
     if not documents:
-        return "Na tuto otázku nemám v databázi dostatek informací.", []
-
-    low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
+        return ('empty', [], {})
 
     if _query_asks_subject_list(user_input) and not _query_program(user_input):
         programmes = {d.get('program') for d in documents if d.get('program')}
@@ -625,24 +653,74 @@ def chat(user_input: str, documents: list[dict] | None = None,
             programmes = set(_FAI_PROGRAMS)
         if programmes:
             prog_list = '\n'.join(f"- {p}" for p in sorted(programmes))
-            return (
-                f"Na FAI existuje více studijních programů. "
-                f"Upřesněte prosím, který program máte na mysli:\n{prog_list}",
-                documents,
-            )
-        return (
-            "Na FAI existuje více studijních programů. "
-            "Upřesněte prosím název studijního programu, který vás zajímá.",
-            documents,
-        )
+            msg = (f"Na FAI existuje více studijních programů. "
+                   f"Upřesněte prosím, který program máte na mysli:\n{prog_list}")
+        else:
+            msg = ("Na FAI existuje více studijních programů. "
+                   "Upřesněte prosím název studijního programu, který vás zajímá.")
+        return ('ambiguous', documents, {'message': msg})
 
-    context = format_context(documents)
-    answer = ask_ollama(user_input, context, low_confidence=low_confidence, history=history)
+    low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
+    return ('llm', documents, {'low_confidence': low_confidence})
 
-    # Append source links to the answer so the user gets references
-    answer = _append_source_links(answer, documents)
 
-    return answer, documents
+# Streaming RAG generator. Yields tagged events for transport (SSE/NDJSON):
+#   ('token', str)       — partial answer chunk (may be many)
+#   ('sources', docs)    — emitted ONCE, after the first 'token' (so reject paths don't ghost sources)
+#   ('done', None)       — terminal
+# For reject/empty/ambiguous paths: yields a single 'token' with the canned answer.
+def chat_stream(user_input: str,
+                history: list[tuple[str, str]] | None = None,
+                documents: list[dict] | None = None):
+    kind, docs, meta = _classify_for_llm(user_input, history, documents)
+
+    if kind == 'reject':
+        yield ('token', "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.")
+        yield ('sources', [])
+        yield ('done', None)
+        return
+    if kind == 'empty':
+        yield ('token', "Na tuto otázku nemám v databázi dostatek informací.")
+        yield ('sources', [])
+        yield ('done', None)
+        return
+    if kind == 'ambiguous':
+        yield ('token', meta['message'])
+        yield ('sources', list(docs))
+        yield ('done', None)
+        return
+
+    # kind == 'llm'
+    context = format_context(docs)
+    payload = _build_chat_payload(user_input, context, meta['low_confidence'], history, stream=True)
+    first = True
+    for token in _iter_ollama_tokens(payload):
+        if first:
+            yield ('sources', list(docs))   # emit sources alongside first token, not before
+            first = False
+        yield ('token', token)
+    if first:
+        # No tokens received (shouldn't happen, but be safe): still emit sources so caller has them.
+        yield ('sources', list(docs))
+    yield ('done', None)
+
+
+# Main RAG function for non-streaming callers (CLI, tests, legacy).
+# Thin wrapper over chat_stream — collects tokens into a single string + appends source links.
+def chat(user_input: str, documents: list[dict] | None = None,
+         history: list[tuple[str, str]] | None = None,
+         append_source_links: bool = True) -> tuple[str, list[dict]]:
+    tokens: list[str] = []
+    docs: list[dict] = []
+    for event_type, payload in chat_stream(user_input, history, documents):
+        if event_type == 'token':
+            tokens.append(payload)
+        elif event_type == 'sources':
+            docs = payload
+    answer = "".join(tokens)
+    if append_source_links and docs:
+        answer = _append_source_links(answer, docs)
+    return answer, docs
 
 
 # =============================================================================
