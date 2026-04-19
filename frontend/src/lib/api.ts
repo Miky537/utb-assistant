@@ -92,8 +92,9 @@ class HttpChatApi implements ChatApi {
           if (!trimmed) continue
           try {
             yield JSON.parse(trimmed) as StreamChunk
-          } catch {
-            // Malformed line — skip silently, server may have aborted mid-line.
+          } catch (e) {
+            console.error('NDJSON parse failed for line:', JSON.stringify(trimmed.slice(0, 200)), 'error:', e)
+            // Skip malformed line, keep going.
           }
         }
       }
@@ -102,12 +103,13 @@ class HttpChatApi implements ChatApi {
       if (final) {
         try {
           yield JSON.parse(final) as StreamChunk
-        } catch {
-          /* ignore */
+        } catch (e) {
+          console.error('NDJSON final flush parse failed:', JSON.stringify(final.slice(0, 200)), 'error:', e)
         }
       }
     } catch (e) {
       if ((e as DOMException)?.name !== 'AbortError') {
+        console.error('NDJSON stream read failed:', e)
         yield { type: 'error', message: 'Spojení přerušeno.' }
       }
     } finally {
