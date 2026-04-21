@@ -11,7 +11,8 @@
 #
 # Usage:
 #   bash deploy/simple_setup.sh                 # full setup + index
-#   bash deploy/simple_setup.sh --skip-index    # skip the (slow) reindex
+#   bash deploy/simple_setup.sh --skip-index    # skip the (slow) reindex entirely
+#   bash deploy/simple_setup.sh --skip-download # index, but don't download PDFs
 #   bash deploy/simple_setup.sh --reindex       # force --reset on update_pipeline.py
 #
 # Idempotent: safe to re-run. Re-running restarts tmux sessions cleanly.
@@ -37,11 +38,13 @@ OLLAMA_MODEL_DEFAULT="llama3.1:latest"
 # Args
 # ─────────────────────────────────────────────────────────────────────────────
 SKIP_INDEX=false
+SKIP_DOWNLOAD=false
 RESET_INDEX=false
 for arg in "$@"; do
     case "$arg" in
-        --skip-index) SKIP_INDEX=true ;;
-        --reindex)    RESET_INDEX=true ;;
+        --skip-index)    SKIP_INDEX=true ;;
+        --skip-download) SKIP_DOWNLOAD=true ;;
+        --reindex)       RESET_INDEX=true ;;
         -h|--help)
             sed -n '2,18p' "$0"; exit 0 ;;
         *) echo "Unknown arg: $arg"; exit 2 ;;
@@ -432,21 +435,22 @@ else
     else
         echo "    collection already has $EXISTING points: incremental update"
     fi
-    # PDF cache heuristic: if the local directory already has most of the URLs
-    # in pdf_urls.txt, skip the download step. pdf_extraction._url_to_pdf_filename
-    # uses Python's randomized hash() for some fallback filenames, so exact
-    # existence-matching inside update_pipeline may miss-fire and re-download
-    # already-present PDFs. A ≥90% cardinality match is a reliable signal the
-    # cache is populated (e.g. scp'd from dev machine).
+    # PDF download skip decision, in priority order:
+    #   1. explicit --skip-download flag → always skip
+    #   2. directory has ≥1 pdf (likely scp'd cache — many URLs are auth-gated
+    #      so a strict ≥90% threshold misses legitimate caches). Any populated
+    #      cache is a signal we shouldn't re-attempt the auth-gated ones.
+    #   3. otherwise let update_pipeline download missing (fresh VM).
     NO_DOWNLOAD_FLAG=""
     PDF_DIR="$REPO_DIR/backend/data/downloaded_pdfs"
-    PDF_URLS="$REPO_DIR/backend/data/scraped/pdf_urls.txt"
-    if [[ -d "$PDF_DIR" && -f "$PDF_URLS" ]]; then
+    if [[ "$SKIP_DOWNLOAD" == "true" ]]; then
+        NO_DOWNLOAD_FLAG="--no-download-pdfs"
+        echo "    --skip-download: passing --no-download-pdfs to pipeline"
+    elif [[ -d "$PDF_DIR" ]]; then
         pdf_count=$(find "$PDF_DIR" -maxdepth 1 -name '*.pdf' -type f | wc -l)
-        url_count=$(grep -cEv '^[[:space:]]*(#|$)' "$PDF_URLS" || true)
-        if (( pdf_count > 0 && url_count > 0 && pdf_count * 10 >= url_count * 9 )); then
+        if (( pdf_count > 0 )); then
             NO_DOWNLOAD_FLAG="--no-download-pdfs"
-            echo "    pdf cache: $pdf_count / $url_count present (≥90%) — skipping download"
+            echo "    pdf cache: $pdf_count files present — skipping download (use --reindex to force)"
         fi
     fi
     python -u backend/ingest/update_pipeline.py $RESET_FLAG $NO_DOWNLOAD_FLAG --input-export "$ES_EXPORT"
