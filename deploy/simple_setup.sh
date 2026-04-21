@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy/simple_setup.sh
 #
-# One-shot setup for a clean GCP Deep Learning VM (Ubuntu, CUDA preinstalled).
+# One-shot setup for a clean GCP VM (Debian 12 or Ubuntu, NVIDIA GPU + driver).
 # Runs everything under the invoking user — no systemd, no fai-chat user.
 # All services live in tmux sessions: qdrant, bge, api, caddy.
 #
@@ -67,6 +67,86 @@ cd "$REPO_DIR"
 say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 ok()  { printf '    \033[1;32m✓\033[0m %s\n' "$*"; }
 warn(){ printf '    \033[1;33m⚠\033[0m %s\n' "$*"; }
+die() { printf '\n\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Pre-flight: detect distro + verify prerequisites (GPU driver, ES export)
+# Fail fast here so the user doesn't wait 10 min for apt + pip before hitting
+# the real blocker.
+# ─────────────────────────────────────────────────────────────────────────────
+if [[ -r /etc/os-release ]]; then
+    . /etc/os-release
+    DISTRO_ID="${ID:-unknown}"
+    DISTRO_CODENAME="${VERSION_CODENAME:-unknown}"
+    DISTRO_VERSION="${VERSION_ID:-?}"
+else
+    die "Can't read /etc/os-release — unsupported OS."
+fi
+case "$DISTRO_ID" in
+    debian|ubuntu) : ;;
+    *) die "Unsupported distro: $DISTRO_ID. This script targets Debian/Ubuntu." ;;
+esac
+
+# GPU driver check — BGE-M3 server requires CUDA (use_fp16=True in FlagEmbedding).
+if ! command -v nvidia-smi >/dev/null 2>&1; then
+    cat >&2 <<'EOF'
+
+✖ nvidia-smi not found — NVIDIA GPU driver is not installed.
+
+The BGE-M3 embedding server needs a GPU (indexing takes 3-5h on CPU vs. 20 min on GPU).
+
+Install the driver first:
+
+  curl -fsSL https://raw.githubusercontent.com/GoogleCloudPlatform/compute-gpu-installation/main/linux/install_gpu_driver.py \
+       -o /tmp/install_gpu_driver.py
+  sudo python3 /tmp/install_gpu_driver.py
+  sudo reboot
+
+After reboot re-SSH and verify with:  nvidia-smi
+Then re-run this script.
+
+EOF
+    exit 1
+fi
+CUDA_DRV="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 || echo '?')"
+GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 || echo '?')"
+
+# ES export check — only required when indexing will run (SKIP_INDEX is parsed above).
+ES_EXPORT_FOUND=""
+for f in "$REPO_DIR/backend/data/scraped/"utb-fai-*.json; do
+    [[ -f "$f" ]] && { ES_EXPORT_FOUND="$f"; break; }
+done
+if [[ -z "$ES_EXPORT_FOUND" && "$SKIP_INDEX" != "true" ]]; then
+    cat >&2 <<EOF
+
+✖ No ES export found at $REPO_DIR/backend/data/scraped/utb-fai-*.json
+
+Drop the export there before running. Example:
+  gcloud compute scp utb-fai-2025-05-12.json <VM>:$REPO_DIR/backend/data/scraped/
+  # or scp, rsync, gsutil — whichever you prefer.
+
+Or pass --skip-index to set up services without indexing (collection stays empty
+until you run backend/ingest/update_pipeline.py yourself).
+
+EOF
+    exit 1
+fi
+
+say "Stack detected"
+printf '    distro:    %s %s (%s)\n'  "$DISTRO_ID" "$DISTRO_VERSION" "$DISTRO_CODENAME"
+printf '    python:    %s — %s\n'      "$(command -v python3)" "$(python3 --version 2>&1)"
+if [[ -n "${CONDA_PREFIX:-}" ]] || command -v conda >/dev/null 2>&1; then
+    printf '    conda:     %s (will deactivate before venv)\n' "${CONDA_PREFIX:-in PATH}"
+else
+    printf '    conda:     not active\n'
+fi
+printf '    docker:    %s\n'           "$(docker --version 2>&1 | head -1)"
+printf '    nvidia:    driver %s / %s\n' "$CUDA_DRV" "$GPU_NAME"
+if [[ -n "$ES_EXPORT_FOUND" ]]; then
+    printf '    es export: %s\n'       "$(basename "$ES_EXPORT_FOUND")"
+else
+    printf '    es export: (--skip-index, none required)\n'
+fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. System packages
@@ -79,6 +159,11 @@ sudo -n true 2>/dev/null || sudo -v    # prompt once if sudo needs a password
 SUDO_KEEPALIVE_PID=$!
 trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 
+# Scrub leftovers from previous broken runs (wrong Ubuntu-URL docker.list would
+# poison apt-get update before we reach the fix below). Safe — regenerated with
+# the correct distro below.
+sudo rm -f /etc/apt/sources.list.d/docker.list /etc/apt/keyrings/docker.gpg
+
 sudo apt-get update -y >/dev/null
 # Fresh GCP DL VMs miss most of these. Pull everything needed for:
 #   - bootstrap (curl, git, tmux, jq, openssl)
@@ -89,7 +174,7 @@ sudo apt-get update -y >/dev/null
 sudo apt-get install -y \
     python3 python3-venv python3-pip python3-dev \
     tmux curl git jq openssl gnupg \
-    build-essential poppler-utils \
+    build-essential cmake poppler-utils \
     ca-certificates apt-transport-https \
     debian-keyring debian-archive-keyring >/dev/null
 ok "base packages installed"
@@ -109,23 +194,29 @@ if ! command -v docker >/dev/null 2>&1; then
     curl -fsSL https://get.docker.com | sudo sh >/dev/null
 fi
 sudo systemctl enable --now docker >/dev/null 2>&1 || true
-# docker-compose-plugin (v2) ships with get.docker.com, but GCP VMs often have
-# Ubuntu's docker.io pre-installed, which skips our install guard above and
-# doesn't include the plugin. docker-compose-plugin is NOT in Ubuntu's repos —
-# it lives in docker.com's official repo, which we add here on demand.
+# docker-compose-plugin (v2) is NOT in Debian/Ubuntu repos — it lives in
+# docker.com's official repo, which we add here on demand. Key subtleties:
+# - The URL path is /linux/${DISTRO_ID} (debian or ubuntu) — the earlier
+#   hardcoded /linux/ubuntu failed on Debian bookworm with "does not have a
+#   Release file".
+# - If Debian's docker.io is pre-installed (common on GCP VMs), the plugin's
+#   "Depends: docker-ce-cli" would be unsatisfiable. We install the full
+#   docker-ce stack together so apt replaces docker.io in place.
 if ! sudo docker compose version >/dev/null 2>&1; then
-    UBUNTU_CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME:-jammy}")"
     ARCH="$(dpkg --print-architecture)"
     sudo install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | \
+    curl -fsSL "https://download.docker.com/linux/${DISTRO_ID}/gpg" | \
         sudo gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
     sudo chmod a+r /etc/apt/keyrings/docker.gpg
-    echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $UBUNTU_CODENAME stable" | \
+    echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${DISTRO_ID} ${DISTRO_CODENAME} stable" | \
         sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
     sudo apt-get update -y >/dev/null
-    sudo apt-get install -y docker-compose-plugin >/dev/null
+    if dpkg -l docker.io 2>/dev/null | grep -q '^ii'; then
+        warn "replacing docker.io with docker-ce (required for compose v2 plugin)"
+    fi
+    sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
 fi
-sudo docker compose version >/dev/null 2>&1 || { echo "docker compose v2 still unavailable"; exit 1; }
+sudo docker compose version >/dev/null 2>&1 || die "docker compose v2 still unavailable after install"
 ok "docker $(docker --version | awk '{print $3}' | tr -d ,) + compose v2"
 
 # Caddy (serves built frontend + injects X-API-Key into /chat)
@@ -145,11 +236,26 @@ ok "caddy $(caddy version | awk '{print $1}')"
 # 2. Python venv + deps (CUDA torch wheel first)
 # ─────────────────────────────────────────────────────────────────────────────
 say "[2/8] Python venv + deps"
+# GCP DL VM Ubuntu 24 images may auto-activate conda 'base' via the SSH login
+# shell. If so, python3 resolves to conda's interpreter and the venv inherits
+# conda libstdc++ → FlagEmbedding/torch have been seen to segfault on C-ext
+# load. Deactivate conda and pin venv to the system python.
+if command -v conda >/dev/null 2>&1; then
+    conda deactivate 2>/dev/null || true
+    conda deactivate 2>/dev/null || true    # base is sticky, needs two calls
+fi
+PYTHON_BIN="/usr/bin/python3"
+[[ -x "$PYTHON_BIN" ]] || PYTHON_BIN="$(command -v python3)"
 if [[ ! -d "$VENV_DIR" ]]; then
-    python3 -m venv "$VENV_DIR"
+    "$PYTHON_BIN" -m venv "$VENV_DIR"
 fi
 # shellcheck disable=SC1091
 source "$VENV_DIR/bin/activate"
+# Belt-and-braces: strip any conda leakage that survived the deactivate.
+unset PYTHONPATH CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_SHLVL CONDA_PYTHON_EXE
+# Smoke test: venv must own site-packages (no conda leakage into interpreter).
+venv_sp=$(python -c 'import site; print(site.getsitepackages()[0])')
+[[ "$venv_sp" == "$VENV_DIR"* ]] || die "venv site-packages leaked to $venv_sp — conda still interfering"
 pip install --quiet --upgrade pip
 
 if ! python -c "import torch; exit(0 if torch.cuda.is_available() else 1)" 2>/dev/null; then
@@ -159,7 +265,8 @@ fi
 python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'; \
            print(f'    torch {torch.__version__} cuda={torch.version.cuda} gpu={torch.cuda.get_device_name(0)}')"
 
-pip install --quiet -r backend/requirements.txt
+# No --quiet: FlagEmbedding/sentencepiece build errors must surface, not hide in logs.
+pip install -r backend/requirements.txt
 ok "python deps installed"
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -246,23 +353,32 @@ ok "wrote $LOCAL_CADDYFILE"
 tmux_start() {
     local name=$1 cmd=$2 logfile="$LOG_DIR/$1.log"
     tmux kill-session -t "$name" 2>/dev/null || true
-    # bash -c (NOT -lc): GCP DL VMs auto-activate conda 'base' via
-    # /etc/profile.d/conda.sh, which prepends /opt/conda/bin to PATH and can
-    # shadow the venv's python/pip or clash on libstdc++. docker/caddy/node are
-    # on system PATH anyway, no login files needed.
+    # bash -c (NOT -lc): avoid sourcing /etc/profile / ~/.bashrc which re-activate
+    # conda on GCP Ubuntu DL VMs and would shadow our venv. Also unset conda env
+    # that the tmux server inherits from the launching shell.
     tmux new-session -d -s "$name" \
-        "bash -c 'set -o pipefail; ($cmd) 2>&1 | tee -a \"$logfile\"'"
+        "bash -c 'set -o pipefail; unset PYTHONPATH CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_SHLVL CONDA_PYTHON_EXE; ($cmd) 2>&1 | tee -a \"$logfile\"'"
     ok "tmux session '$name' started (logs: $logfile)"
 }
 
 wait_for() {
-    local label=$1 url=$2 max=${3:-60}
+    local label=$1 url=$2 max=${3:-60} session=${4:-}
     local i=0
     printf '    waiting for %s' "$label"
     until curl -sf -o /dev/null "$url" 2>/dev/null; do
         ((i+=1))
         if [[ $i -ge $max ]]; then
             echo; warn "$label did not become ready at $url within ${max}s"
+            # Tail the matching tmux-session log so the user sees the error
+            # without having to `tmux attach` to a detached pane.
+            local sess="${session:-${label%% *}}"
+            sess="${sess,,}"   # lowercase just the session name, not the path
+            local logfile="$LOG_DIR/${sess}.log"
+            if [[ -f "$logfile" ]]; then
+                echo "    --- last 20 lines of $logfile ---"
+                tail -20 "$logfile" | sed 's/^/      /'
+                echo "    --- end of log ---"
+            fi
             return 1
         fi
         printf '.'; sleep 1
@@ -284,7 +400,7 @@ sudo docker pull qdrant/qdrant:v1.13.6
 # Qdrant via docker-compose.yml at repo root. 'sudo docker' works even without
 # docker-group membership — relies on the sudo-keepalive loop from step 1.
 tmux_start qdrant "cd '$REPO_DIR' && sudo docker compose up qdrant"
-wait_for "Qdrant /collections" "http://127.0.0.1:$QDRANT_PORT/collections" 120
+wait_for "Qdrant /collections" "http://127.0.0.1:$QDRANT_PORT/collections" 120 qdrant
 
 # BGE-M3 embedding server. First launch downloads BAAI/bge-m3 (~2.2 GB) —
 # allow up to 10 min before giving up.
@@ -292,7 +408,7 @@ tmux_start bge \
     "cd '$REPO_DIR' && source '$VENV_DIR/bin/activate' && set -a && source '$ENV_FILE' && set +a && \
      uvicorn backend.archive.deploy_bge_api_server:app \
        --host 127.0.0.1 --port $BGE_PORT --workers 1"
-wait_for "BGE-M3 /health" "http://127.0.0.1:$BGE_PORT/health" 600
+wait_for "BGE-M3 /health" "http://127.0.0.1:$BGE_PORT/health" 600 bge
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 7. Indexing (blocks inline — must complete before API serves real queries)
@@ -301,23 +417,19 @@ if [[ "$SKIP_INDEX" == "true" ]]; then
     say "[7/8] Indexing — skipped (--skip-index)"
 else
     say "[7/8] Indexing (may take 20–40 min on first run)"
-    ES_EXPORT=$(ls -1t "$REPO_DIR/backend/data/scraped/"utb-fai-*.json 2>/dev/null | head -1 || true)
-    if [[ -z "$ES_EXPORT" ]]; then
-        warn "No utb-fai-*.json found in backend/data/scraped/ — skipping index."
-        warn "Place the ES export there and re-run, or use --skip-index to silence this."
+    # Pre-flight guaranteed ES_EXPORT_FOUND is set; pick newest matching file.
+    ES_EXPORT=$(ls -1t "$REPO_DIR/backend/data/scraped/"utb-fai-*.json | head -1)
+    EXISTING=$(curl -sf "http://127.0.0.1:$QDRANT_PORT/collections/fai_utb_bge" 2>/dev/null \
+               | jq -r '.result.points_count // 0' 2>/dev/null || echo 0)
+    RESET_FLAG=""
+    if [[ "$EXISTING" == "0" || "$RESET_INDEX" == "true" ]]; then
+        RESET_FLAG="--reset"
+        echo "    collection empty or --reindex: running with --reset"
     else
-        EXISTING=$(curl -sf "http://127.0.0.1:$QDRANT_PORT/collections/fai_utb_bge" 2>/dev/null \
-                   | jq -r '.result.points_count // 0' 2>/dev/null || echo 0)
-        RESET_FLAG=""
-        if [[ "$EXISTING" == "0" || "$RESET_INDEX" == "true" ]]; then
-            RESET_FLAG="--reset"
-            echo "    collection empty or --reindex: running with --reset"
-        else
-            echo "    collection already has $EXISTING points: incremental update"
-        fi
-        python -u backend/ingest/update_pipeline.py $RESET_FLAG --input-export "$ES_EXPORT"
-        ok "indexing done"
+        echo "    collection already has $EXISTING points: incremental update"
     fi
+    python -u backend/ingest/update_pipeline.py $RESET_FLAG --input-export "$ES_EXPORT"
+    ok "indexing done"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -329,8 +441,8 @@ tmux_start api \
     "cd '$REPO_DIR' && source '$VENV_DIR/bin/activate' && set -a && source '$ENV_FILE' && set +a && \
      uvicorn backend.api.main:app \
        --host 127.0.0.1 --port $BACKEND_PORT --workers 1"
-wait_for "FastAPI /healthz"            "http://127.0.0.1:$BACKEND_PORT/healthz" 120
-wait_for "FastAPI /readyz (200 = all deps up)" "http://127.0.0.1:$BACKEND_PORT/readyz" 120 || \
+wait_for "FastAPI /healthz"            "http://127.0.0.1:$BACKEND_PORT/healthz" 120 api
+wait_for "FastAPI /readyz (200 = all deps up)" "http://127.0.0.1:$BACKEND_PORT/readyz" 120 api || \
     warn "/readyz still 503 — check logs: tmux attach -t api  (and check Ollama at $OLLAMA_URL)"
 
 # Caddyfile uses `{env.FAI_CHAT_API_KEY}` — Caddy reads it from its own process
@@ -339,7 +451,7 @@ wait_for "FastAPI /readyz (200 = all deps up)" "http://127.0.0.1:$BACKEND_PORT/r
 tmux_start caddy \
     "set -a && source '$ENV_FILE' && set +a && \
      caddy run --config '$LOCAL_CADDYFILE'"
-wait_for "Caddy (SPA on :$FRONTEND_PORT)" "http://127.0.0.1:$FRONTEND_PORT/" 30
+wait_for "Caddy (SPA on :$FRONTEND_PORT)" "http://127.0.0.1:$FRONTEND_PORT/" 30 caddy
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Done — print readyz + access info
