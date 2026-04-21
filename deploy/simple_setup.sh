@@ -432,7 +432,24 @@ else
     else
         echo "    collection already has $EXISTING points: incremental update"
     fi
-    python -u backend/ingest/update_pipeline.py $RESET_FLAG --input-export "$ES_EXPORT"
+    # PDF cache heuristic: if the local directory already has most of the URLs
+    # in pdf_urls.txt, skip the download step. pdf_extraction._url_to_pdf_filename
+    # uses Python's randomized hash() for some fallback filenames, so exact
+    # existence-matching inside update_pipeline may miss-fire and re-download
+    # already-present PDFs. A ≥90% cardinality match is a reliable signal the
+    # cache is populated (e.g. scp'd from dev machine).
+    NO_DOWNLOAD_FLAG=""
+    PDF_DIR="$REPO_DIR/backend/data/downloaded_pdfs"
+    PDF_URLS="$REPO_DIR/backend/data/scraped/pdf_urls.txt"
+    if [[ -d "$PDF_DIR" && -f "$PDF_URLS" ]]; then
+        pdf_count=$(find "$PDF_DIR" -maxdepth 1 -name '*.pdf' -type f | wc -l)
+        url_count=$(grep -cEv '^[[:space:]]*(#|$)' "$PDF_URLS" || true)
+        if (( pdf_count > 0 && url_count > 0 && pdf_count * 10 >= url_count * 9 )); then
+            NO_DOWNLOAD_FLAG="--no-download-pdfs"
+            echo "    pdf cache: $pdf_count / $url_count present (≥90%) — skipping download"
+        fi
+    fi
+    python -u backend/ingest/update_pipeline.py $RESET_FLAG $NO_DOWNLOAD_FLAG --input-export "$ES_EXPORT"
     ok "indexing done"
 fi
 
