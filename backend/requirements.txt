@@ -11,6 +11,9 @@ slowapi>=0.1.9,<1
 qdrant-client>=1.13,<2
 fastembed>=0.4,<1
 sentence-transformers>=3,<5
+# einops is a silent runtime dep of jinaai/jina-reranker-v2 (transformer
+# block reshapes); without it the reranker returns empty CE scores.
+einops>=0.7,<1
 simplemma>=1.0,<2
 requests>=2.32,<3
 numpy>=1.26,<3

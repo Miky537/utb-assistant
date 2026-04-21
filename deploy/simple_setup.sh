@@ -31,8 +31,9 @@ BACKEND_PORT="${BACKEND_PORT:-8080}"
 BGE_PORT="${BGE_PORT:-8000}"
 QDRANT_PORT="${QDRANT_PORT:-6333}"
 
-OLLAMA_URL_DEFAULT="http://10.5.32.17:11434/api/generate"
-OLLAMA_MODEL_DEFAULT="llama3.1:latest"
+OLLAMA_URL_DEFAULT="http://127.0.0.1:11434/api/generate"
+OLLAMA_MODEL_DEFAULT="qwen3:14b"       # eval winner; fallback to qwen3.5:4b if pull fails
+OLLAMA_MODEL_FALLBACK="qwen3.5:4b"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Args
@@ -168,7 +169,7 @@ trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 sudo rm -f /etc/apt/sources.list.d/docker.list /etc/apt/keyrings/docker.gpg
 
 sudo apt-get update -y >/dev/null
-# Fresh GCP DL VMs miss most of these. Pull everything needed for:
+# Fresh GCP VMs miss most of these. Pull everything needed for:
 #   - bootstrap (curl, git, tmux, jq, openssl)
 #   - repo signing / apt over https (ca-certificates, apt-transport-https, gnupg,
 #     debian-keyring, debian-archive-keyring)
@@ -192,7 +193,7 @@ if ! command -v yarn >/dev/null 2>&1; then
 fi
 ok "node $(node -v), yarn $(yarn -v)"
 
-# Docker (runs Qdrant). Fresh DL VMs may or may not have it; install if missing.
+# Docker (runs Qdrant). Fresh VMs may or may not have it; install if missing.
 if ! command -v docker >/dev/null 2>&1; then
     curl -fsSL https://get.docker.com | sudo sh >/dev/null
 fi
@@ -235,11 +236,38 @@ if ! command -v caddy >/dev/null 2>&1; then
 fi
 ok "caddy $(caddy version | awk '{print $1}')"
 
+# Ollama — OS-level LLM daemon. install.sh wires its own systemd unit
+# (the only systemd service we rely on, since it's infrastructure not app).
+# Daemon listens on 127.0.0.1:11434 by default.
+if ! command -v ollama >/dev/null 2>&1; then
+    curl -fsSL https://ollama.com/install.sh | sh
+fi
+sudo systemctl enable --now ollama >/dev/null 2>&1 || true
+# Wait for daemon to respond before pulling (fresh install takes a few seconds).
+for _ in $(seq 1 20); do
+    curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break
+    sleep 1
+done
+ok "ollama $(ollama --version 2>&1 | head -1)"
+
+# Pull the preferred model; fall back to a smaller one if that fails (OOM,
+# registry 404, transient net). Idempotent — `ollama pull` is no-op on exact
+# tag match, fast on partial.
+if ! ollama list 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$OLLAMA_MODEL_DEFAULT"; then
+    say "    pulling $OLLAMA_MODEL_DEFAULT (several GB, takes a few min)"
+    if ! ollama pull "$OLLAMA_MODEL_DEFAULT"; then
+        warn "$OLLAMA_MODEL_DEFAULT pull failed — falling back to $OLLAMA_MODEL_FALLBACK"
+        ollama pull "$OLLAMA_MODEL_FALLBACK"
+        OLLAMA_MODEL_DEFAULT="$OLLAMA_MODEL_FALLBACK"
+    fi
+fi
+ok "ollama model: $OLLAMA_MODEL_DEFAULT"
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. Python venv + deps (CUDA torch wheel first)
 # ─────────────────────────────────────────────────────────────────────────────
 say "[2/8] Python venv + deps"
-# GCP DL VM Ubuntu 24 images may auto-activate conda 'base' via the SSH login
+# Some GCP Ubuntu/Debian images auto-activate conda 'base' via the SSH login
 # shell. If so, python3 resolves to conda's interpreter and the venv inherits
 # conda libstdc++ → FlagEmbedding/torch have been seen to segfault on C-ext
 # load. Deactivate conda and pin venv to the system python.
@@ -314,6 +342,9 @@ pushd "$REPO_DIR/frontend" >/dev/null
 yarn install --frozen-lockfile --ignore-engines
 VITE_USE_MOCK=false yarn build
 popd >/dev/null
+# Defensive world-read — harmless on single-user VM, fixes 403 if Caddy ever
+# runs as a separate system user.
+chmod -R o+rX "$REPO_DIR/frontend/dist"
 ok "built to $REPO_DIR/frontend/dist"
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -477,6 +508,19 @@ tmux_start caddy \
     "set -a && source '$ENV_FILE' && set +a && \
      caddy run --config '$LOCAL_CADDYFILE'"
 wait_for "Caddy (SPA on :$FRONTEND_PORT)" "http://127.0.0.1:$FRONTEND_PORT/" 30 caddy
+
+# ─────────────────────────────────────────────────────────────────────────────
+# @reboot crontab — bring services back up after `gcloud compute instances
+# stop/start`. Idempotent: strip any previous entry, add fresh one.
+# ─────────────────────────────────────────────────────────────────────────────
+START_SERVICES="$REPO_DIR/deploy/start_services.sh"
+if [[ -x "$START_SERVICES" ]]; then
+    CRON_LINE="@reboot $START_SERVICES >> $LOG_DIR/reboot.log 2>&1"
+    (crontab -l 2>/dev/null | grep -v 'deploy/start_services.sh' ; echo "$CRON_LINE") | crontab -
+    ok "registered @reboot crontab: $START_SERVICES"
+else
+    warn "deploy/start_services.sh missing or not executable — reboot persistence skipped"
+fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Done — print readyz + access info
