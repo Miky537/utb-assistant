@@ -322,6 +322,10 @@ COLLECTION_NAME=fai_utb_bge
 OLLAMA_URL=$OLLAMA_URL_DEFAULT
 OLLAMA_MODEL=$OLLAMA_MODEL_DEFAULT
 CHAT_TIMEOUT_S=75
+# 14B model cold-load into fresh VRAM is ~45 s; set generous first-token
+# timeout so the initial /chat after API restart doesn't blow through it.
+CHAT_FIRST_TOKEN_TIMEOUT_S=180
+CHAT_INACTIVITY_TIMEOUT_S=60
 RATE_LIMIT_CHAT=30/minute
 LOG_QUERIES=false
 API_VERSION=0.1.0

@@ -209,11 +209,14 @@ else:
     _t = time.perf_counter()
     print(f"🔄 Zahřívám LLM model ({OLLAMA_MODEL})...")
     try:
+        # 14B model cold-load into a fresh VRAM is ~45 s (L4); smaller models
+        # ~10 s. 180 s leaves margin for 70B-class models on slower GPUs too.
         _warmup_resp = requests.post(
             OLLAMA_URL,
             json={"model": OLLAMA_MODEL, "prompt": "Hi", "stream": False,
-                  "think": False, "options": {"num_predict": 1}},
-            timeout=30,
+                  "think": False, "options": {"num_predict": 1},
+                  "keep_alive": -1},  # -1 = keep forever; survives idle GC
+            timeout=180,
         )
         if _warmup_resp.status_code == 200:
             print(f"   ✅ Model připraven  ⏱ {time.perf_counter()-_t:.1f}s\n")
@@ -520,6 +523,9 @@ def _build_chat_payload(prompt: str, context: str, low_confidence: bool,
         "stream": stream,
         "think": False,
         "options": _OLLAMA_OPTIONS,
+        # Keep the model resident forever after warmup — re-loading 9 GB from
+        # disk between calls adds ~45 s and blows through first_token timeouts.
+        "keep_alive": -1,
     }
 
 
