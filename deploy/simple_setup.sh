@@ -258,9 +258,13 @@ venv_sp=$(python -c 'import site; print(site.getsitepackages()[0])')
 [[ "$venv_sp" == "$VENV_DIR"* ]] || die "venv site-packages leaked to $venv_sp — conda still interfering"
 pip install --quiet --upgrade pip
 
-if ! python -c "import torch; exit(0 if torch.cuda.is_available() else 1)" 2>/dev/null; then
-    say "    installing torch CUDA 12.1 wheel (~2 GB)"
-    pip install --quiet torch --index-url https://download.pytorch.org/whl/cu121
+# Torch must be >= 2.6 — newer transformers refuses to load .bin checkpoints
+# (CVE-2025-32434) unless the model ships safetensors. BAAI/bge-m3 has only
+# pytorch_model.bin, so the check fires on every BGE server cold-start.
+# cu124 is the oldest CUDA index that has torch 2.6+ wheels.
+if ! python -c "import sys, torch; v=tuple(map(int, torch.__version__.split('+')[0].split('.')[:2])); sys.exit(0 if v>=(2,6) and torch.cuda.is_available() else 1)" 2>/dev/null; then
+    say "    installing/upgrading torch >=2.6 on cu124 wheel (~2.5 GB)"
+    pip install --upgrade torch --index-url https://download.pytorch.org/whl/cu124
 fi
 python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'; \
            print(f'    torch {torch.__version__} cuda={torch.version.cuda} gpu={torch.cuda.get_device_name(0)}')"
