@@ -26,8 +26,24 @@ function generateId(): string {
   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+// Clamp history to the backend ChatRequest validators (schemas.py):
+//   - HistoryItem.content: min_length=1   → drop empty messages
+//   - ChatRequest.history: max_length=10  → keep newest 10 turns
+//   - HistoryItem.content: max_length=2000 → truncate long markdown answers
+// Silent normalization — the atom state keeps full fidelity; only the wire is clamped.
+const HISTORY_MAX_ITEMS = 10
+const HISTORY_CONTENT_MAX_CHARS = 2000
+
 function toHistory(messages: Message[]): ChatHistoryItem[] {
-  return messages.map((m) => ({ role: m.role, content: m.content }))
+  return messages
+    .filter((m) => m.content.trim().length > 0)
+    .slice(-HISTORY_MAX_ITEMS)
+    .map((m) => ({
+      role: m.role,
+      content: m.content.length > HISTORY_CONTENT_MAX_CHARS
+        ? m.content.slice(0, HISTORY_CONTENT_MAX_CHARS)
+        : m.content,
+    }))
 }
 
 export const sendMessageAction = atom(null, async (get, set, text: string) => {

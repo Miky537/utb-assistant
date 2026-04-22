@@ -1,6 +1,7 @@
 """FastAPI entry point. Run with:
     uvicorn backend.api.main:app --host 127.0.0.1 --port 8080
 """
+import asyncio
 import hashlib
 import logging
 import os
@@ -33,13 +34,36 @@ logger = logging.getLogger("fai_chat_api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Full-pipeline warmup on startup: intent → BGE embed → qdrant → reranker →
+    Ollama streaming. Reranker (Jina v2) and BGE both have lazy first-call
+    init that adds ~2 s each to the first real /chat otherwise. This drives
+    the full path once and logs TTFT so deploys can verify everything's hot.
+    """
     try:
-        from backend.search import search_documents
+        from backend.rag_chatbot import chat_stream
         t0 = time.perf_counter()
-        search_documents("FAI přijímací řízení")
-        logger.info("warmup ok dt_ms=%d", int((time.perf_counter() - t0) * 1000))
+
+        def _run_warmup() -> tuple[float | None, int]:
+            ttft: float | None = None
+            count = 0
+            for event_type, _ in chat_stream("FAI přijímací řízení"):
+                if event_type == 'token':
+                    count += 1
+                    if ttft is None:
+                        ttft = time.perf_counter() - t0
+                elif event_type == 'done':
+                    break
+            return ttft, count
+
+        ttft, total_tokens = await asyncio.to_thread(_run_warmup)
+        total_ms = int((time.perf_counter() - t0) * 1000)
+        if ttft is None:
+            logger.warning("warmup chat_stream produced no tokens total_ms=%d", total_ms)
+        else:
+            logger.info("warmup chat_stream ttft_ms=%d tokens=%d total_ms=%d",
+                        int(ttft * 1000), total_tokens, total_ms)
     except Exception:
-        logger.exception("warmup failed (continuing)")
+        logger.exception("warmup failed (continuing — API will still accept requests)")
     yield
 
 
