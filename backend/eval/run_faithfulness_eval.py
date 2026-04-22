@@ -171,7 +171,7 @@ def _parse_judge_response(raw: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def load_curated_questions() -> list[dict]:
-    from test_retrieval import TESTS
+    from backend.tests.test_retrieval import TESTS
     questions = []
     for i, test in enumerate(TESTS, 1):
         if test.get("full_only") and not test.get("query"):
