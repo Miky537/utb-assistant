@@ -1,0 +1,17 @@
+[Unit]
+Description=BGE-M3 Embedding API (FAI Chat)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/utb-assistant
+EnvironmentFile=%h/utb-assistant/.env
+ExecStart=%h/utb-assistant/.venv/bin/uvicorn backend.archive.deploy_bge_api_server:app \
+          --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=600
+
+[Install]
+WantedBy=default.target

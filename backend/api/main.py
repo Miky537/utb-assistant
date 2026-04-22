@@ -34,37 +34,47 @@ logger = logging.getLogger("fai_chat_api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Full-pipeline warmup on startup: intent → BGE embed → qdrant → reranker →
-    Ollama streaming. Reranker (Jina v2) and BGE both have lazy first-call
-    init that adds ~2 s each to the first real /chat otherwise. This drives
-    the full path once and logs TTFT so deploys can verify everything's hot.
-    """
+    """Full-pipeline warmup runs in the background. /healthz answers immediately;
+    the first real /chat tolerates the cold TTFT (qwen3:14b cold-load ~70 s).
+    Blocking the lifespan on warmup used to trip systemd / start_services.sh
+    health-check timeouts (~140 s startup vs. 120 s probe window)."""
+    app.state.warmup_done = False
+
+    async def _warmup() -> None:
+        try:
+            from backend.rag_chatbot import chat_stream
+            t0 = time.perf_counter()
+
+            def _run() -> tuple[float | None, int]:
+                ttft: float | None = None
+                count = 0
+                for event_type, _ in chat_stream("FAI přijímací řízení"):
+                    if event_type == 'token':
+                        count += 1
+                        if ttft is None:
+                            ttft = time.perf_counter() - t0
+                    elif event_type == 'done':
+                        break
+                return ttft, count
+
+            ttft, total_tokens = await asyncio.to_thread(_run)
+            total_ms = int((time.perf_counter() - t0) * 1000)
+            if ttft is None:
+                logger.warning("warmup chat_stream produced no tokens total_ms=%d", total_ms)
+            else:
+                logger.info("warmup chat_stream ttft_ms=%d tokens=%d total_ms=%d",
+                            int(ttft * 1000), total_tokens, total_ms)
+        except Exception:
+            logger.exception("warmup failed (API still accepts requests)")
+        finally:
+            app.state.warmup_done = True
+
+    task = asyncio.create_task(_warmup())
     try:
-        from backend.rag_chatbot import chat_stream
-        t0 = time.perf_counter()
-
-        def _run_warmup() -> tuple[float | None, int]:
-            ttft: float | None = None
-            count = 0
-            for event_type, _ in chat_stream("FAI přijímací řízení"):
-                if event_type == 'token':
-                    count += 1
-                    if ttft is None:
-                        ttft = time.perf_counter() - t0
-                elif event_type == 'done':
-                    break
-            return ttft, count
-
-        ttft, total_tokens = await asyncio.to_thread(_run_warmup)
-        total_ms = int((time.perf_counter() - t0) * 1000)
-        if ttft is None:
-            logger.warning("warmup chat_stream produced no tokens total_ms=%d", total_ms)
-        else:
-            logger.info("warmup chat_stream ttft_ms=%d tokens=%d total_ms=%d",
-                        int(ttft * 1000), total_tokens, total_ms)
-    except Exception:
-        logger.exception("warmup failed (continuing — API will still accept requests)")
-    yield
+        yield
+    finally:
+        if not task.done():
+            task.cancel()
 
 
 app = FastAPI(title="FAI Chat API", version=os.getenv("API_VERSION", "0.1.0"), lifespan=lifespan)

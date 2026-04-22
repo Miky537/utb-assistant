@@ -1,0 +1,15 @@
+[Unit]
+Description=Caddy reverse proxy + SPA (FAI Chat)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/utb-assistant
+EnvironmentFile=%h/utb-assistant/.env
+ExecStart=/usr/bin/caddy run --config %h/utb-assistant/deploy/caddy/Caddyfile.local
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

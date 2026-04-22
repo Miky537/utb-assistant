@@ -1,0 +1,19 @@
+[Unit]
+Description=FAI Chat API (FastAPI + uvicorn)
+After=network-online.target bge-m3.service
+Wants=network-online.target bge-m3.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/utb-assistant
+EnvironmentFile=%h/utb-assistant/.env
+ExecStart=%h/utb-assistant/.venv/bin/uvicorn backend.api.main:app \
+          --host 127.0.0.1 --port 8080 --workers 1 \
+          --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=35
+
+[Install]
+WantedBy=default.target
