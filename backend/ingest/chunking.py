@@ -41,19 +41,123 @@ def prepend_context(chunk_text: str, description: str) -> str:
 # CHUNK PREFIX BUILDER
 # =============================================================================
 
+# Curated Czech mapping for common URL slugs on fai.utb.cz. Converting
+# 'studijni-oddeleni' → 'studijní oddělení' (with diacritics) significantly
+# improves BGE-M3 similarity against natural-language queries like
+# "studijní oddělení"/"úřední hodiny" vs. just the slug form. Unknown slugs
+# fall back to a dash→space replacement.
+_URL_SLUG_CS = {
+    'studium': 'studium',
+    'studijni-oddeleni': 'studijní oddělení',
+    'uredni-hodiny': 'úřední hodiny',
+    'prijimaci-rizeni': 'přijímací řízení',
+    'bakalarske-studium': 'bakalářské studium',
+    'magisterske-studium': 'magisterské studium',
+    'doktorske-studium': 'doktorské studium',
+    'individualni-prijimaci-rizeni': 'individuální přijímací řízení',
+    'o-fakulte': 'o fakultě',
+    'zakladni-informace': 'základní informace',
+    'struktura': 'struktura',
+    'celofakultni-pracoviste': 'celofakultní pracoviště',
+    'sekretariat-dekana': 'sekretariát děkana',
+    'dekan': 'děkan',
+    'kontakty': 'kontakty',
+    'aktuality-akce': 'aktuality a akce',
+    'uredni-deska': 'úřední deska',
+    'stipendia': 'stipendia',
+    'poplatky': 'poplatky',
+    'harmonogram': 'harmonogram',
+    'akademicky-rok': 'akademický rok',
+    'studijni-plany': 'studijní plány',
+    'statni-zaverecne-zkousky': 'státní závěrečné zkoušky',
+    'zaverecne-prace': 'závěrečné práce',
+    'kombinovana-forma-studia': 'kombinovaná forma studia',
+    'prezencni-forma-studia': 'prezenční forma studia',
+    'veda-a-vyzkum': 'věda a výzkum',
+    'projekty': 'projekty',
+    'granty': 'granty',
+    'en': 'en',
+    'contacts': 'contacts',
+    'student': 'student',
+}
+
+
+def _url_breadcrumb(url: str) -> str:
+    """Derive a human-readable path breadcrumb from a fai.utb.cz URL.
+
+    Example: https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/
+             → 'studium / studijní oddělení / úřední hodiny'
+
+    Surfaces the URL's information architecture into the embedded chunk text
+    so that informal queries like "Kdy má otevřeno studijní?" can match a
+    page whose HTML title is just "Úřední hodiny" but lives under
+    /studijni-oddeleni/. Known slugs are mapped to their Czech form with
+    diacritics (see _URL_SLUG_CS); unknown ones keep the dash→space form.
+    See 2026-04-22 study-office retrieval fix.
+    """
+    from urllib.parse import urlparse
+    if not url:
+        return ''
+    try:
+        path = urlparse(url).path
+    except Exception:
+        return ''
+    parts = [p for p in path.strip('/').split('/') if p]
+    # Drop non-informative leaf prefixes (query-like segments and numeric IDs).
+    parts = [p for p in parts if not p.isdigit() and not p.startswith('?')]
+    if not parts:
+        return ''
+    return ' / '.join(_URL_SLUG_CS.get(p, p.replace('-', ' ').replace('_', ' '))
+                      for p in parts)
+
+
+def _parent_context_cs(url: str) -> str:
+    """For /a/b/c/ return the Czech form of the parent slug `b`, else ''."""
+    from urllib.parse import urlparse
+    if not url:
+        return ''
+    try:
+        parts = [p for p in urlparse(url).path.strip('/').split('/') if p]
+    except Exception:
+        return ''
+    parts = [p for p in parts if not p.isdigit()]
+    if len(parts) < 2:
+        return ''
+    parent = parts[-2]
+    return _URL_SLUG_CS.get(parent, parent.replace('-', ' ').replace('_', ' '))
+
+
 # Build a text prefix (title, programme, year) prepended to each chunk for better embeddings
 def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
     lines = []
-    if doc.get('title'):
-        lines.append(f"Název: {doc['title']}")
+    title = doc.get('title') or ''
+    # Generic leaf titles on the website are often just 1–3 words ("Úřední hodiny",
+    # "Kontakty", "Harmonogram"), which the dense embedder can't distinguish from
+    # dozens of other pages carrying the same label. Appending the parent slug
+    # (e.g. " — studijní oddělení") grounds the title in its scope so informal
+    # queries like "Kdy má otevřeno studijní?" match the right page.
+    if doc.get('source_type') == 'web' and title and len(title.split()) <= 3:
+        parent_cs = _parent_context_cs(doc.get('url') or doc.get('source') or '')
+        if parent_cs and parent_cs.lower() not in title.lower():
+            title = f"{title} — {parent_cs}"
+    if title:
+        lines.append(f"Název: {title}")
     if doc.get('program'):
         lines.append(f"Studijní program: {doc['program']}")
     if doc.get('academic_year'):
         lines.append(f"Akademický rok: {doc['academic_year']}")
     if doc.get('page_number'):
         lines.append(f"Strana: {doc['page_number']}")
-    if doc.get('section_heading') and doc['section_heading'] not in doc.get('title', ''):
+    if doc.get('section_heading') and doc['section_heading'] not in (doc.get('title') or ''):
         lines.append(f"Sekce: {doc['section_heading']}")
+    # For web pages, surface the URL path as a readable breadcrumb. This lets
+    # retrieval match informal short queries against pages whose HTML title
+    # alone doesn't carry the full topic. PDFs use opaque IDs like
+    # ?mdocs-file=17533 so the check below skips them.
+    if doc.get('source_type') == 'web':
+        crumb = _url_breadcrumb(doc.get('url') or doc.get('source') or '')
+        if crumb:
+            lines.append(f"Cesta: {crumb}")
     if extra_lines:
         lines.extend(line for line in extra_lines if line)
     return '\n'.join(lines)
