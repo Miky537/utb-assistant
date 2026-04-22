@@ -11,6 +11,8 @@ Požadavky:
     + běžící Ollama (ollama serve)
 """
 
+import json as _json
+import logging
 import os
 import sys
 import time
@@ -32,6 +34,9 @@ from backend.config import (
     _CACHED_STUDY_RULES_POINTS,
     _startup_t0,
 )
+from backend.constants import OLLAMA_NUM_CTX
+
+_logger = logging.getLogger("fai_chat_api.chat")
 
 # Import intent detection
 from backend.intent import (
@@ -214,7 +219,10 @@ else:
         _warmup_resp = requests.post(
             OLLAMA_URL,
             json={"model": OLLAMA_MODEL, "prompt": "Hi", "stream": False,
-                  "think": False, "options": {"num_predict": 1},
+                  "think": False,
+                  # num_ctx must match runtime /chat — otherwise Ollama
+                  # reallocates KV cache on the first real request (~30 s spike).
+                  "options": {"num_predict": 1, "num_ctx": OLLAMA_NUM_CTX},
                   "keep_alive": -1},  # -1 = keep forever; survives idle GC
             timeout=180,
         )
@@ -463,7 +471,10 @@ def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> st
     if any(qw in stripped.split() for qw in _CZECH_QUESTION_WORDS):
         return user_input
     prev_question = history[-1][0]
-    return f"{prev_question} {user_input}"
+    result = f"{prev_question} {user_input}"
+    _logger.info("reformulated_followup user=%r prev=%r -> %r",
+                 user_input[:100], prev_question[:100], result[:150])
+    return result
 
 
 # =============================================================================
@@ -490,7 +501,7 @@ ZÁSADY:
 _OLLAMA_OPTIONS = {
     "temperature": 0.1,
     "num_predict": 400,
-    "num_ctx": 8192,
+    "num_ctx": OLLAMA_NUM_CTX,  # shared with warmup + intent.py to prevent KV cache realloc
     "top_p": 0.9,
     "repeat_penalty": 1.1,
 }
@@ -517,6 +528,19 @@ def _build_chat_payload(prompt: str, context: str, low_confidence: bool,
             messages.append({"role": "user", "content": prev_q})
             messages.append({"role": "assistant", "content": prev_a})
     messages.append({"role": "user", "content": user_message})
+    # Structured debug trace — lets the operator (journalctl --user -u
+    # fai-chat-api -p debug) diff two calls that produced different answers
+    # on the same question. Set FAI_LOG_FULL_PROMPT=1 env var to dump the
+    # complete messages array at INFO (contains PII — use only for a live
+    # reproduction session, then unset).
+    if _logger.isEnabledFor(logging.DEBUG):
+        _logger.debug("chat_payload model=%s n_msgs=%d roles_lens=%s last_user_tail=%r",
+                      OLLAMA_MODEL, len(messages),
+                      [(m["role"], len(m["content"])) for m in messages],
+                      messages[-1]["content"][-200:])
+    if os.getenv("FAI_LOG_FULL_PROMPT") == "1":
+        _logger.info("chat_payload_full messages=%s",
+                     _json.dumps(messages, ensure_ascii=False))
     return {
         "model": OLLAMA_MODEL,
         "messages": messages,
@@ -649,9 +673,9 @@ def _classify_for_llm(user_input: str,
 
     max_ce = getattr(documents, 'max_ce_score', None)
     if max_ce is not None and max_ce < MIN_CE_REJECT:
-        return ('reject', [], {})
+        return ('reject', [], {'search_query': search_query})
     if not documents:
-        return ('empty', [], {})
+        return ('empty', [], {'search_query': search_query})
 
     if _query_asks_subject_list(user_input) and not _query_program(user_input):
         programmes = {d.get('program') for d in documents if d.get('program')}
@@ -664,10 +688,10 @@ def _classify_for_llm(user_input: str,
         else:
             msg = ("Na FAI existuje více studijních programů. "
                    "Upřesněte prosím název studijního programu, který vás zajímá.")
-        return ('ambiguous', documents, {'message': msg})
+        return ('ambiguous', documents, {'message': msg, 'search_query': search_query})
 
     low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
-    return ('llm', documents, {'low_confidence': low_confidence})
+    return ('llm', documents, {'low_confidence': low_confidence, 'search_query': search_query})
 
 
 # Streaming RAG generator. Yields tagged events for transport (SSE/NDJSON):
@@ -679,6 +703,14 @@ def chat_stream(user_input: str,
                 history: list[tuple[str, str]] | None = None,
                 documents: list[dict] | None = None):
     kind, docs, meta = _classify_for_llm(user_input, history, documents)
+
+    # Structured trace of the classification + retrieval outcome. Pairs with
+    # search.py's retrieval log — together you can diff a good vs bad run
+    # (e.g. why two identical-looking user inputs produced different answers).
+    top_urls = [(d.get('url') or d.get('source', ''))[:80] for d in docs[:5]]
+    _logger.info("chat_stream user=%r search_q=%r kind=%s hist_len=%d n_docs=%d top_urls=%s",
+                 user_input[:100], (meta.get('search_query') or user_input)[:100],
+                 kind, len(history) if history else 0, len(docs), top_urls)
 
     if kind == 'reject':
         yield ('token', "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.")

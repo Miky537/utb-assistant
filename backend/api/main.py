@@ -43,9 +43,18 @@ async def lifespan(app: FastAPI):
     async def _warmup() -> None:
         try:
             from backend.rag_chatbot import chat_stream
+            from backend.intent import expand_query, rewrite_query
             t0 = time.perf_counter()
 
             def _run() -> tuple[float | None, int]:
+                # Pre-warm the /api/generate path (expand_query + rewrite_query)
+                # before the first /chat. Without this the first real user
+                # query pays an Ollama KV cache reallocation when intent.py
+                # calls /api/generate for the first time, even though the chat
+                # path itself was warm. See 2026-04-22 KV cache fix.
+                expand_query("FAI přijímací řízení")
+                rewrite_query("FAI přijímací řízení")
+
                 ttft: float | None = None
                 count = 0
                 for event_type, _ in chat_stream("FAI přijímací řízení"):

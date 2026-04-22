@@ -21,6 +21,7 @@ from backend.constants import (
     EXPAND_QUERY_MAX_TOKENS,
     REWRITE_QUERY_TIMEOUT,
     REWRITE_QUERY_MAX_TOKENS,
+    OLLAMA_NUM_CTX,
 )
 from backend.config import (
     embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
@@ -56,7 +57,14 @@ def _expand_query_ok(query: str) -> str:
             "prompt": prompt,
             "stream": False,
             "think": False,
-            "options": {"temperature": 0, "num_predict": EXPAND_QUERY_MAX_TOKENS, "stop": ["\n", "Dotaz:"]},
+            "options": {
+                "temperature": 0,
+                "num_predict": EXPAND_QUERY_MAX_TOKENS,
+                "stop": ["\n", "Dotaz:"],
+                # Must match /chat num_ctx — different values force Ollama to
+                # reallocate the model's KV cache (tens of s latency spike).
+                "num_ctx": OLLAMA_NUM_CTX,
+            },
             # Keep the model resident so subsequent /chat doesn't pay cold reload (~30 s for qwen3:14b).
             # Without this, any /api/generate call resets Ollama's keep-alive to its default (5 min),
             # the model unloads during idle gaps, and the next call silently times out.
@@ -111,7 +119,12 @@ def _rewrite_query_ok(query: str) -> str:
             "prompt": prompt,
             "stream": False,
             "think": False,
-            "options": {"temperature": 0.1, "num_predict": REWRITE_QUERY_MAX_TOKENS, "stop": ["\n", "Vstup:"]},
+            "options": {
+                "temperature": 0.1,
+                "num_predict": REWRITE_QUERY_MAX_TOKENS,
+                "stop": ["\n", "Vstup:"],
+                "num_ctx": OLLAMA_NUM_CTX,  # see expand_query — KV cache consistency
+            },
             "keep_alive": -1,
         },
         timeout=REWRITE_QUERY_TIMEOUT,

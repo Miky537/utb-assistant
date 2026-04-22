@@ -102,6 +102,13 @@ EXPAND_QUERY_TIMEOUT = 60    # seconds – max wait for query expansion LLM call
 EXPAND_QUERY_MAX_TOKENS = 60 # num_predict for query expansion
 REWRITE_QUERY_TIMEOUT = 60   # seconds – max wait for full query rewrite LLM call
 REWRITE_QUERY_MAX_TOKENS = 100 # num_predict for query rewrite
+
+# One num_ctx shared by ALL Ollama calls (warmup, /chat, expand_query,
+# rewrite_query). If values differ between calls, Ollama reallocates the
+# model's KV cache on GPU, which adds tens of seconds to the first query
+# after a switch (e.g. warmup uses default 4096, runtime /chat uses 8192).
+# See 2026-04-22 cold-start incident.
+OLLAMA_NUM_CTX = 8192
 MAX_CONTEXT_CHARS    = 40000 # chars – hard cap on context sent to LLM (~10K tokens)
 
 # =============================================================================
