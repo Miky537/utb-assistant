@@ -94,9 +94,13 @@ OLLAMA_DEFAULT_MODEL = "llama3.1:latest"
 OLLAMA_JUDGE_MODEL_DEFAULT = "qwen3:14b"
 JUDGE_CONTEXT_CHARS  = 30000  # chars of context passed to faithfulness judge (must fit in num_ctx 16384)
 OLLAMA_COMPARE_MODELS = ["llama3.1:8b", "gemma3:4b", "qwen3.5:4b", "phi4-mini:latest", "qwen3:14b"]
-EXPAND_QUERY_TIMEOUT = 5     # seconds – max wait for query expansion LLM call
+# Timeouts must cover a cold-load of the Ollama model (~30-45 s for qwen3:14b on L4).
+# Too-short values silently fall through intent.py's bare `except` and degrade retrieval:
+# a timed-out expand_query returns the raw query → no synonym match in hybrid search →
+# wrong top-N. See 2026-04-22 retrieval-drift incident.
+EXPAND_QUERY_TIMEOUT = 60    # seconds – max wait for query expansion LLM call
 EXPAND_QUERY_MAX_TOKENS = 60 # num_predict for query expansion
-REWRITE_QUERY_TIMEOUT = 8    # seconds – max wait for full query rewrite LLM call
+REWRITE_QUERY_TIMEOUT = 60   # seconds – max wait for full query rewrite LLM call
 REWRITE_QUERY_MAX_TOKENS = 100 # num_predict for query rewrite
 MAX_CONTEXT_CHARS    = 40000 # chars – hard cap on context sent to LLM (~10K tokens)
 

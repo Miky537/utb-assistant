@@ -3,11 +3,14 @@
 Hybrid search (dense + BM25 with RRF fusion) and cross-encoder reranking for the RAG chatbot.
 """
 
+import logging
 import re
 import time
 
 # Set to False to suppress timing/debug output (e.g. during tests)
 VERBOSE = True
+
+_retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
 
 from backend.constants import RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP
 from qdrant_client.models import SearchParams, QuantizationSearchParams
@@ -387,6 +390,19 @@ def search_documents(
     docs = _SearchResults(docs)
     docs.max_ce_score = max_ce
     if VERBOSE: print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
+    # One-line JSON log of the retrieval outcome — captured by journalctl so that
+    # if retrieval regresses in a long-running API process, we have the exact
+    # top-N URLs + CE scores to diff against a healthy run. See EVAL_RESULTS.md
+    # entry "2026-04-22 retrieval drift" for context.
+    if _retrieval_logger.isEnabledFor(logging.INFO):
+        top_ids = [(d.get('url') or d.get('source') or '')[:80] for d in docs[:5]]
+        top_ce = [round(ce_scores.get(pt.id, 0.0), 3) for pt in diverse[:5]] if ce_scores else []
+        _retrieval_logger.info(
+            "retrieval q=%r n=%d max_ce=%s top_urls=%s top_ce=%s",
+            query[:200], len(docs),
+            f"{max_ce:.3f}" if max_ce is not None else None,
+            top_ids, top_ce,
+        )
     return docs
 
 

@@ -6,9 +6,12 @@ All _query_* functions that analyze what the user is asking about.
 
 import functools
 import json
+import logging
 import re
 
 import requests
+
+_logger = logging.getLogger("fai_chat_api.intent")
 
 from backend.constants import (
     SPECIFIC_TOPIC_THRESHOLD  as _SPECIFIC_TOPIC_THRESHOLD,
@@ -30,9 +33,13 @@ from backend.config import (
 # QUERY EXPANSION & BM25 NORMALIZATION
 # =============================================================================
 
-# Ask the LLM for 3-5 Czech synonyms to enrich the dense embedding query
+# Ask the LLM for 3-5 Czech synonyms to enrich the dense embedding query.
+# Split design: the inner `_ok` function raises on any failure so lru_cache
+# won't memoize failures — otherwise a single transient Ollama timeout would
+# poison the cache with a raw-query fallback for the lifetime of the process,
+# silently degrading retrieval. (Caught in the 2026-04-22 drift incident.)
 @functools.lru_cache(maxsize=64)
-def expand_query(query: str) -> str:
+def _expand_query_ok(query: str) -> str:
     prompt = (
         "Vrať JSON pole 3-5 českých synonym nebo příbuzných výrazů pro vyhledávání v databázi FAI UTB. "
         "Pouze JSON pole, žádný jiný text.\n"
@@ -42,38 +49,49 @@ def expand_query(query: str) -> str:
         'Dotaz: Úřední hodiny → ["otevírací doba", "studijní oddělení", "kdy přijít", "kontakt sekretariát"]\n\n'
         f'Dotaz: {query} →'
     )
+    resp = requests.post(
+        OLLAMA_URL,
+        json={
+            "model": OLLAMA_MODEL,
+            "prompt": prompt,
+            "stream": False,
+            "think": False,
+            "options": {"temperature": 0, "num_predict": EXPAND_QUERY_MAX_TOKENS, "stop": ["\n", "Dotaz:"]},
+            # Keep the model resident so subsequent /chat doesn't pay cold reload (~30 s for qwen3:14b).
+            # Without this, any /api/generate call resets Ollama's keep-alive to its default (5 min),
+            # the model unloads during idle gaps, and the next call silently times out.
+            "keep_alive": -1,
+        },
+        timeout=EXPAND_QUERY_TIMEOUT,
+    )
+    resp.raise_for_status()
+    raw = resp.json().get("response", "").strip()
+    start = raw.find("[")
+    end = raw.rfind("]")
+    if start == -1 or end <= start:
+        raise ValueError(f"no JSON array in response: {raw!r}")
+    terms = json.loads(raw[start:end + 1])
+    if not isinstance(terms, list) or not terms:
+        raise ValueError(f"empty term list: {terms!r}")
+    expansion = " ".join(str(t) for t in terms if t)
+    if not expansion:
+        raise ValueError("expansion stringified to empty")
+    return expansion
+
+
+def expand_query(query: str) -> str:
     try:
-        resp = requests.post(
-            OLLAMA_URL,
-            json={
-                "model": OLLAMA_MODEL,
-                "prompt": prompt,
-                "stream": False,
-                "think": False,
-                "options": {"temperature": 0, "num_predict": EXPAND_QUERY_MAX_TOKENS, "stop": ["\n", "Dotaz:"]}
-            },
-            timeout=EXPAND_QUERY_TIMEOUT
-        )
-        if resp.status_code == 200:
-            raw = resp.json().get("response", "").strip()
-            # Extract JSON array from response (model may add leading/trailing chars)
-            start = raw.find("[")
-            end = raw.rfind("]")
-            if start != -1 and end > start:
-                terms = json.loads(raw[start:end + 1])
-                if isinstance(terms, list) and terms:
-                    expansion = " ".join(str(t) for t in terms if t)
-                    if expansion:
-                        return expansion
-    except Exception:
-        pass
-    return query
+        return _expand_query_ok(query)
+    except Exception as e:
+        _logger.warning("expand_query fallback for %r: %s: %s",
+                        query[:60], type(e).__name__, e)
+        return query
 
 
-# Rewrite informal/short query into a precise retrieval query via LLM
+# Rewrite informal/short query into a precise retrieval query via LLM.
+# Same split-design as expand_query — failures are NOT memoized.
 @functools.lru_cache(maxsize=64)
-def rewrite_query(query: str) -> str:
-    """Rewrite a student query into a precise, formal search query for retrieval."""
+def _rewrite_query_ok(query: str) -> str:
     prompt = (
         "Jsi pomocník pro vyhledávání v databázi Fakulty aplikované informatiky UTB ve Zlíně. "
         "Přepiš následující studentský dotaz do přesného, formálního vyhledávacího dotazu v češtině. "
@@ -86,27 +104,33 @@ def rewrite_query(query: str) -> str:
         "Vstup: předměty swi prváky → Jaké předměty jsou v 1. ročníku bakalářského studia softwarového inženýrství?\n\n"
         f"Vstup: {query} →"
     )
+    resp = requests.post(
+        OLLAMA_URL,
+        json={
+            "model": OLLAMA_MODEL,
+            "prompt": prompt,
+            "stream": False,
+            "think": False,
+            "options": {"temperature": 0.1, "num_predict": REWRITE_QUERY_MAX_TOKENS, "stop": ["\n", "Vstup:"]},
+            "keep_alive": -1,
+        },
+        timeout=REWRITE_QUERY_TIMEOUT,
+    )
+    resp.raise_for_status()
+    rewritten = resp.json().get("response", "").strip().strip('"\'')
+    if not rewritten or len(rewritten) <= 5:
+        raise ValueError(f"rewrite too short: {rewritten!r}")
+    return rewritten
+
+
+def rewrite_query(query: str) -> str:
+    """Rewrite a student query into a precise, formal search query for retrieval."""
     try:
-        resp = requests.post(
-            OLLAMA_URL,
-            json={
-                "model": OLLAMA_MODEL,
-                "prompt": prompt,
-                "stream": False,
-                "think": False,
-                "options": {"temperature": 0.1, "num_predict": REWRITE_QUERY_MAX_TOKENS, "stop": ["\n", "Vstup:"]}
-            },
-            timeout=REWRITE_QUERY_TIMEOUT
-        )
-        if resp.status_code == 200:
-            rewritten = resp.json().get("response", "").strip()
-            # Strip any leading/trailing quotes the model may add
-            rewritten = rewritten.strip('"\'')
-            if rewritten and len(rewritten) > 5:
-                return rewritten
-    except Exception:
-        pass
-    return query
+        return _rewrite_query_ok(query)
+    except Exception as e:
+        _logger.warning("rewrite_query fallback for %r: %s: %s",
+                        query[:60], type(e).__name__, e)
+        return query
 
 
 # Inflected Czech forms → nominative, appended to BM25 query so both forms match
