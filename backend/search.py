@@ -12,7 +12,7 @@ VERBOSE = True
 
 _retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
 
-from backend.constants import RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP
+from backend.constants import RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, PAGE_TYPE_BOOST
 from qdrant_client.models import SearchParams, QuantizationSearchParams
 
 from backend.config import (
@@ -34,6 +34,7 @@ from backend.intent import (
     expand_query, rewrite_query, _prepare_bm25_query,
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
+    _query_has_temporal_marker,
 )
 from backend.ingest.text_utils import lemmatize_text
 from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
@@ -79,9 +80,16 @@ def _retrieval_core(
     sparse_lemma_vec,
     n_results: int,
     collection_name: str = None,
+    apply_page_boost: bool = False,
 ) -> tuple[list, dict | None]:
     """
     Universal retrieval: archive filter → 3 prefetches → RRF fusion → CE rerank.
+
+    `apply_page_boost` (production path only): when the query has no temporal
+    marker (no "prazdnin"/"vanoc"/"vikend"/...), nudge `post_type='page'`
+    chunks up the RRF order by `PAGE_TYPE_BOOST` so evergreen static pages
+    enter the CE rerank pool ahead of news aktuality with strong keyword
+    overlap. CE then makes the final relevance call from the enriched pool.
 
     Returns:
         candidates: list of ScoredPoint from RRF fusion
@@ -134,6 +142,31 @@ def _retrieval_core(
     )
     candidates = results.points
 
+    # Page-type boost: lift evergreen static pages above news aktuality
+    # when the query has no temporal marker. Applied to the RRF score so
+    # `page` chunks enter the CE rerank pool ahead of less-relevant news
+    # posts. CE then makes the final call from the enriched pool.
+    # Empirically RRF scores span 0–0.83, and a canonical page can sit at
+    # rank 60+ with score ~0.05; the boost lifts it into RERANK_TOP_N=20.
+    # We DO NOT also boost CE — letting CE pick from the enriched pool
+    # without bias keeps the eval clean (a CE boost of the same magnitude
+    # caused -7.6 pp on para and -10.2 pp on synth in compare_variants
+    # because every page-typed chunk dominated regardless of relevance).
+    if apply_page_boost and candidates and not _query_has_temporal_marker(query):
+        candidates = [
+            pt for _, pt in sorted(
+                (
+                    (
+                        getattr(pt, 'score', 0.0)
+                        + (PAGE_TYPE_BOOST if pt.payload.get('post_type') == 'page' else 0.0),
+                        pt,
+                    )
+                    for pt in candidates
+                ),
+                key=lambda x: -x[0],
+            )
+        ]
+
     # Cross-encoder reranking
     ce_scores: dict | None = None
     if _RERANKER_AVAILABLE and candidates:
@@ -175,7 +208,10 @@ def search_documents(
 
     # ── Shared retrieval core: RRF + CE rerank ────────────────────────────
     _t = time.perf_counter()
-    base_candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
+    base_candidates, ce_scores = _retrieval_core(
+        query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
+        apply_page_boost=True,
+    )
     if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
     # ── Production-only side-search (contact) ─────────────────────────────

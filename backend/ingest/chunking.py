@@ -130,6 +130,21 @@ def _parent_context_cs(url: str) -> str:
 # Build a text prefix (title, programme, year) prepended to each chunk for better embeddings
 def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
     lines = []
+    # Temporal-type label (web only) — disambiguates evergreen static pages
+    # ("Stálá informace") from time-bound aktuality ("Aktualita (datum)") so
+    # the LLM can cite both correctly when the user asks an open-ended
+    # question like "Kdy má otevřeno studijní" — without this, a holiday
+    # post and the canonical hours page look the same to the model and it
+    # tends to quote whichever has a more direct sentence (usually the post).
+    post_type = doc.get('post_type', '')
+    if doc.get('source_type') == 'web':
+        if post_type == 'post':
+            published = (doc.get('published_at') or '').strip()
+            # published_at format "YYYY-MM-DD HH:MM:SS" — keep just the date
+            date_only = published.split(' ', 1)[0] if published else ''
+            lines.append(f"Typ: Aktualita ({date_only})" if date_only else "Typ: Aktualita")
+        elif post_type == 'page':
+            lines.append("Typ: Stálá informace")
     title = doc.get('title') or ''
     # Generic leaf titles on the website are often just 1–3 words ("Úřední hodiny",
     # "Kontakty", "Harmonogram"), which the dense embedder can't distinguish from

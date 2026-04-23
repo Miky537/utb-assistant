@@ -126,6 +126,18 @@ ADMIN_WEB_PREFETCH_LIMIT   = 200  # admin web-page search candidates
 ADMIN_SPARSE_PREFETCH_LIMIT = 120 # admin sparse search candidates
 CALENDAR_SOURCE_CAP        = 5    # max calendar chunks per source
 
+# Additive RRF score boost for `post_type='page'` chunks on queries without a
+# temporal marker. Magnitude is intentionally smaller than the typical fused
+# 3-prefetch RRF max (~3/60 ≈ 0.05) so the boost acts as a tie-break-style
+# nudge: an evergreen static page wins ties with a similarly-scored news post,
+# but a strongly relevant news post still beats a marginal page. Larger values
+# (e.g. 0.15) would put every `page` above every `post` regardless of true
+# relevance and could push relevant news out of the top-RERANK_TOP_N pool,
+# hiding it from CE entirely. Escalate stepwise (0.03 → 0.05 → 0.10) only if
+# diagnose evidence shows it's needed, and re-run compare_variants between
+# steps to bound the regression on the eval set.
+PAGE_TYPE_BOOST            = 0.10  # additive RRF score boost for post_type='page' chunks
+
 # =============================================================================
 # RELEVANCE  THRESHOLDS
 # =============================================================================

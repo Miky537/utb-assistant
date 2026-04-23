@@ -426,6 +426,21 @@ def _query_asks_subject_list(query: str) -> bool:
     )
 
 
+# Temporal markers — query mentioning any of these is asking about a SPECIFIC
+# time period (holidays, summer, weekend, ad-hoc), so we should NOT down-weight
+# news-type chunks. Without a marker, the user wants the evergreen/canonical
+# answer (regular office hours, standing rules), so prefer static pages.
+_TEMPORAL_MARKERS = (
+    'prazdnin', 'leto', 'letni', 'vanoc', 'vikend', 'svatek',
+    'aktualne', 'docasne', 'mimoradne',
+)
+
+
+@functools.lru_cache(maxsize=128)
+def _query_has_temporal_marker(query: str) -> bool:
+    return _query_has_any(query, _TEMPORAL_MARKERS)
+
+
 @functools.lru_cache(maxsize=32)
 # True if the query mentions subjects/credits/semesters — likely needs table data
 def _query_looks_tabular(query: str) -> bool:
