@@ -38,6 +38,21 @@ export function ChatPanel({ onClose }: ChatPanelProps) {
     return () => clearTimeout(t)
   }, [])
 
+  // After the assistant finishes streaming, return focus to the input so the
+  // user can type the next question without re-clicking. We watch the
+  // isLoading transition from true → false; the initial false state on mount
+  // is ignored because the previous-value ref starts at false.
+  const wasLoadingRef = useRef(isLoading)
+  useEffect(() => {
+    if (wasLoadingRef.current && !isLoading) {
+      // Delay one tick so the textarea is no longer disabled (focus on a
+      // disabled element is dropped silently in some browsers).
+      const t = setTimeout(() => inputRef.current?.focus(), 50)
+      return () => clearTimeout(t)
+    }
+    wasLoadingRef.current = isLoading
+  }, [isLoading])
+
   const handleSend = (text: string): void => {
     void sendMessage(text)
   }

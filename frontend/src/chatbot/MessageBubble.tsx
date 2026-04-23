@@ -1,7 +1,8 @@
-import { motion } from 'motion/react'
+import { useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Bot, User } from 'lucide-react'
+import { Bot, ChevronDown, User } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/ui/avatar'
 import { SourceChip } from './SourceChip'
 import { cn } from '@/lib/cn'
@@ -13,6 +14,8 @@ interface MessageBubbleProps {
 
 export function MessageBubble({ message }: MessageBubbleProps) {
   const isUser = message.role === 'user'
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  const hasSources = !isUser && !!message.sources && message.sources.length > 0
 
   return (
     <motion.div
@@ -37,7 +40,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         </AvatarFallback>
       </Avatar>
 
-      <div className={cn('flex max-w-[85%] flex-col gap-2', isUser ? 'items-end' : 'items-start')}>
+      <div className={cn('flex max-w-[85%] flex-col gap-1.5', isUser ? 'items-end' : 'items-start')}>
         <div
           className={cn(
             'rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-sm',
@@ -55,11 +58,48 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           )}
         </div>
 
-        {!isUser && message.sources && message.sources.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {message.sources.map((source, i) => (
-              <SourceChip key={`${message.id}-src-${i}`} source={source} index={i} />
-            ))}
+        {hasSources && (
+          <div className="w-full">
+            <button
+              type="button"
+              onClick={() => setSourcesOpen((o) => !o)}
+              aria-expanded={sourcesOpen}
+              aria-controls={`${message.id}-sources`}
+              className="group inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-utb-primary focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40"
+            >
+              <ChevronDown
+                className={cn(
+                  'h-3 w-3 transition-transform duration-200',
+                  sourcesOpen && 'rotate-180',
+                )}
+                aria-hidden
+              />
+              <span className="underline-offset-2 group-hover:underline">
+                Z čeho jsem čerpal?
+              </span>
+              <span className="text-muted-foreground/60 group-hover:text-utb-primary/60">
+                ({message.sources!.length})
+              </span>
+            </button>
+            <AnimatePresence initial={false}>
+              {sourcesOpen && (
+                <motion.div
+                  key="sources"
+                  id={`${message.id}-sources`}
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    {message.sources!.map((source, i) => (
+                      <SourceChip key={`${message.id}-src-${i}`} source={source} index={i} />
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

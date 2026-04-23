@@ -6,7 +6,7 @@ import type { SuggestedQuery } from '@/types/chat'
 const SUGGESTIONS: SuggestedQuery[] = [
   { icon: 'grad', label: 'Podmínky přijetí', query: 'Jaké jsou podmínky přijetí na FAI?' },
   { icon: 'cal', label: 'Harmonogram semestru', query: 'Kdy začíná zimní semestr?' },
-  { icon: 'mail', label: 'Studijní oddělení', query: 'Kde najdu studijní oddělení FAI?' },
+  { icon: 'mail', label: 'Studijní oddělení', query: 'Kde najdu kancelář studijního oddělení FAI?' },
   { icon: 'globe', label: 'Erasmus+', query: 'Jak funguje Erasmus na FAI?' },
 ]
 
