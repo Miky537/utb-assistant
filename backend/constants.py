@@ -116,7 +116,7 @@ MAX_CONTEXT_CHARS    = 40000 # chars – hard cap on context sent to LLM (~10K t
 # SEARCH
 # =============================================================================
 
-TOP_K_RESULTS              = 12   # final results returned to the LLM
+TOP_K_RESULTS              = 20   # final results returned to the LLM (bumped from 12: L4 GPU + 16K ctx have headroom)
 DENSE_PREFETCH_LIMIT       = 300  # dense vector candidates in first stage
 SPARSE_PREFETCH_LIMIT      = 500  # BM25 candidates in first stage
 RRF_LIMIT_MULTIPLIER       = 8    # RRF output = TOP_K * this
