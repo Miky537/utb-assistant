@@ -56,7 +56,7 @@
     "variants": [
       {
         "type": "informal",
-        "query": "Jaký je kontakt na studijní oddělení FAI?"
+        "query": "Hele, jak se spojit se studijním oddělením?"
       },
       {
         "type": "misspelled",
@@ -83,7 +83,7 @@
     "variants": [
       {
         "type": "misspelled",
-        "query": "Jaké jsou podmínky pro přijetí na bakalářské studium na fai?"
+        "query": "Jaké jsou pomdínky pro přijetí na bakalářsé studium na FAI?"
       }
     ],
     "assertions": {
@@ -419,7 +419,7 @@
       },
       {
         "type": "short",
-        "query": "Jedna otázka: Kdy začíná léta?"
+        "query": "Kdy začíná letní semesrt?"
       },
       {
         "type": "rephrased",
@@ -547,7 +547,7 @@
       },
       {
         "type": "rephrased",
-        "query": "Termíny pro odevzdání diplomových prací?"
+        "query": "Do kdy se odevzdává bakalářská práce?"
       }
     ],
     "assertions": {
@@ -566,7 +566,7 @@
     "variants": [
       {
         "type": "informal",
-        "query": "Jak podat přihlášku ke studiu na FAI?"
+        "query": "Hele, jak se podává přihláška na FAI?"
       },
       {
         "type": "misspelled",
@@ -624,7 +624,7 @@
     "variants": [
       {
         "type": "informal",
-        "query": "Jak požádat o stipendium na FAI?"
+        "query": "Hele, jak zažádat o stipendium?"
       },
       {
         "type": "short",
@@ -712,7 +712,7 @@
       },
       {
         "type": "rephrased",
-        "query": "Proč musíš splnit nějaké podmínky pro stipendium?"
+        "query": "Co musím splnit pro získání prospěchového stipendia?"
       }
     ],
     "assertions": {
@@ -749,7 +749,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jak to jde se stipendiem na UTB?"
+        "query": "Jak funguje ubitovací stipendium na UTB?"
       },
       {
         "type": "short",
@@ -788,7 +788,7 @@
       },
       {
         "type": "rephrased",
-        "query": "Mohu se zeptat na studijní oddělení?"
+        "query": "Kdy má studijní oddělení úřední hodiny pro řešení stipendií?"
       }
     ],
     "assertions": {
@@ -821,7 +821,7 @@
     "variants": [
       {
         "type": "informal",
-        "query": "Hele, jak nás táhne za nosy ubytování na koleji UTB?"
+        "query": "Hele, kolik stojí kolej na UTB?"
       },
       {
         "type": "misspelled",
@@ -878,7 +878,7 @@
       },
       {
         "type": "rephrased",
-        "query": "Můžete mi říct, jak si mohu prohlédnout dokument potvrzující můj účast na studijním programu?"
+        "query": "Můžete mi říct, jak si mohu získat potvrzení o studiu?"
       }
     ],
     "assertions": {
@@ -925,7 +925,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jak změnit studijní program nebo obor přijímacím řízením?"
+        "query": "Jak zmněit studijní prgoram nebo obor?"
       },
       {
         "type": "short",
@@ -962,7 +962,7 @@
       },
       {
         "type": "rephrased",
-        "query": "Jdou mi podat ten můj studijní plán?"
+        "query": "Kde mohu najít studijní plán pro svůj obor?"
       }
     ],
     "assertions": {
@@ -1131,11 +1131,11 @@
       },
       {
         "type": "misspelled",
-        "query": "Pojď, řekni mi, jak to jde na státu zkoušce závěrečné?"
+        "query": "Jak probíhá státni závěrečná zkouška na FAI?"
       },
       {
         "type": "rephrased",
-        "query": "Začíná se někdy i s nějakou státní zkouškou?"
+        "query": "Jak vypadá průběh státní závěrečné zkoušky na FAI?"
       }
     ],
     "assertions": {
@@ -1178,7 +1178,7 @@
       },
       {
         "type": "short",
-        "query": "Jak funguje předmětům opakování v programu FAI?"
+        "query": "Opakování předmětu na FAI?"
       }
     ],
     "assertions": {
@@ -1258,7 +1258,7 @@
       },
       {
         "type": "misspelled",
-        "query": "Jak se dostaneš ven z těch studií?"
+        "query": "Jak ukončti studium na FAI?"
       }
     ],
     "assertions": {
@@ -1301,7 +1301,7 @@
     "variants": [
       {
         "type": "short",
-        "query": "Jak přerušit studium bez problémů?"
+        "query": "Přerušit studium?"
       }
     ],
     "assertions": {
@@ -1348,7 +1348,7 @@
       },
       {
         "type": "rephrased",
-        "query": "Můžu odejít z univerzity kdykoliv?"
+        "query": "Jaký je postup pro ukončení studia?"
       }
     ],
     "assertions": {
@@ -1391,7 +1391,7 @@
     "variants": [
       {
         "type": "misspelled",
-        "query": "Co mám udělat, aby mi univerzita dal možnost na přestávku?"
+        "query": "Co mám udělat, aby mi univerzita dala možnost na přestávku?"
       },
       {
         "type": "short",
