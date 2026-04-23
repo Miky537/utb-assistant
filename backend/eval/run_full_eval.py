@@ -38,17 +38,23 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(EVAL_DIR)), "test_logs")
 # 1. Paraphrase evaluation
 # ---------------------------------------------------------------------------
 
-def run_paraphrase_eval(verbose: bool = False, search_fn=None) -> dict:
-    """Run paraphrase robustness eval. Returns summary dict."""
+def run_paraphrase_eval(verbose: bool = False, search_fn=None,
+                        paraphrases_path: str | None = None) -> dict:
+    """Run paraphrase robustness eval. Returns summary dict.
+
+    `paraphrases_path` lets callers run the same checker against alternate
+    paraphrase files (e.g. paraphrases_en.json); default is the CS file.
+    """
     if search_fn is None:
         from backend.search import search_documents
         search_fn = search_documents
     from backend.eval.run_paraphrase_eval import check_retrieval
 
-    if not os.path.exists(PARAPHRASES_FILE):
-        return {"error": f"{PARAPHRASES_FILE} not found"}
+    path = paraphrases_path or PARAPHRASES_FILE
+    if not os.path.exists(path):
+        return {"error": f"{path} not found"}
 
-    with open(PARAPHRASES_FILE, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
     stats = {}

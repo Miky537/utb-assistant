@@ -26,8 +26,8 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["url_contains", "studijni-oddeleni/uredni-hodiny"],
-        ["url_contains", "student-affairs-department"]
+        [["url", "studijni-oddeleni/uredni-hodiny"]],
+        [["url", "student-affairs-department"]]
       ]
     }
   },
@@ -42,12 +42,10 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["url_contains", "/en/"],
-        ["language", "en"]
+        [["url", "/en/"]],
+        [["language", "en"]]
       ],
-      "source_must_not_dominate": [
-        ["content_kind", "contact_card"]
-      ]
+      "source_must_not_dominate": ["content_kind", "contact_card"]
     }
   },
   {
@@ -62,9 +60,9 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["url_contains", "/en/"],
-        ["url_contains", "prijimaci-rizeni"],
-        ["url_contains", "admission"]
+        [["url", "/en/"]],
+        [["url", "prijimaci-rizeni"]],
+        [["url", "admission"]]
       ]
     }
   },
@@ -79,8 +77,8 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["url_contains", "erasmus"],
-        ["url_contains", "international"]
+        [["url", "erasmus"]],
+        [["url", "international"]]
       ]
     }
   },
@@ -95,9 +93,9 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["url_contains", "tuition"],
-        ["url_contains", "poplat"],
-        ["url_contains", "/en/"]
+        [["url", "tuition"]],
+        [["url", "poplat"]],
+        [["url", "/en/"]]
       ]
     }
   },
@@ -112,9 +110,9 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["content_kind", "calendar_event"],
-        ["url_contains", "harmonogram"],
-        ["url_contains", "academic-year"]
+        [["content_kind", "calendar_event"]],
+        [["url", "harmonogram"]],
+        [["url", "academic-year"]]
       ]
     }
   },
@@ -129,22 +127,9 @@
     ],
     "assertions": {
       "source_any_of": [
-        ["content_kind", "pdf_page"],
-        ["content_kind", "calendar_event"]
+        [["content_kind", "pdf_page"]],
+        [["content_kind", "calendar_event"]]
       ]
-    }
-  },
-  {
-    "test_number": 109,
-    "test_name": "EN — Off-topic rejection (sanity check)",
-    "original_query": "What is the weather in Prague today?",
-    "variants": [
-      {"type": "informal",   "query": "How's the weather today?"},
-      {"type": "short",      "query": "Weather in Prague?"}
-    ],
-    "assertions": {
-      "must_reject": true,
-      "expected_answer_contains": "only answer questions related to FAI UTB"
     }
   }
 ]

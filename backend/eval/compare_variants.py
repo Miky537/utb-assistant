@@ -31,7 +31,8 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 
 def main():
     parser = argparse.ArgumentParser(description="A/B comparison: heuristic vs baseline vs rewrite")
-    parser.add_argument("--only", choices=["para", "synth"], help="Run only one eval type")
+    parser.add_argument("--only", choices=["para", "para-cs", "para-en", "synth"],
+                        help="Run only one eval type. 'para' = both CS+EN; 'para-cs'/'para-en' = single language")
     parser.add_argument("--rewrite", action="store_true", help="Also test baseline + LLM query rewriting")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show per-query details")
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
@@ -43,7 +44,9 @@ def main():
 
     disabled = frozenset(n.strip() for n in args.disable.split(",") if n.strip())
 
-    run_para = args.only in (None, "para")
+    run_para_cs = args.only in (None, "para", "para-cs")
+    run_para_en = args.only in (None, "para", "para-en")
+    run_para = run_para_cs or run_para_en
     run_synth = args.only in (None, "synth")
 
     print("Loading models and DB...", flush=True)
@@ -69,33 +72,43 @@ def main():
     full_report = ""
 
     if run_para:
-        print(f"\n[{heuristic_label}] Running paraphrase evaluation...")
-        t0 = time.time()
-        h_para = run_paraphrase_eval(verbose=args.verbose, search_fn=heuristic_fn)
-        print(f"  Done in {time.time()-t0:.0f}s")
+        EVAL_DIR = os.path.dirname(os.path.abspath(__file__))
+        EN_PARAPHRASES_FILE = os.path.join(EVAL_DIR, "paraphrases_en.json")
 
-        if args.skip_baseline:
-            # Heuristic-only mode: emit parseable summary without baseline
-            h_pct = h_para.get("pct", 0)
-            print(f"\nCOMPARISON: PARAPHRASE: {heuristic_label} (heuristic-only)")
-            print(f"{'Overall':<20} {h_pct:>11.1f}%")
-            full_report += f"\nPARAPHRASE heuristic-only: {h_pct:.1f}%\n"
-        else:
-            print("\n[baseline] Running paraphrase evaluation...")
+        def _run_para_block(path_or_none, lang_label):
+            label = f"PARAPHRASE [{lang_label}]"
+            print(f"\n[{heuristic_label}] Running paraphrase evaluation [{lang_label}]...")
             t0 = time.time()
-            b_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
+            h = run_paraphrase_eval(verbose=args.verbose, search_fn=heuristic_fn,
+                                    paraphrases_path=path_or_none)
             print(f"  Done in {time.time()-t0:.0f}s")
-
-            full_report += print_comparison_report(h_para, b_para, f"PARAPHRASE: {heuristic_label} vs baseline")
-
-            if args.rewrite:
-                print("\n[rewrite] Running paraphrase evaluation...")
+            out = ""
+            if args.skip_baseline:
+                h_pct = h.get("pct", 0)
+                print(f"\nCOMPARISON: {label}: {heuristic_label} (heuristic-only)")
+                print(f"{'Overall':<20} {h_pct:>11.1f}%")
+                out += f"\n{label} heuristic-only: {h_pct:.1f}%\n"
+            else:
+                print(f"\n[baseline] Running paraphrase evaluation [{lang_label}]...")
                 t0 = time.time()
-                r_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_rewrite)
+                b = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline,
+                                        paraphrases_path=path_or_none)
                 print(f"  Done in {time.time()-t0:.0f}s")
+                out += print_comparison_report(h, b, f"{label}: {heuristic_label} vs baseline")
+                if args.rewrite:
+                    print(f"\n[rewrite] Running paraphrase evaluation [{lang_label}]...")
+                    t0 = time.time()
+                    r = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_rewrite,
+                                            paraphrases_path=path_or_none)
+                    print(f"  Done in {time.time()-t0:.0f}s")
+                    out += "\n" + print_comparison_report(b, r, f"{label}: baseline vs rewrite")
+                    out += "\n" + print_comparison_report(h, r, f"{label}: heuristic vs rewrite")
+            return out
 
-                full_report += "\n" + print_comparison_report(b_para, r_para, "PARAPHRASE: baseline vs rewrite")
-                full_report += "\n" + print_comparison_report(h_para, r_para, "PARAPHRASE: heuristic vs rewrite")
+        if run_para_cs:
+            full_report += _run_para_block(None, "CS")
+        if run_para_en:
+            full_report += _run_para_block(EN_PARAPHRASES_FILE, "EN")
 
     if run_synth:
         print(f"\n[{heuristic_label}] Running synthetic recall evaluation...")
@@ -131,6 +144,8 @@ def main():
         if disabled:
             tag = "-".join(sorted(disabled))[:80]
             log_path = os.path.join(LOG_DIR, f"compare_ablate_{tag}_{ts}.log")
+        elif run_para_en:
+            log_path = os.path.join(LOG_DIR, f"compare_with_en_{ts}.log")
         else:
             log_path = os.path.join(LOG_DIR, f"compare_{ts}.log")
         with open(log_path, "w", encoding="utf-8") as f:
