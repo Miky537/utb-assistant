@@ -111,6 +111,58 @@ def _url_breadcrumb(url: str) -> str:
                       for p in parts)
 
 
+def _build_anchor_sentence(doc: dict) -> str:
+    """Build ONE natural-language anchor sentence for a table-heavy chunk.
+
+    Background: pages like /studium/studijni-oddeleni/uredni-hodiny/ are
+    almost entirely an HTML table of "Day | Hours" rows; the only natural
+    text is in the title and breadcrumb. Dense embedders (BGE-M3) and the
+    cross-encoder (Jina v2) can't link such tables to informal queries
+    like "Kdy má otevřeno studijní" because the sentence-level signal
+    isn't there. Aktuality posts about holiday hours, in contrast, have
+    full sentences ("BUDE otevřeno…") and dominate retrieval.
+
+    Inserting one human-readable Czech sentence at the start of the chunk
+    body — derived deterministically from the title + URL breadcrumb —
+    closes that gap without an LLM call and without changing chunking
+    structure. Only applied to chunks where content_kind already signals
+    table-dominant content (call site decides).
+
+    Returns '' when the doc lacks a title or breadcrumb (skipped silently).
+    """
+    title = (doc.get('title') or '').strip()
+    url = (doc.get('url') or doc.get('source') or '').strip()
+    if not title or not url:
+        return ''
+    breadcrumb = _url_breadcrumb(url)
+    if not breadcrumb:
+        return ''
+    parts = [p for p in breadcrumb.split(' / ') if p]
+    # Use only the IMMEDIATE parent for natural Czech grammar:
+    # "Kdy má studijní oddělení otevřeno?" reads better than
+    # "Kdy má studium studijní oddělení otevřeno?".
+    parent = parts[-2] if len(parts) >= 2 else parts[-1]
+    # Hours-/availability-related pages → natural question form. Matches the
+    # vocabulary of informal queries ("kdy má otevřeno", "úřední hodiny").
+    title_lower = title.lower()
+    hours_words = ('hodin', 'doba', 'otevír', 'otevren', 'provoz')
+    if any(w in title_lower for w in hours_words):
+        return (
+            f"Kdy má {parent} otevřeno? "
+            f"{title} a otevírací doba {parent} "
+            f"Fakulty aplikované informatiky UTB ve Zlíně."
+        )
+    # Generic table-heavy page (kontakty, harmonogram, terminy, ceník, …)
+    # → descriptive sentence that grounds the topic in its scope and the
+    # full institution name. CE rerank tends to favor sentence content
+    # over headers + tables.
+    return (
+        f"{title} — {parent}. "
+        f"Informace o tématu „{title}“ v rámci {parent} "
+        f"Fakulty aplikované informatiky (FAI) UTB ve Zlíně."
+    )
+
+
 def _parent_context_cs(url: str) -> str:
     """For /a/b/c/ return the Czech form of the parent slug `b`, else ''."""
     from urllib.parse import urlparse
@@ -411,8 +463,16 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 for row in rows
                 if row.get('labeled_text') or row.get('text', '')
             )
+            # Anchor sentence — only for table-heavy chunks. Goes BEFORE
+            # the table so the embedder sees natural Czech text first
+            # (BGE-M3 + Jina CE strongly weight initial tokens).
+            anchor = _build_anchor_sentence(doc)
             group_text = clean_text(
-                '\n\n'.join(part for part in (_build_chunk_prefix(doc, extra_lines), rows_body) if part),
+                '\n\n'.join(part for part in (
+                    _build_chunk_prefix(doc, extra_lines),
+                    anchor,
+                    rows_body,
+                ) if part),
                 preserve_lines=True,
                 keep_pipes=True,
             )
