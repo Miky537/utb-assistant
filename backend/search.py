@@ -184,6 +184,17 @@ def search_documents(
     n_results: int = TOP_K_RESULTS,
     disabled: frozenset[str] | None = None,
 ) -> list[dict]:
+    # Normalize trailing "?" + whitespace BEFORE the pipeline. Users naturally
+    # type questions ending in "?"; that single character changes the BM25
+    # token set and shifts the dense embedding (cosine ~0.98 between
+    # "Kdy má otevřeno studijní" and the same with "?"). The cascade through
+    # RRF + CE rerank is enough to flip top-K and confuse the LLM (it
+    # concluded "off-topic" on the "?" variant when the query without "?"
+    # returned the right answer). All downstream caches (lru_cache on intent
+    # helpers, expand_query, etc.) key on this canonical form too. Stripping
+    # only "?" here — broader strip (.,!;:) regressed eval -2 pp because
+    # 34 % of eval queries legitimately end with one of those.
+    query = query.rstrip(' \t\n\r?')
     disabled = disabled or frozenset()
     admin_query = _query_is_administrative_howto(query)
 

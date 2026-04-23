@@ -713,6 +713,15 @@ def _classify_for_llm(user_input: str,
 def chat_stream(user_input: str,
                 history: list[tuple[str, str]] | None = None,
                 documents: list[dict] | None = None):
+    # Normalize trailing "?" + whitespace at the entry point so BOTH retrieval
+    # AND the LLM prompt see the canonical form. Search-only normalization
+    # (search.py) was not enough — LLM behavior at temp=0.1 also flips
+    # depending on whether the user_message ends in "?": empirically the
+    # same context yielded "Studijní oddělení má otevřeno…" without "?" but
+    # "Na tuto otázku nemám dostatek informací" with "?" in 2/3 trials.
+    # Treating the trailing "?" as a no-op token keeps the user's intent and
+    # eliminates the variance.
+    user_input = user_input.rstrip(' \t\n\r?')
     kind, docs, meta = _classify_for_llm(user_input, history, documents)
 
     # Structured trace of the classification + retrieval outcome. Pairs with
