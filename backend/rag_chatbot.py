@@ -507,7 +507,14 @@ ZÁSADY:
 6. Pokud je odpověď seznam (např. předměty), vypiš položky přesně tak jak jsou v kontextu.
 7. Historické informace ignoruj, pokud je v kontextu uveden aktuální stav.
 8. Neodpovídej na základě slabých nebo nejasných důkazů. Raději řekni, že nemáš dost informací.
-9. Pokud si nejsi jistý nebo informace není v kontextu explicitně uvedena, řekni že nemáš dostatek informací. Nikdy nedoplňuj vlastní znalosti."""
+9. Pokud si nejsi jistý nebo informace není v kontextu explicitně uvedena, řekni že nemáš dostatek informací. Nikdy nedoplňuj vlastní znalosti.
+
+FORMÁTOVÁNÍ ODPOVĚDI (Markdown):
+- Klíčové údaje zvýrazňuj **tučně** (`**text**`): data a termíny, časy a úřední hodiny, deadliny, e-maily, telefonní čísla, čísla kanceláří, jména studijních programů a předmětů, peněžní částky, počty kreditů.
+- Bolduj **jen konkrétní hodnotu**, nikdy ne celou větu. Špatně: "**Přihlášku podej do 30. 6. 2026.**" Správně: "Přihlášku podej do **30. 6. 2026**."
+- Nebolduj běžná slova ("studium", "fakulta", "informace") ani obecné fráze.
+- Pokud je odpověď výčet tří a více položek (předměty, kontakty, termíny), formátuj jako Markdown seznam s pomlčkou (`- položka`).
+- E-maily a telefony piš jako čistý text v tučném (ne jako odkazy)."""
 
 _OLLAMA_OPTIONS = {
     "temperature": 0.1,
