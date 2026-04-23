@@ -218,6 +218,60 @@ def load_web_content(content_file: Path) -> list[dict]:
 
 
 # =============================================================================
+# SYNTETICKÉ CHUNKY
+# =============================================================================
+
+# Ručně vytvořené chunky, které popisují samotného chatbota. Retrieval je najde
+# na meta-dotazy typu "Co umíš?" / "S čím mi pomůžeš?" čistě přes sémantickou
+# podobnost (BGE-M3) — bez runtime heuristiky v search.py.
+_SYNTHETIC_ABOUT_CHATBOT_TEXT = (
+    "Jsem AI asistent. Jsem chatbot. Jsem digitální pomocník. Jsem virtuální "
+    "průvodce Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve "
+    "Zlíně. Kdo jsem: automatický online asistent, nejsem člověk a nejsem "
+    "zaměstnanec fakulty. Co umím: odpovídat na dotazy studentů a uchazečů, "
+    "vysvětlovat, shrnovat informace, vyhledávat v textech. K čemu sloužím: "
+    "pomáhat rychle najít odpověď místo hledání na webu. S čím ti pomohu: "
+    "s otázkami kolem studia, přijímaček, kontaktů, harmonogramu, stipendií "
+    "a Erasmu na FAI UTB. Jaké jsou mé schopnosti: rozumím češtině, čtu "
+    "dokumenty fakulty a cituji zdroje. Nedokážu odpovídat na otázky mimo "
+    "téma FAI UTB (počasí, sport, politika). Moje odpovědi vycházejí z "
+    "veřejně dostupných informací na webu fai.utb.cz."
+)
+
+
+# Anchor sentence — natural Czech paraphrases of meta-queries the chatbot
+# should respond to. Sits at the top of the chunk so BGE-M3 / Jina CE pick up
+# the meta-intent signal first (dense embedders weight leading tokens).
+# Without this, short queries like "Co umíš?" or "Kdo jsi?" have too little
+# overlap with an FAI-themed answer body and get out-ranked by long-tail PDFs.
+_SYNTHETIC_ABOUT_CHATBOT_ANCHOR = (
+    "Kdo jsem a co umím? K čemu jsem? S čím ti mohu pomoct? "
+    "Jaké jsou mé schopnosti a funkce? Co dělá tento chatbot a jak funguje?"
+)
+
+
+def build_synthetic_chunks() -> list[dict]:
+    title = "AI asistent FAI UTB — o chatbotovi"
+    body = (
+        f"Název: {title}\n\n"
+        f"{_SYNTHETIC_ABOUT_CHATBOT_ANCHOR}\n\n"
+        f"{_SYNTHETIC_ABOUT_CHATBOT_TEXT}"
+    )
+    return [{
+        'id': 'synthetic_about_chatbot',
+        'title': title,
+        'text': body,
+        'source': 'synthetic',
+        'source_type': 'web',
+        'document_kind': 'web_page',
+        'url': '',
+        'language': 'cs',
+        'post_type': 'page',
+        '_prebuilt_chunk': True,
+    }]
+
+
+# =============================================================================
 # QDRANT — SPRÁVA KOLEKCE
 # =============================================================================
 
@@ -564,6 +618,12 @@ def main():
     all_documents = []
     all_documents.extend(web_docs)
     all_documents.extend(pdf_docs)
+
+    # Synthetic meta chunks (e.g. "o chatbotovi") — deterministic, tiny,
+    # matched by dense embedding on meta-queries ("Co umíš?", "K čemu jsi?").
+    synthetic_docs = build_synthetic_chunks()
+    all_documents.extend(synthetic_docs)
+    print(f"   Synthetic docs: {len(synthetic_docs)}")
 
     # Scrape study programs from UTB website
     program_docs = []
