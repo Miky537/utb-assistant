@@ -1,0 +1,150 @@
+[
+  {
+    "test_number": 101,
+    "test_name": "EN — Dean of FAI (basic factual)",
+    "original_query": "Who is the dean of FAI UTB?",
+    "variants": [
+      {"type": "informal",   "query": "Hey, who's the dean of FAI?"},
+      {"type": "short",      "query": "Dean of FAI?"},
+      {"type": "rephrased",  "query": "Who currently heads the Faculty of Applied Informatics?"},
+      {"type": "misspelled", "query": "Who is the dean of FAI UTB"}
+    ],
+    "assertions": {
+      "source_must_include": [
+        ["page_category", "faculty_organs"]
+      ]
+    }
+  },
+  {
+    "test_number": 102,
+    "test_name": "EN — Student Affairs Office hours",
+    "original_query": "What are the office hours of the Student Affairs Office at FAI?",
+    "variants": [
+      {"type": "informal",   "query": "When is the study office open?"},
+      {"type": "short",      "query": "Student Affairs Office hours?"},
+      {"type": "rephrased",  "query": "When can I visit the Student Affairs Office in person?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["url_contains", "studijni-oddeleni/uredni-hodiny"],
+        ["url_contains", "student-affairs-department"]
+      ]
+    }
+  },
+  {
+    "test_number": 103,
+    "test_name": "EN — Programs taught in English",
+    "original_query": "Which study programs at FAI are taught in English?",
+    "variants": [
+      {"type": "informal",   "query": "Any English-taught programs at FAI?"},
+      {"type": "short",      "query": "Programs in English at FAI?"},
+      {"type": "rephrased",  "query": "I am an international student, which degree programs can I study in English?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["url_contains", "/en/"],
+        ["language", "en"]
+      ],
+      "source_must_not_dominate": [
+        ["content_kind", "contact_card"]
+      ]
+    }
+  },
+  {
+    "test_number": 104,
+    "test_name": "EN — Admission for international students (Bc.)",
+    "original_query": "How do I apply for a bachelor's program at FAI as an international student?",
+    "variants": [
+      {"type": "informal",   "query": "I'm from abroad, how do I apply for a bachelor at FAI?"},
+      {"type": "short",      "query": "International bachelor application FAI?"},
+      {"type": "rephrased",  "query": "What are the admission requirements for foreign applicants to the bachelor's programme?"},
+      {"type": "misspelled", "query": "How do I aply for a bachelor programm at FAI as internatioanl student?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["url_contains", "/en/"],
+        ["url_contains", "prijimaci-rizeni"],
+        ["url_contains", "admission"]
+      ]
+    }
+  },
+  {
+    "test_number": 105,
+    "test_name": "EN — Erasmus+ incoming students",
+    "original_query": "How does the Erasmus+ programme work for incoming students at FAI?",
+    "variants": [
+      {"type": "informal",   "query": "I want to come on Erasmus, how does it work?"},
+      {"type": "short",      "query": "Erasmus+ incoming FAI?"},
+      {"type": "rephrased",  "query": "What is the procedure for an Erasmus exchange student coming to FAI?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["url_contains", "erasmus"],
+        ["url_contains", "international"]
+      ]
+    }
+  },
+  {
+    "test_number": 106,
+    "test_name": "EN — Tuition fees",
+    "original_query": "What are the tuition fees at FAI UTB for international students?",
+    "variants": [
+      {"type": "informal",   "query": "How much does it cost to study at FAI for internationals?"},
+      {"type": "short",      "query": "FAI tuition fees?"},
+      {"type": "rephrased",  "query": "What is the annual tuition for a foreign student at FAI?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["url_contains", "tuition"],
+        ["url_contains", "poplat"],
+        ["url_contains", "/en/"]
+      ]
+    }
+  },
+  {
+    "test_number": 107,
+    "test_name": "EN — Academic calendar",
+    "original_query": "When does the winter semester start at FAI UTB?",
+    "variants": [
+      {"type": "informal",   "query": "When does the fall term begin?"},
+      {"type": "short",      "query": "Start of winter semester?"},
+      {"type": "rephrased",  "query": "What is the starting date of the winter semester?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["content_kind", "calendar_event"],
+        ["url_contains", "harmonogram"],
+        ["url_contains", "academic-year"]
+      ]
+    }
+  },
+  {
+    "test_number": 108,
+    "test_name": "EN — State Final Examinations (FSE)",
+    "original_query": "When are the State Final Examinations at FAI?",
+    "variants": [
+      {"type": "informal",   "query": "When's the final state exam?"},
+      {"type": "short",      "query": "State Final Examinations FAI?"},
+      {"type": "rephrased",  "query": "What is the schedule for the State Final Examinations for the current academic year?"}
+    ],
+    "assertions": {
+      "source_any_of": [
+        ["content_kind", "pdf_page"],
+        ["content_kind", "calendar_event"]
+      ]
+    }
+  },
+  {
+    "test_number": 109,
+    "test_name": "EN — Off-topic rejection (sanity check)",
+    "original_query": "What is the weather in Prague today?",
+    "variants": [
+      {"type": "informal",   "query": "How's the weather today?"},
+      {"type": "short",      "query": "Weather in Prague?"}
+    ],
+    "assertions": {
+      "must_reject": true,
+      "expected_answer_contains": "only answer questions related to FAI UTB"
+    }
+  }
+]
