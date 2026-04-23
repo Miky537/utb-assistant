@@ -34,7 +34,7 @@ from backend.config import (
     _CACHED_STUDY_RULES_POINTS,
     _startup_t0,
 )
-from backend.constants import OLLAMA_NUM_CTX, CHAT_MAX_TOKENS
+from backend.constants import OLLAMA_NUM_CTX, CHAT_MAX_TOKENS, LLM_TEMPERATURE
 
 _logger = logging.getLogger("fai_chat_api.chat")
 
@@ -517,7 +517,7 @@ FORMÁTOVÁNÍ ODPOVĚDI (Markdown):
 - E-maily a telefony piš jako čistý text v tučném (ne jako odkazy)."""
 
 _OLLAMA_OPTIONS = {
-    "temperature": 0.1,
+    "temperature": LLM_TEMPERATURE,
     "num_predict": CHAT_MAX_TOKENS,
     "num_ctx": OLLAMA_NUM_CTX,  # shared with warmup + intent.py to prevent KV cache realloc
     "top_p": 0.9,
