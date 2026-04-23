@@ -103,7 +103,7 @@ EXPAND_QUERY_MAX_TOKENS = 60 # num_predict for query expansion
 REWRITE_QUERY_TIMEOUT = 60   # seconds – max wait for full query rewrite LLM call
 REWRITE_QUERY_MAX_TOKENS = 100 # num_predict for query rewrite
 CHAT_MAX_TOKENS         = 600  # num_predict for main /chat answer (~450 Czech words, 10-15 s on L4)
-LLM_TEMPERATURE         = 0.1  # sampling temperature for /chat answer (intent LLM calls stay deterministic)
+LLM_TEMPERATURE         = 0.3  # sampling temperature for /chat answer. 2026-04-23 ablation (see test_logs/temp_ablation_*): 0.1 → 0.3 costs ~1.7pp Faith% (noise band), Faith+P% unchanged at 93.3%. 0.3 buys livelier phrasing + better Markdown compliance without new unfaithful cases.
 
 # One num_ctx shared by ALL Ollama calls (warmup, /chat, expand_query,
 # rewrite_query). If values differ between calls, Ollama reallocates the
