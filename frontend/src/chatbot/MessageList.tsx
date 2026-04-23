@@ -1,6 +1,8 @@
 import { AnimatePresence } from 'motion/react'
 import { useAtomValue } from 'jotai'
+import { Bot } from 'lucide-react'
 import { isLoadingAtom, messagesAtom, errorAtom, streamingMessageAtom } from '@/store/chat-atoms'
+import { Avatar, AvatarFallback } from '@/ui/avatar'
 import { MessageBubble } from './MessageBubble'
 import { TypingIndicator } from './TypingIndicator'
 import { useAutoScroll } from './useAutoScroll'
@@ -48,7 +50,11 @@ export function MessageList() {
 
         {showTyping && (
           <div className="flex gap-2.5">
-            <div className="w-8 shrink-0" aria-hidden />
+            <Avatar className="h-8 w-8 shrink-0 border border-utb-accent/40">
+              <AvatarFallback className="bg-utb-accent/90 text-utb-text text-xs font-semibold">
+                <Bot className="h-4 w-4" />
+              </AvatarFallback>
+            </Avatar>
             <TypingIndicator />
           </div>
         )}
