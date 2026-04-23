@@ -10,7 +10,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from backend.rag_chatbot import chat_stream
+from backend.rag_chatbot import chat_stream, MAX_HISTORY
 
 from .adapters import docs_to_sources, history_to_tuples
 from .auth import require_api_key
@@ -41,7 +41,7 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
     """
     rid = getattr(request.state, "rid", "-")
     try:
-        history_tuples = history_to_tuples(req.history)
+        history_tuples = history_to_tuples(req.history)[-MAX_HISTORY:]
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"Neplatná historie: {exc}")
 

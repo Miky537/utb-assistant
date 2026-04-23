@@ -34,7 +34,7 @@ from backend.config import (
     _CACHED_STUDY_RULES_POINTS,
     _startup_t0,
 )
-from backend.constants import OLLAMA_NUM_CTX
+from backend.constants import OLLAMA_NUM_CTX, CHAT_MAX_TOKENS
 
 _logger = logging.getLogger("fai_chat_api.chat")
 
@@ -265,6 +265,17 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
             kept_sources.append(doc.get('source', '').split('#')[0])
             if prog:
                 kept_program_names.add(prog)
+            continue
+        # Study-plan table rows share heavy boilerplate ("Studijní program:",
+        # "Zakončení:", "Kredity:", "P/S/C:") so naive word-overlap dedup with
+        # the same-source threshold of 0.50 drops every row but the first
+        # whenever a subject-list query pulls in many rows from one PDF page.
+        # Each row is a distinct subject — keep them all and rely on the search
+        # layer to limit how many enter `documents`.
+        if doc.get('content_kind') == 'pdf_table_row':
+            kept.append(doc)
+            kept_word_sets.append(words)
+            kept_sources.append(doc.get('source', '').split('#')[0])
             continue
         doc_source_base = doc.get('source', '').split('#')[0]
         is_dup = False
@@ -500,7 +511,7 @@ ZÁSADY:
 
 _OLLAMA_OPTIONS = {
     "temperature": 0.1,
-    "num_predict": 400,
+    "num_predict": CHAT_MAX_TOKENS,
     "num_ctx": OLLAMA_NUM_CTX,  # shared with warmup + intent.py to prevent KV cache realloc
     "top_p": 0.9,
     "repeat_penalty": 1.1,

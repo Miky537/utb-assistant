@@ -19,7 +19,7 @@ from backend.config import (
     embedding_model, sparse_model, reranker, _RERANKER_AVAILABLE,
     client, COLLECTION_NAME, qdrant_models,
     FusionQuery, Fusion, Prefetch, SparseVector,
-    TOP_K_RESULTS, RERANK_TOP_N, MAX_PER_SOURCE,
+    TOP_K_RESULTS, RERANK_TOP_N,
     DENSE_PREFETCH_LIMIT, SPARSE_PREFETCH_LIMIT,
     RRF_LIMIT_MULTIPLIER,
     CONTACT_PREFETCH_LIMIT, CONTACT_RESULT_LIMIT,
@@ -33,6 +33,7 @@ _QUANTIZATION_SEARCH = SearchParams(
 from backend.intent import (
     expand_query, rewrite_query, _prepare_bm25_query,
     _query_asks_semester_dates, _query_is_administrative_howto,
+    _query_asks_subject_list, _query_program, _query_study_year,
 )
 from backend.ingest.text_utils import lemmatize_text
 from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
@@ -223,7 +224,119 @@ def search_documents(
     # ── Merge all candidate sources ───────────────────────────────────────
     all_candidates = _merge_unique_points(base_candidates, contact_points)
 
+    # ── Structured subject-list injection ─────────────────────────────────
+    # When the query is "list subjects in year N of program X" (intent.py
+    # detects all three signals), the relevance ranker is the wrong tool:
+    # we want enumeration of every required subject, not top-K relevance
+    # over per-row pdf_table_row chunks (each row = one subject, all share
+    # the same source URL, all score similarly under CE → margin pruning
+    # kills all but a few). Pull every matching row directly via Qdrant
+    # filter and pin them into the result via _authority_ids; CE pruning
+    # at the bottom of this function bypasses authority chunks (line ~326).
+    # format_context() in rag_chatbot.py already groups consecutive
+    # pdf_table_row chunks by semester/category, so the LLM gets a clean
+    # enumerated list.
+    sp_authority_ids: set = set()
+    _q_program = _query_program(query)
+    _q_year = _query_study_year(query)
+    if _query_asks_subject_list(query) and _q_program and _q_year > 0:
+        _t = time.perf_counter()
+        # Server-side narrowing on `program` (text substring): the collection
+        # has ~60K pdf_table_row chunks total but only ~150 per program. Pass
+        # the FIRST word of the program name AS IT IS STORED — Qdrant's text
+        # match is case + diacritic sensitive on this field
+        # (verified: 'softwarove'→0 hits but 'Softwarov'→1155). Year filtering
+        # then happens in Python because the year marker is inside the chunk
+        # `text`, not a separate payload field.
+        _prog_token = _q_program.split()[0]  # e.g. 'Softwarové'
+        sp_filter = qdrant_models.Filter(must=[
+            qdrant_models.FieldCondition(
+                key="content_kind",
+                match=qdrant_models.MatchValue(value="pdf_table_row"),
+            ),
+            qdrant_models.FieldCondition(
+                key="program",
+                match=qdrant_models.MatchText(text=_prog_token),
+            ),
+        ])
+        sp_points = []
+        offset = None
+        while True:
+            page, offset = client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=sp_filter,
+                limit=500,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            sp_points.extend(page)
+            if offset is None or not page:
+                break
+        # Split "Parent — Specialization" (em-dash) so we can match the
+        # specialization against the chunk text — table-row payloads often
+        # store only the parent program (e.g. "Informační technologie**")
+        # and mention the specialization (e.g. "Kybernetická bezpečnost")
+        # only inside the chunk text body.
+        if ' — ' in _q_program:
+            _parent, _spec = _q_program.split(' — ', 1)
+            _parent_norm = _normalize_match_text(_parent)
+            _spec_norm = _normalize_match_text(_spec)
+        else:
+            _parent_norm = _normalize_match_text(_q_program)
+            _spec_norm = ''
+        # Year marker matches both "1. ročník" (with space, from
+        # _format_study_plan_row) and "1.ročník" (no space, from PDF doc titles).
+        _year_re = re.compile(rf"\b{_q_year}\.\s*rocnik", re.IGNORECASE)
+        # Subject-code regex: A[A-Z]<digit>[A-Z]+: — catches AB1XX, AP7AK, etc.
+        # Used to drop fallback chunks where _format_study_plan_row failed and
+        # only header/boilerplate text was indexed (no actual subject data).
+        _subject_code_re = re.compile(r'A[A-Z]\d[A-Z]+:')
+        # Python-side filter: parent program substring + year marker + (if any)
+        # specialization substring in text. All comparisons use the diacritic-
+        # stripped lowercase form so 'Kybernetická' matches 'kyberneticka'.
+        matched_pts = []
+        for pt in sp_points:
+            text_raw = pt.payload.get('text', '')
+            prog_norm = _normalize_match_text(pt.payload.get('program', ''))
+            text_norm = _normalize_match_text(text_raw)
+            if (_parent_norm in prog_norm
+                    and _year_re.search(text_norm)
+                    and (not _spec_norm or _spec_norm in text_norm)
+                    and _subject_code_re.search(text_raw)):
+                matched_pts.append(pt)
+        # Same study plan exists in N academic years — keep only the latest one
+        # per (program, source-pdf-stem) so the LLM sees the current curriculum
+        # exactly once. Without this, "AP1DS Databázové systémy" appears 12×
+        # (once per academic year between 2020/21 and 2024/25), wasting context
+        # and confusing the answer formatting.
+        if matched_pts:
+            latest_year = max(
+                (pt.payload.get('academic_year', '') for pt in matched_pts),
+                default='',
+            )
+            if latest_year:
+                matched_pts = [pt for pt in matched_pts
+                               if pt.payload.get('academic_year', '') == latest_year]
+        existing_ids = {pt.id for pt in all_candidates}
+        for pt in matched_pts:
+            sp_authority_ids.add(pt.id)
+            if pt.id not in existing_ids:
+                all_candidates.append(pt)
+                existing_ids.add(pt.id)
+        if VERBOSE: print(f"   ⏱ subject-list bypass ({_q_program!r} y{_q_year}): {len(sp_authority_ids)} rows pinned (from {len(sp_points)} pre-filter) in {time.perf_counter()-_t:.2f}s")
+
     # ── Re-score admin/contact candidates that weren't in the core CE pool ─
+    # Pinned subject-list chunks (sp_authority_ids) get a fixed high CE score
+    # — they're definitionally relevant for the structured query. Without this,
+    # CE batch-score below would assign per-chunk scores that vary across rows
+    # of the same study plan, causing them to scatter across CE bands in the
+    # final sort and breaking format_context's consecutive same-source grouping
+    # (which produces one [Zdroj] block per source page rather than one per row).
+    if sp_authority_ids and ce_scores is not None:
+        for pt in all_candidates:
+            if pt.id in sp_authority_ids:
+                ce_scores[pt.id] = 1.0
     if "h5_admin_contact_ce" not in disabled and ce_scores and _RERANKER_AVAILABLE:
         _extra_pool = [pt for pt in all_candidates if pt.id not in ce_scores]
         if _extra_pool:
@@ -247,20 +360,20 @@ def search_documents(
             -_payload_year_start(pt.payload or {}),
         ),
     )
-    _authority_ids: set = set()
+    _authority_ids: set = sp_authority_ids
     if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")
 
-    # Simple MAX_PER_SOURCE dedup (same as baseline)
-    seen_sources: dict[str, int] = {}
-    diverse = []
-    for point in ranked_points:
-        src = point.payload.get('source', '')
-        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
-            continue
-        seen_sources[src] = seen_sources.get(src, 0) + 1
-        diverse.append(point)
-        if len(diverse) >= n_results:
-            break
+    # Pre-CE diverse pool: take top-N by CE-aware ranking, plus any pinned
+    # authority chunks (subject-list bypass) that fell outside the top-N.
+    # MAX_PER_SOURCE was removed 2026-04-23 — eval (compare_variants_*.log)
+    # showed it was dead code (reranker + CE margin + n_results are the
+    # natural caps).
+    diverse = list(ranked_points[:n_results])
+    _diverse_id_set = {pt.id for pt in diverse}
+    for pt in ranked_points:
+        if pt.id in _authority_ids and pt.id not in _diverse_id_set:
+            diverse.append(pt)
+            _diverse_id_set.add(pt.id)
 
     # News-post filter — only remove posts if org page has higher CE than posts
     org_page_point = next(
@@ -369,11 +482,15 @@ def search_documents(
             # Zabraňuje situaci, kdy starší verze dokumentu (z jiného roku) předbíhá novější
             # jen kvůli zanedbatelnému rozdílu CE skóre.
             # Authority chunks appear first so their curated, topic-specific content
-            # frames the answer before regular search results.
+            # frames the answer before regular search results. The `source` key is
+            # tertiary to keep chunks from the same PDF page adjacent so
+            # `format_context` (rag_chatbot.py) can group consecutive same-source
+            # `pdf_table_row` chunks into one semester-grouped block.
             diverse.sort(key=lambda pt: (
                 0 if pt.id in _authority_ids else 1,            # authority first
                 round(-ce_scores.get(pt.id, -999) * 10),   # primárně: CE pás 0.1 (nižší = lepší)
-                -_payload_year_start(pt.payload or {}),      # sekundárně: novější rok napřed
+                pt.payload.get('source', ''),                # tercierně: stejný source těsně za sebou
+                -_payload_year_start(pt.payload or {}),      # quartérně: novější rok napřed
             ))
     else:
         # ce_pipeline disabled: simplest path — sort by CE desc (or retrieval), take top n_results
@@ -430,23 +547,13 @@ def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> lis
     candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
     if VERBOSE: print(f"   [BASELINE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    # Sort by CE score descending, fall back to RRF rank order
+    # Sort by CE score descending, fall back to RRF rank order, then take top-N.
+    # MAX_PER_SOURCE removed 2026-04-23 — eval-confirmed dead code.
     if ce_scores:
         ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
     else:
         ranked = list(candidates)
-
-    # Basic source dedup only (MAX_PER_SOURCE cap)
-    seen_sources: dict[str, int] = {}
-    diverse: list = []
-    for pt in ranked:
-        src = pt.payload.get('source', '')
-        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
-            continue
-        seen_sources[src] = seen_sources.get(src, 0) + 1
-        diverse.append(pt)
-        if len(diverse) >= n_results:
-            break
+    diverse = list(ranked[:n_results])
 
     # Sole result CE floor (off-topic guardrail)
     if len(diverse) == 1 and ce_scores:
@@ -491,23 +598,12 @@ def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list
     candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
     if VERBOSE: print(f"   [REWRITE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    # Sort by CE score descending
+    # Sort by CE score descending, take top-N. MAX_PER_SOURCE removed 2026-04-23.
     if ce_scores:
         ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
     else:
         ranked = list(candidates)
-
-    # Basic source dedup only (MAX_PER_SOURCE cap)
-    seen_sources: dict[str, int] = {}
-    diverse: list = []
-    for pt in ranked:
-        src = pt.payload.get('source', '')
-        if seen_sources.get(src, 0) >= MAX_PER_SOURCE:
-            continue
-        seen_sources[src] = seen_sources.get(src, 0) + 1
-        diverse.append(pt)
-        if len(diverse) >= n_results:
-            break
+    diverse = list(ranked[:n_results])
 
     # Sole result CE floor (off-topic guardrail)
     if len(diverse) == 1 and ce_scores:

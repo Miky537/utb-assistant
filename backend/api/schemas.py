@@ -10,7 +10,10 @@ class HistoryItem(BaseModel):
 
 class ChatRequest(BaseModel):
     query: str = Field(min_length=1, max_length=800)
-    history: list[HistoryItem] = Field(default_factory=list, max_length=10)
+    # max_length must stay = rag_chatbot.MAX_HISTORY * 2 (user+assistant per turn).
+    # Backend trims to the last MAX_HISTORY pairs in routes.py; the schema cap is
+    # the wire-level safety net for misbehaving clients.
+    history: list[HistoryItem] = Field(default_factory=list, max_length=6)
 
 
 class Source(BaseModel):

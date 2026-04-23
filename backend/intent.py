@@ -262,6 +262,24 @@ def _prefix_match_fuzzy(a: str, b: str) -> bool:
 # PROGRAMME DETECTION
 # =============================================================================
 
+# Common FAI study-program acronyms used by students in chat queries.
+# Maps a normalized acronym → substring that matches the canonical program name
+# in `_FAI_PROGRAMS`. The substring must match BOTH the standalone Bc. program
+# (e.g. "Softwarové inženýrství") and the Mgr. specialization
+# (e.g. "Informační technologie — Softwarové inženýrství") — substring search
+# in `_query_program` does the rest.
+_PROGRAM_ACRONYMS = {
+    'swi': 'softwarove inzenyrstvi',
+    'si':  'softwarove inzenyrstvi',
+    'it':  'informacni technologie',
+    'kb':  'kyberneticka bezpecnost',
+    'btsm': 'bezpecnostni technologie',
+    'ari': 'automaticke rizeni a informatika',
+    'asr': 'automaticke rizeni',
+    'aip': 'aplikovana informatika',
+}
+
+
 # Filter out generic metadata strings that look like program names but aren't
 def _is_noisy_program_name(raw: str) -> bool:
     normalized = _normalize_match_text(raw)
@@ -289,6 +307,24 @@ def _extract_program(title: str) -> str:
 # Find which FAI study programme the user is asking about (fuzzy token matching)
 def _query_program(query: str) -> str:
     q_tokens = {t for t in re.split(r'\W+', _normalize_match_text(query)) if t}
+
+    # Acronym fast-path: students routinely write "SWI", "IT", "KB" etc. instead
+    # of full Czech program names. The fuzzy token loop below skips short tokens
+    # (`len(qt) > 2`) and prefix-matches on `[:6]`, neither of which can connect
+    # a 2-3 char acronym to its multi-word program. If any acronym appears as a
+    # standalone token in the query, return the SHORTEST matching program — that
+    # name is then a substring of every more-specific variant (e.g. acronym SWI
+    # returns "Softwarové inženýrství" which is contained in both the Bc. program
+    # and the Mgr. "Informační technologie — Softwarové inženýrství" specialization).
+    # Downstream callers that substring-match on the result therefore catch every
+    # variant of the program family.
+    for tok in q_tokens:
+        if tok in _PROGRAM_ACRONYMS:
+            needle = _PROGRAM_ACRONYMS[tok]
+            for prog in sorted(_FAI_PROGRAMS, key=len):
+                if needle in _normalize_match_text(prog):
+                    return prog
+
     best_program = ""
     best_score = (0.0, 0, 0)
     for prog in _FAI_PROGRAMS:

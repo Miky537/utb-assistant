@@ -28,15 +28,26 @@ function generateId(): string {
 
 // Clamp history to the backend ChatRequest validators (schemas.py):
 //   - HistoryItem.content: min_length=1   → drop empty messages
-//   - ChatRequest.history: max_length=10  → keep newest 10 turns
+//   - ChatRequest.history: max_length=6   → keep newest 3 user/assistant pairs (matches rag_chatbot.MAX_HISTORY)
 //   - HistoryItem.content: max_length=2000 → truncate long markdown answers
 // Silent normalization — the atom state keeps full fidelity; only the wire is clamped.
-const HISTORY_MAX_ITEMS = 10
+const HISTORY_MAX_ITEMS = 6
 const HISTORY_CONTENT_MAX_CHARS = 2000
 
 function toHistory(messages: Message[]): ChatHistoryItem[] {
-  return messages
-    .filter((m) => m.content.trim().length > 0)
+  // Walk the timeline as user→assistant pairs and keep only complete, non-empty pairs.
+  // Filtering individual messages would break user→assistant alternation when an
+  // assistant turn has empty content (stream error / network drop), and the backend
+  // adapter would 422 every subsequent request.
+  const paired: Message[] = []
+  for (let i = 0; i + 1 < messages.length; i += 2) {
+    const u = messages[i]
+    const a = messages[i + 1]
+    if (u.role !== 'user' || a.role !== 'assistant') continue
+    if (!u.content.trim() || !a.content.trim()) continue
+    paired.push(u, a)
+  }
+  return paired
     .slice(-HISTORY_MAX_ITEMS)
     .map((m) => ({
       role: m.role,
