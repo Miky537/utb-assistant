@@ -184,7 +184,7 @@
   },
   {
     "id": "syn_6760a83e",
-    "question": "Jaký je telefonní číslo Ing. Tomáše Martínka, Ph.D.?",
+    "question": "Jaké je telefonní číslo Ing. Tomáše Martínka, Ph.D.?",
     "expected_answer": "+420 576 035 246",
     "source_chunk_id": "83833446-3b18-5c6f-9aba-37c8549c462e",
     "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/ustavy/regionalni-vyzkumne-centrum-cebia-tech/zamestnanci/2-vyzkumny-tym-bezpecnostni-vyzkum/",
@@ -300,24 +300,6 @@
     "content_kind": "contact_page"
   },
   {
-    "id": "syn_6417f7f1",
-    "question": "V jakém jazyku se na tomto programu vyučuje?",
-    "expected_answer": "Angličtina",
-    "source_chunk_id": "1b7d18ff-e3cd-54cc-bf11-d336cb3fba14",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/aplikovana-informatika-v-prumyslove-automatizaci-bc/inteligentni-systemy-s-roboty-bc-en/",
-    "source_title": "Studijní program: Inteligentní systémy s roboty — Inteligentní systémy s roboty (Bc.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_3f64ec45",
-    "question": "Který typ studia je nabízen na tomto programu?",
-    "expected_answer": "Bakalářské (Bc.)",
-    "source_chunk_id": "1b7d18ff-e3cd-54cc-bf11-d336cb3fba14",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/aplikovana-informatika-v-prumyslove-automatizaci-bc/inteligentni-systemy-s-roboty-bc-en/",
-    "source_title": "Studijní program: Inteligentní systémy s roboty — Inteligentní systémy s roboty (Bc.)",
-    "content_kind": "study_program"
-  },
-  {
     "id": "syn_006cd7a2",
     "question": "Kdy probíhá hodnocení kvality výuky za LS akademického roku 2021/2022 v letním semestru akademického roku 2021/2022?",
     "expected_answer": "",
@@ -343,24 +325,6 @@
     "source_chunk_id": "31ed0540-b3a5-5c3d-9367-8352f07a411d",
     "source_url": "https://www.utb.cz/vyhledavac-oboru/automaticke-rizeni-a-informatika-phd-en/",
     "source_title": "Studijní program: Automatické řízení a informatika (Ph.D.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_0dd47a34",
-    "question": "Která fakulta vede tento studijní program?",
-    "expected_answer": "Fakulta aplikovaná informatiky (FAI)",
-    "source_chunk_id": "4c44fff8-4ea1-5d17-9ee5-4aec0973dfcb",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/aplikovana-informatika-v-prumyslove-automatizaci-bc/inteligentni-systemy-s-roboty-bc/",
-    "source_title": "Studijní program: Inteligentní systémy s roboty — Inteligentní systémy s roboty (Bc.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_801a9f52",
-    "question": "Do jaké formy studia je nabízen tento bakalářský studijní program?",
-    "expected_answer": "Prezenční, Kombinovaná",
-    "source_chunk_id": "4c44fff8-4ea1-5d17-9ee5-4aec0973dfcb",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/aplikovana-informatika-v-prumyslove-automatizaci-bc/inteligentni-systemy-s-roboty-bc/",
-    "source_title": "Studijní program: Inteligentní systémy s roboty — Inteligentní systémy s roboty (Bc.)",
     "content_kind": "study_program"
   },
   {
@@ -398,15 +362,6 @@
     "source_url": "https://fai.utb.cz/?mdocs-file=24141",
     "source_title": "**Studijní program: Informační technologie** | **1.ročník** | **Specializace: Softwarové inženýrství**",
     "content_kind": "pdf_table_row"
-  },
-  {
-    "id": "syn_70f5a564",
-    "question": "Jaký je název fakulty, kde je studijní program Softwarové inženýrství?",
-    "expected_answer": "",
-    "source_chunk_id": "2f53cc6c-2463-5f3c-a9c0-a867404f57a9",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/softwarove-inzenyrstvi-bc-en/",
-    "source_title": "Studijní program: Softwarové inženýrství (Bc.)",
-    "content_kind": "study_program"
   },
   {
     "id": "syn_58b4eafc",
@@ -635,16 +590,6 @@
     "content_kind": "pdf_page"
   },
   {
-    "id": "syn_586aee53",
-    "question": "Jaký je celkový počet úrazů studentů v roce 2021?",
-    "expected_answer": "Není uveden v textu, ale existuje dokument s názvem \"2021_12_02_BOZP_Úrazy_Trendy.docx\".",
-    "source_chunk_id": "9958392b-4737-5bf3-b6df-6638b4c3b1ef",
-    "source_url": "https://fai.utb.cz/?mdocs-file=22143",
-    "source_title": "***Bezpečnost a ochrana zdraví při práci /***",
-    "content_kind": "pdf_page",
-    "category": "historical"
-  },
-  {
     "id": "syn_56caf832",
     "question": "Jaké fondy zajišťují stipendia pro studenty ve Fakultě aplikované informatiky UTB ve Zlíně?",
     "expected_answer": "Fond strategického rozvoje.",
@@ -790,27 +735,9 @@
     "content_kind": "web_page"
   },
   {
-    "id": "syn_fa776f5f",
-    "question": "Jaká je cena školného za jeden akademický rok?",
-    "expected_answer": "CZK 50,000",
-    "source_chunk_id": "2624b607-9425-521c-a029-b4f18c9ca181",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/informacni-technologie-mgr/softwarove-inzenyrstvi-mgr-en/",
-    "source_title": "Studijní program: Softwarové inženýrství — Softwarové inženýrství (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
     "id": "syn_9d25fdeb",
     "question": "Jazyk výuky v programu Softwarové inženýrství je?",
     "expected_answer": "Angličtina",
-    "source_chunk_id": "2624b607-9425-521c-a029-b4f18c9ca181",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/informacni-technologie-mgr/softwarove-inzenyrstvi-mgr-en/",
-    "source_title": "Studijní program: Softwarové inženýrství — Softwarové inženýrství (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_a65f859a",
-    "question": "Na které fakultě se studium koná?",
-    "expected_answer": "Fakulta aplikované informatiky (FAI)",
     "source_chunk_id": "2624b607-9425-521c-a029-b4f18c9ca181",
     "source_url": "https://www.utb.cz/vyhledavac-oboru/informacni-technologie-mgr/softwarove-inzenyrstvi-mgr-en/",
     "source_title": "Studijní program: Softwarové inženýrství — Softwarové inženýrství (Mgr.)",
@@ -846,7 +773,7 @@
   },
   {
     "id": "syn_c4fdf213",
-    "question": "Jaký je počet kredytů pro pokračování v bakalářském studiu po prvním roce?",
+    "question": "Jaký je počet kreditů pro pokračování v bakalářském studiu po prvním roce?",
     "expected_answer": "30",
     "source_chunk_id": "28497677-ce5a-5809-91f4-35edfc87d039",
     "source_url": "https://fai.utb.cz/?mdocs-file=22737",
@@ -855,7 +782,7 @@
   },
   {
     "id": "syn_37cb5f4d",
-    "question": "Co se stane studentovi, který nezíská požadovaný počet kredytů po druhém roce?",
+    "question": "Co se stane studentovi, který nezíská požadovaný počet kreditů po druhém roce?",
     "expected_answer": "Studijní řízení mu bude ukončeno",
     "source_chunk_id": "28497677-ce5a-5809-91f4-35edfc87d039",
     "source_url": "https://fai.utb.cz/?mdocs-file=22737",
@@ -892,15 +819,6 @@
   {
     "id": "syn_c57dd0bd",
     "question": "Jak se jmenuje vedoucí projektu BERABOT?",
-    "expected_answer": "",
-    "source_chunk_id": "a825343e-e98b-5fe2-8986-5dba1397ed45",
-    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/ustavy/ustav-informatiky-a-umele-inteligence/tvurci-cinnost/resene-projekty/berabot-robot-chranici-rajcata-dostava-svou-podobu/",
-    "source_title": "BERABOT, robot chránící rajčata, dostává svou podobu",
-    "content_kind": "web_page"
-  },
-  {
-    "id": "syn_23adc258",
-    "question": "Kdy vzniká unikátní monitorovací systém na ochranu rajčat?",
     "expected_answer": "",
     "source_chunk_id": "a825343e-e98b-5fe2-8986-5dba1397ed45",
     "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/ustavy/ustav-informatiky-a-umele-inteligence/tvurci-cinnost/resene-projekty/berabot-robot-chranici-rajcata-dostava-svou-podobu/",
@@ -1016,15 +934,6 @@
     "content_kind": "html_table_group"
   },
   {
-    "id": "syn_3a820b5a",
-    "question": "Které jazyky výuky jsou nabízeny pro tento studijní program?",
-    "expected_answer": "",
-    "source_chunk_id": "8ed04174-178e-579c-a49a-0cef8f255c47",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-mgr/bezpecnostni-management-mgr/",
-    "source_title": "Studijní program: Bezpečnostní management — Bezpečnostní management (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
     "id": "syn_c9188785",
     "question": "Jaký je obor odborného zájmu doc. Ing. Aleše Mizery, Ph.D.?",
     "expected_answer": "Robotické systémy, Průmysl 4.0, recyklace polymerů...",
@@ -1055,15 +964,6 @@
     "id": "syn_61b5165f",
     "question": "Jaký je název studijního programu, který se vzdělává na Fakultě aplikované informatiky UTB ve Zlíně?",
     "expected_answer": "Učitelství informatiky pro základní a střední školy (Mgr.)",
-    "source_chunk_id": "d2867f35-921c-557f-8c3d-6378a5b02096",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/ucitelstvi-informatiky-pro-zakladni-a-stredni-skoly-mgr/",
-    "source_title": "Studijní program: Učitelství informatiky pro základní a střední školy (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_7c8a27f3",
-    "question": "Který typ studia nabízí Fakulta aplikovaná informatika UTB ve Zlíně pro tento studijní program?",
-    "expected_answer": "Magisterské (Mgr.)",
     "source_chunk_id": "d2867f35-921c-557f-8c3d-6378a5b02096",
     "source_url": "https://www.utb.cz/vyhledavac-oboru/ucitelstvi-informatiky-pro-zakladni-a-stredni-skoly-mgr/",
     "source_title": "Studijní program: Učitelství informatiky pro základní a střední školy (Mgr.)",
@@ -1180,7 +1080,7 @@
   },
   {
     "id": "syn_7e3336b3",
-    "question": "Kolik kredytů má předmět AE3EJ?",
+    "question": "Kolik kreditů má předmět AE3EJ?",
     "expected_answer": "2",
     "source_chunk_id": "017d5951-cf32-5b48-b4f0-adf0e189b1b9",
     "source_url": "https://fai.utb.cz/?mdocs-file=27983",
@@ -1217,7 +1117,7 @@
   },
   {
     "id": "syn_9f8da87f",
-    "question": "Jaký je telefonní číslo Vice-Dekana pro spolupráci s průmyslem?",
+    "question": "Jaké je telefonní číslo Vice-Dekana pro spolupráci s průmyslem?",
     "expected_answer": "+420 576 035 254",
     "source_chunk_id": "f0793082-ef1f-57da-9b43-1fe8b2462006",
     "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/academic-functionaries/vice-dean-for-cooperation-with-industry/",
@@ -1324,33 +1224,6 @@
     "content_kind": "pdf_table_row"
   },
   {
-    "id": "syn_37ec6a9e",
-    "question": "Jak se jmenuje Fakulta, na které je studijní program Softwarové inženýrství?",
-    "expected_answer": "",
-    "source_chunk_id": "9ec36f7b-8b7c-5b86-a6d4-4a1ea526f70d",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/softwarove-inzenyrstvi-bc/",
-    "source_title": "Studijní program: Softwarové inženýrství (Bc.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_813b307b",
-    "question": "Do kterého jazyka jsou přednášky pro tento studijní program?",
-    "expected_answer": "",
-    "source_chunk_id": "9ec36f7b-8b7c-5b86-a6d4-4a1ea526f70d",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/softwarove-inzenyrstvi-bc/",
-    "source_title": "Studijní program: Softwarové inženýrství (Bc.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_c2619cc2",
-    "question": "V jakém jazyce se výuka koná?",
-    "expected_answer": "",
-    "source_chunk_id": "0a868bed-9827-595f-b017-485d5100e9f3",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-mgr/bezpecnostni-technologie-mgr-en/",
-    "source_title": "Studijní program: Bezpečnostní technologie — Bezpečnostní technologie (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
     "id": "syn_9ac7f260",
     "question": "Jaký je počet studentů programu N0613A140022 k 31. 10. 2023?",
     "expected_answer": "",
@@ -1361,7 +1234,7 @@
   },
   {
     "id": "syn_085e6e1c",
-    "question": "Jaký je telefonní číslo ředitele CEBIA-Tech Regionálního výzkumného centra?",
+    "question": "Jaké je telefonní číslo ředitele CEBIA-Tech Regionálního výzkumného centra?",
     "expected_answer": "",
     "source_chunk_id": "67d85890-359b-5887-b888-bb653d5a8cb8",
     "source_url": "https://fai.utb.cz/en/faculty/about-us/structure/departments/the-centre-for-security-information-and-advanced-technologies-cebia-tech/contact-details/",
@@ -1414,15 +1287,6 @@
     "content_kind": "study_program"
   },
   {
-    "id": "syn_fe88a5c5",
-    "question": "Kolik stojí školné za jeden akademický rok?",
-    "expected_answer": "CZK 50,000",
-    "source_chunk_id": "3564d8e1-293f-5aa3-bd52-2cc736fdc727",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/automaticke-rizeni-a-informatika-v-prumyslu4-mgr-en/",
-    "source_title": "Studijní program: Automatické řízení a informatika v průmyslu 4.0 (Mgr.)",
-    "content_kind": "study_program"
-  },
-  {
     "id": "syn_8dec4761",
     "question": "Kdo vede Vědeckou radu edice Inženýrská informatika?",
     "expected_answer": "doc. Ing. Jiří Vojtěšek, Ph.D.",
@@ -1448,15 +1312,6 @@
     "source_url": "https://fai.utb.cz/contacts/ing-martin-zalesak-csc/",
     "source_title": "Ing. Martin Zálešák, CSc.",
     "content_kind": "contact_page"
-  },
-  {
-    "id": "syn_a4622000",
-    "question": "V jakém roce se stal RNDr. Lenka Kozáková, Ph.D. (od 21. 6. 2008 MD)?",
-    "expected_answer": "Od roku 2008",
-    "source_chunk_id": "68e4ed91-a09d-5650-a4bb-cdb27e72ffab",
-    "source_url": "https://fai.utb.cz/?mdocs-file=1647",
-    "source_title": "*Vědeckovýzkumná činnost*",
-    "content_kind": "pdf_page"
   },
   {
     "id": "syn_6127f9d7",
@@ -1514,22 +1369,12 @@
   },
   {
     "id": "syn_f542e20d",
-    "question": "Do kdy je termín ukončení 1. kola přijímacího řízení? |",
+    "question": "Do kdy je termín ukončení 1. kola přijímacího řízení?",
     "expected_answer": "",
     "source_chunk_id": "b351c42f-fcfc-5a97-9458-656b832366c5",
     "source_url": "https://fai.utb.cz/studium/prijimaci-rizeni/bakalarske-studium/",
     "source_title": "Bakalářské studium",
     "content_kind": "web_page"
-  },
-  {
-    "id": "syn_9daeda93",
-    "question": "Jak se jmenuje doktorka, která dokončila doktorský studijní program v roce 2022?",
-    "expected_answer": "Ing. Anežka Kazíková, Ph.D.",
-    "source_chunk_id": "81f30daf-db5d-5500-bc9a-93695ed52da4",
-    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
-    "source_title": "Přehled absolventů doktorského studia",
-    "content_kind": "html_table_row",
-    "category": "historical"
   },
   {
     "id": "syn_a81709a8",
@@ -1551,7 +1396,7 @@
   },
   {
     "id": "syn_c83054a3",
-    "question": "Jaký je telefonní číslo prodekana pro bakalářské studium a propagaci?",
+    "question": "Jaké je telefonní číslo prodekana pro bakalářské studium a propagaci?",
     "expected_answer": "+420 576 035 230",
     "source_chunk_id": "bd5aa419-2d72-5ea9-9d5e-ed70fab0c7d6",
     "source_url": "https://fai.utb.cz/?mdocs-file=31932",
@@ -1579,24 +1424,6 @@
   {
     "id": "syn_ef486a4c",
     "question": "Jaké je jméno fakulty, ve které je studijní program Bezpečnostní technologie, systémy a management (Ph.D.)?",
-    "expected_answer": "",
-    "source_chunk_id": "12a2feaf-418a-5394-b525-34cab1cdbcbd",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-phd-en/",
-    "source_title": "Studijní program: Bezpečnostní technologie, systémy a management (Ph.D.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_aa317b90",
-    "question": "Kolik stojí akademický rok na tomto doktorském programu?",
-    "expected_answer": "",
-    "source_chunk_id": "12a2feaf-418a-5394-b525-34cab1cdbcbd",
-    "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-phd-en/",
-    "source_title": "Studijní program: Bezpečnostní technologie, systémy a management (Ph.D.)",
-    "content_kind": "study_program"
-  },
-  {
-    "id": "syn_92bc1ed8",
-    "question": "Jaký je jazyk výuky pro tento doktorský studijní program?",
     "expected_answer": "",
     "source_chunk_id": "12a2feaf-418a-5394-b525-34cab1cdbcbd",
     "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-phd-en/",
