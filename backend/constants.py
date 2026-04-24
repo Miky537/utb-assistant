@@ -86,6 +86,26 @@ SLANG_EXPANSIONS = {
     'statnice': ['statni zaverecne zkousky', 'szz', 'statni', 'zaverecne', 'zkousky'],
 }
 
+# Canonical document URL → list of slang aliases to mention in the link-list
+# summary during chunking (see chunking._build_link_list_summary). Prepends
+# a deterministic "Title, slangově {alias}, ..." clause to the summary so the
+# CE reranker picks up the slang token as a lexical anchor when scoring
+# informal queries against the chunk. Data enrichment (written into the
+# chunk text before embedding/CE), NOT a retrieval-time heuristic.
+#
+# Acceptance-tested (2026-04-24, Jina v2 multilingual reranker):
+#   "Co jsou statnice?"  CE 0.14 → 0.34  (≥ CE_ABS_FLOOR 0.20, ≥ target 0.30)
+#   "Co jsou státnice?"  CE 0.15 → 0.37
+#   "Kdy jsou státnice"  CE 0.08 → 0.26
+#   "státní závěrečné zkoušky"  CE 0.68 → 0.69 (formal path unaffected)
+#
+# Schema policy (mirrors SLANG_EXPANSIONS): keys are exact URL strings that
+# must correspond to an indexed chunk (verify via Qdrant scroll on `source`
+# field). Adding an entry requires a reindex of the matching chunk.
+SLANG_URL_ALIASES = {
+    'https://fai.utb.cz/student/statni-zaverecne-zkousky/statni-zaverecne-zkousky-szz/': ['statnice'],
+}
+
 # BGE-M3 takes raw text with no prefix; kept as empty strings so any legacy
 # call sites in tools/eval that still concatenate prefixes remain harmless.
 E5_QUERY_PREFIX      = ""

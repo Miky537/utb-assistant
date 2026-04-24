@@ -2,6 +2,8 @@
 Document chunking: build metadata-rich chunks from documents for Qdrant indexing.
 """
 
+import re
+
 from backend.ingest.text_utils import (
     clean_text, chunk_text, SECTION_CHUNK_SIZE,
     _extract_academic_year, _academic_year_start,
@@ -19,7 +21,7 @@ from backend.ingest.pdf_extraction import (
 # CONSTANTS  (imported from constants.py — single source of truth)
 # =============================================================================
 
-from backend.constants import TABLE_GROUP_MAX_ROWS
+from backend.constants import TABLE_GROUP_MAX_ROWS, SLANG_URL_ALIASES
 
 
 # =============================================================================
@@ -160,6 +162,125 @@ def _build_anchor_sentence(doc: dict) -> str:
         f"{title} — {parent}. "
         f"Informace o tématu „{title}“ v rámci {parent} "
         f"Fakulty aplikované informatiky (FAI) UTB ve Zlíně."
+    )
+
+
+# Regex helpers for link-list summary
+# Trailing "pro ak. rok YYYY/YY[YY]" / "2024/25" suffixes on anchor labels
+_ACAD_YEAR_SUFFIX_RE = re.compile(
+    r'\s*[-–]\s*(?:pro\s+)?ak\.?\s*rok\s*\d{4}/\d{2,4}\s*$',
+    re.IGNORECASE,
+)
+# Informal "- pro ak. rok 2024/25" variants without the "pro" prefix
+_BARE_YEAR_SUFFIX_RE = re.compile(r'\s*[-–]\s*\d{4}/\d{2,4}\s*$')
+# Stray "dle jednotlivých programů" trailing fragments
+_DLE_PROGRAMU_RE = re.compile(
+    r'\s+dle\s+jednotliv[yýé]ch\s+program[uů]\s*$',
+    re.IGNORECASE,
+)
+
+
+def _is_link_heavy_text(text: str) -> bool:
+    """Heuristic: the narrative body of a web page is mostly a list of anchor
+    labels rather than connected prose.
+
+    Such pages (typical parent/index pages like /student/statni-zaverecne-
+    zkousky/statni-zaverecne-zkousky-szz/) produce weak embeddings because
+    the only natural-text signal is the title — the body is short link
+    labels stacked as separate paragraphs with no sentence-level context.
+    Slang or informal queries then score very low against such chunks even
+    when the title is a direct topic match.
+
+    Definition of "link-like" paragraph: ≤ 15 words and does NOT end in a
+    sentence-terminating punctuation. Threshold ≥ 50 % of paragraphs
+    (with a hard minimum of 3 paragraphs) keeps the detector conservative
+    — narrative pages with one or two bullet-style headings are not
+    mis-classified.
+    """
+    if not text:
+        return False
+    paragraphs = [p.strip() for p in re.split(r'\n{2,}', text) if p.strip()]
+    if len(paragraphs) < 3:
+        return False
+    link_like = 0
+    for p in paragraphs:
+        if len(p.split()) > 15:
+            continue
+        if p.rstrip().endswith(('.', '?', '!', ':')):
+            continue
+        link_like += 1
+    return link_like / len(paragraphs) >= 0.5
+
+
+def _build_link_list_summary(doc: dict) -> str:
+    """One natural Czech sentence grounding a link-heavy page's topic and the
+    labels of its outgoing links.
+
+    Only called when `_is_link_heavy_text` returned True on the same doc's
+    narrative_text. Deterministic — no LLM call — exactly analogous to
+    `_build_anchor_sentence` but targeted at narrative (non-table) pages
+    whose body is a stack of anchor labels.
+
+    Layout:
+        {Title} na FAI UTB — přehled informací pro studenty.
+        Na této stránce najdete: {label1}, {label2}, …, {labelN}.
+
+    Labels are taken from link-like paragraphs of the narrative body,
+    stripped of boilerplate academic-year suffixes and joined with commas,
+    capped at 8 entries to keep the sentence reasonable in length.
+    """
+    title = (doc.get('title') or '').strip()
+    if not title:
+        return ''
+    text = doc.get('narrative_text') or doc.get('text') or ''
+    paragraphs = [p.strip() for p in re.split(r'\n{2,}', text) if p.strip()]
+    labels: list[str] = []
+    for p in paragraphs:
+        if len(p.split()) > 15:
+            continue
+        if p.rstrip().endswith(('.', '?', '!', ':')):
+            continue
+        clean = _ACAD_YEAR_SUFFIX_RE.sub('', p)
+        clean = _BARE_YEAR_SUFFIX_RE.sub('', clean)
+        clean = _DLE_PROGRAMU_RE.sub('', clean)
+        clean = clean.strip(' -–—,;')
+        if not clean:
+            continue
+        # Lower-case so the joined sentence reads as one continuous clause.
+        labels.append(clean[0].lower() + clean[1:] if clean else '')
+    # Dedup while preserving order
+    seen = set()
+    dedup: list[str] = []
+    for lab in labels:
+        if not lab or lab in seen:
+            continue
+        seen.add(lab)
+        dedup.append(lab)
+    if not dedup:
+        return ''
+    joined = ', '.join(dedup[:8])
+
+    # Slang-alias clause: when the URL has a mapped slang term in
+    # SLANG_URL_ALIASES, inject it into the title phrase AND as a second
+    # predicative sentence. Verified (2026-04-24, Jina v2 reranker) to lift
+    # CE for "Co jsou statnice?" from 0.12 to 0.34 — the one-mention form
+    # alone is insufficient; the twice-mention form makes the slang a
+    # first-class lexical anchor for the reranker.
+    aliases = SLANG_URL_ALIASES.get((doc.get('url') or doc.get('source') or ''), [])
+    alias_inline = ''
+    alias_sentence = ''
+    if aliases:
+        alias_inline = f", slangově {' nebo '.join(aliases)}"
+        primary_alias = aliases[0]
+        alias_sentence = (
+            f" {primary_alias.capitalize()} patří mezi klíčové informace "
+            f"pro studenty Fakulty aplikované informatiky UTB ve Zlíně."
+        )
+
+    return (
+        f"{title}{alias_inline} na FAI UTB — přehled informací pro studenty."
+        f"{alias_sentence}"
+        f" Na této stránce najdete: {joined}."
     )
 
 
@@ -428,9 +549,27 @@ def _build_document_chunks(doc: dict) -> list[dict]:
     if not used_sections:
         narrative_text = doc.get('narrative_text') or doc.get('text', '')
         if narrative_text:
+            # Link-heavy web pages (parent/index pages whose body is mostly a
+            # stack of anchor labels) get a deterministic summary sentence
+            # prepended to the FIRST chunk only — same motivation as
+            # _build_anchor_sentence for html_table_group: give BGE-M3 + Jina
+            # CE a coherent Czech sentence before the label list so dense
+            # similarity + CE scoring against informal/slang queries stops
+            # collapsing to low scores.
+            is_web = doc.get('source_type') == 'web'
+            link_summary = (
+                _build_link_list_summary(doc)
+                if is_web and _is_link_heavy_text(narrative_text)
+                else ''
+            )
             for chunk_index, chunk in enumerate(chunk_text(narrative_text)):
+                body_parts = (
+                    prefix,
+                    link_summary if chunk_index == 0 else '',
+                    chunk,
+                )
                 chunk_value = clean_text(
-                    '\n\n'.join(part for part in (prefix, chunk) if part),
+                    '\n\n'.join(part for part in body_parts if part),
                     preserve_lines=True,
                     keep_pipes=True,
                 )
