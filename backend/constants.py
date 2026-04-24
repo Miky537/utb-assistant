@@ -63,6 +63,29 @@ CZECH_STOPWORDS = frozenset({
     "by", "že", "nic", "něco", "někdo", "každý", "všechny", "všech",
 })
 
+# Common Czech student slang → canonical multi-word query expansion.
+# Keys and expansion terms are in diacritic-stripped lowercase form.
+# `_slang_expand()` matches keys against tokens of `_normalize_match_text(query)`
+# (which strips diacritics), so the diacritic variant of any trigger (e.g.
+# 'státnice') hits the same entry as the stripped form ('statnice') — no need
+# to list both. Pattern mirrors the inline "prijimaci" expansion in
+# intent._prepare_bm25_query.
+#
+# v1 (2026-04-24): minimal evidence-based set — single trigger derived from
+# production grep of fai-chat-api journald logs (215 retrieval events /
+# 130 unique queries; `statnice` appeared in 10 events / 5 unique queries,
+# ~3.8 %; no other slang term had a single hit in the window). Adding more
+# triggers requires either (a) ≥2 unique production hits, or (b) a matching
+# test case in `backend/eval/paraphrases_slang.json` (dataset TODO) where
+# the baseline fails and the expansion flips it to pass.
+#
+# IMPORTANT: any change to this dict (add/remove/rename) must bump
+# SLANG_EXPANSION_VERSION below and record a new EVAL_RESULTS.md row.
+SLANG_EXPANSION_VERSION = 1
+SLANG_EXPANSIONS = {
+    'statnice': ['statni zaverecne zkousky', 'szz', 'statni', 'zaverecne', 'zkousky'],
+}
+
 # BGE-M3 takes raw text with no prefix; kept as empty strings so any legacy
 # call sites in tools/eval that still concatenate prefixes remain harmless.
 E5_QUERY_PREFIX      = ""

@@ -31,7 +31,7 @@ _QUANTIZATION_SEARCH = SearchParams(
     quantization=QuantizationSearchParams(rescore=True)
 )
 from backend.intent import (
-    expand_query, rewrite_query, _prepare_bm25_query,
+    expand_query, rewrite_query, _prepare_bm25_query, _slang_expand,
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_has_temporal_marker,
@@ -238,6 +238,11 @@ def search_documents(
         dense_query = query + "\n" + expansion if expansion != query else query
     else:
         dense_query = query
+    # Slang expansion (e.g. "statnice" → "státní závěrečné zkoušky"). Feeds
+    # both the dense embedding and — via _prepare_bm25_query — BM25.
+    _slang_terms = _slang_expand(query)
+    if _slang_terms:
+        dense_query = dense_query + "\n" + ' '.join(_slang_terms)
     dense_vec = embedding_model.encode([dense_query])[0].tolist()
     if VERBOSE: print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
 

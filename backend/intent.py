@@ -22,6 +22,7 @@ from backend.constants import (
     REWRITE_QUERY_TIMEOUT,
     REWRITE_QUERY_MAX_TOKENS,
     OLLAMA_NUM_CTX,
+    SLANG_EXPANSIONS,
 )
 from backend.config import (
     embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
@@ -172,6 +173,21 @@ _ORDINAL_LEMMA_TO_DIGIT = {
 }
 
 
+# Expand common Czech student slang into canonical multi-word terms.
+# Triggered by the presence of a slang word as a standalone token in the
+# diacritic-stripped query; expansion terms are appended to BM25 extras AND
+# concatenated to the dense-embedding query so both retrieval paths see the
+# canonical form. Empty list when no slang matches (no-op for typical queries).
+def _slang_expand(query: str) -> list[str]:
+    normalized = _normalize_match_text(query)
+    tokens = set(re.split(r'\W+', normalized))
+    extras: list[str] = []
+    for slang, expansion in SLANG_EXPANSIONS.items():
+        if slang in tokens:
+            extras.extend(expansion)
+    return extras
+
+
 # Append lemmatized forms of Czech words so BM25 matches more inflections
 def _prepare_bm25_query(query: str) -> str:
     q_lower = query.lower()
@@ -215,6 +231,8 @@ def _prepare_bm25_query(query: str) -> str:
             extra.extend(['doktorske', 'studium'])
     if _query_is_administrative_howto(query):
         extra.extend(['zadost', 'formular', 'protokol', 'postup', 'studijni oddeleni'])
+    # Slang expansion (statnice, diplomka, stipko, ...)
+    extra.extend(_slang_expand(query))
     # Academic calendar: PDF text uses ZS/LS abbreviations
     if 'zimni' in normalized or 'zimniho' in normalized:
         extra.extend(['ZS', 'zimni semestr'])
