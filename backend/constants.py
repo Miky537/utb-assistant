@@ -182,6 +182,16 @@ CALENDAR_SOURCE_CAP        = 5    # max calendar chunks per source
 # steps to bound the regression on the eval set.
 PAGE_TYPE_BOOST            = 0.10  # additive RRF score boost for post_type='page' chunks
 
+# Additive RRF penalty for news aktuality older than STALE_POST_AGE_YEARS.
+# Applied only to chunks with post_type='post' AND a parseable published_at —
+# static pages, PDFs and anything without a date are untouched. Mirrors
+# PAGE_TYPE_BOOST sign-wise: both operate on payload metadata in the same
+# post-RRF sort, no query-specific logic. Magnitude half of the page boost
+# so a strongly relevant but stale post can still beat a marginal evergreen;
+# the goal is a tie-break nudge, not a hard cutoff.
+STALE_POST_AGE_YEARS       = 3
+STALE_POST_PENALTY         = -0.05
+
 # =============================================================================
 # RELEVANCE  THRESHOLDS
 # =============================================================================

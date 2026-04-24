@@ -3,6 +3,7 @@
 Hybrid search (dense + BM25 with RRF fusion) and cross-encoder reranking for the RAG chatbot.
 """
 
+import datetime
 import logging
 import re
 import time
@@ -12,7 +13,18 @@ VERBOSE = True
 
 _retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
 
-from backend.constants import RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, PAGE_TYPE_BOOST
+from backend.constants import (
+    RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, PAGE_TYPE_BOOST,
+    STALE_POST_AGE_YEARS, STALE_POST_PENALTY,
+)
+
+# Cutoff date (ISO string) for the recency penalty — anything before this
+# date on a `post_type='post'` chunk gets STALE_POST_PENALTY in the RRF
+# re-sort. Computed once at module load; a restart refreshes it, which is
+# the typical deploy cadence. `timedelta` avoids Feb-29 edge cases.
+_STALE_POST_CUTOFF_ISO = (
+    datetime.date.today() - datetime.timedelta(days=365 * STALE_POST_AGE_YEARS)
+).isoformat()
 from qdrant_client.models import SearchParams, QuantizationSearchParams
 
 from backend.config import (
@@ -173,27 +185,43 @@ def _retrieval_core(
     )
     candidates = results.points
 
-    # Page-type boost: lift evergreen static pages above news aktuality
-    # when the query has no temporal marker. Applied to the RRF score so
-    # `page` chunks enter the CE rerank pool ahead of less-relevant news
-    # posts. CE then makes the final call from the enriched pool.
-    # Empirically RRF scores span 0–0.83, and a canonical page can sit at
-    # rank 60+ with score ~0.05; the boost lifts it into RERANK_TOP_N=20.
-    # We DO NOT also boost CE — letting CE pick from the enriched pool
-    # without bias keeps the eval clean (a CE boost of the same magnitude
-    # caused -7.6 pp on para and -10.2 pp on synth in compare_variants
-    # because every page-typed chunk dominated regardless of relevance).
-    if apply_page_boost and candidates and not _query_has_temporal_marker(query):
+    # Post-RRF score adjustments (both deterministic, payload-only, no
+    # query-specific logic):
+    #
+    # (a) Page-type boost: lift evergreen static pages above news aktuality
+    #     when the query has no temporal marker. `page` chunks enter the CE
+    #     rerank pool ahead of less-relevant news posts; CE then makes the
+    #     final call from the enriched pool. We intentionally DO NOT boost
+    #     CE — a CE boost of the same magnitude regressed para -7.6 pp /
+    #     synth -10.2 pp in compare_variants because every page-typed chunk
+    #     dominated regardless of relevance.
+    #
+    # (b) Recency penalty: demote `post_type='post'` chunks older than
+    #     STALE_POST_AGE_YEARS years. Addresses cases where a news aktualita
+    #     from e.g. 2020 ("Akademický rok 2020/2021 začíná 21. září 2020")
+    #     outscores the current calendar PDF on CE because it contains the
+    #     direct query-stem phrase but misrepresents the current state.
+    #     Only touches dated posts — PDFs, static pages, contact cards are
+    #     unaffected. Magnitude half the page boost so it's a tie-break
+    #     nudge, not a hard cutoff — a strongly relevant old post can
+    #     still surface.
+    if candidates:
+        _do_page_boost = apply_page_boost and not _query_has_temporal_marker(query)
+
+        def _rrf_adjust(pt):
+            p = pt.payload
+            adj = 0.0
+            if _do_page_boost and p.get('post_type') == 'page':
+                adj += PAGE_TYPE_BOOST
+            if p.get('post_type') == 'post':
+                pub = (p.get('published_at') or '')[:10]
+                if pub and pub < _STALE_POST_CUTOFF_ISO:
+                    adj += STALE_POST_PENALTY
+            return adj
+
         candidates = [
             pt for _, pt in sorted(
-                (
-                    (
-                        getattr(pt, 'score', 0.0)
-                        + (PAGE_TYPE_BOOST if pt.payload.get('post_type') == 'page' else 0.0),
-                        pt,
-                    )
-                    for pt in candidates
-                ),
+                ((getattr(pt, 'score', 0.0) + _rrf_adjust(pt), pt) for pt in candidates),
                 key=lambda x: -x[0],
             )
         ]

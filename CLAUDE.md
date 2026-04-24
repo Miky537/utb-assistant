@@ -6,6 +6,8 @@ Czech-language RAG chatbot for the Faculty of Applied Informatics at Tomas Bata 
 
 **Never add rules or heuristics to the LLM system prompt.** Fix retrieval and chunking instead. The LLM should only receive context and answer from it.
 
+**The rule extends to retrieval and chunking too.** Per-URL boosts, hand-crafted chunk anchors keyed to specific queries, authority pins targeting one question, CE-score overrides — all are heuristics displaced by one layer. They ship as a fix but accumulate as load-bearing hacks: every new student query not anticipated by the author regresses. Prefer mechanisms that key on **payload metadata** (post_type, published_at, content_kind, section_heading, language) or **structural properties** (paragraph shape, table row count, URL depth) over mechanisms that key on **specific URLs, specific queries, or specific words in the query**. When a canonical page must be surfaced for a class of queries, `backend/authority.py` is the named home for curated chunks; don't hide the same thing as "data enrichment" in chunking.
+
 ## Repo layout
 
 ```
