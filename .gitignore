@@ -53,3 +53,19 @@ contextual_descriptions.json.bak
 # Archive složka (revertované experimenty) — všechno krom README
 backend/archive/*
 !backend/archive/README.md
+
+# Python virtualenv (lokální)
+.venv/
+
+# Lokální dev overrides
+deploy/caddy/*.local
+
+# Manuální zálohy eval datasetů
+backend/eval/*.bak
+
+# Historické snapshoty faithfulness výsledků (datum, pre_*, temp_*).
+# Hlavní `faithfulness_results.json` je tracked; tyhle pattern-matched soubory
+# jsou osobní reference pro thesis, ne součást produkčního eval stavu.
+backend/eval/faithfulness_results.[0-9]*.json
+backend/eval/faithfulness_results.pre_*.json
+backend/eval/faithfulness_results.temp_*.json
