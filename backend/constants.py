@@ -81,32 +81,9 @@ CZECH_STOPWORDS = frozenset({
 #
 # IMPORTANT: any change to this dict (add/remove/rename) must bump
 # SLANG_EXPANSION_VERSION below and record a new EVAL_RESULTS.md row.
-SLANG_EXPANSION_VERSION = 2
+SLANG_EXPANSION_VERSION = 1
 SLANG_EXPANSIONS = {
     'statnice': ['statni zaverecne zkousky', 'szz', 'statni', 'zaverecne', 'zkousky'],
-}
-
-# Sidecar to SLANG_EXPANSIONS: canonical parent-page URL for each slang
-# trigger.  When a slang token is matched in a query, search_documents
-# scrolls Qdrant by exact URL and authority-pins the chunk (CE=1.0,
-# bypasses CE_ABS_FLOOR via the CE_AUTHORITY_FLOOR path).  Motivation:
-# Jina reranker is calibrated on formal text, so slang queries yield
-# max_CE ≈ 0.15–0.20 (below the default floor 0.20), and the defining
-# chunk gets pruned even though it is the topically correct answer.
-#
-# v2 (2026-04-24):
-#   • `statnice` → parent page of the SZZ section on fai.utb.cz
-#     (title "Státní závěrečné zkoušky (SZZ)", content_kind web_page,
-#     verified indexed as chunk id 33d0b1ac-3aed-5a5c-8c52-fb1aaf22e113).
-#
-# Invariants:
-#   1. Every key here MUST also exist in SLANG_EXPANSIONS.
-#   2. The URL MUST correspond to a currently indexed chunk; verify via
-#      Qdrant scroll (`source` == URL) when adding or editing entries.
-#   3. Changing this dict requires bumping SLANG_EXPANSION_VERSION and
-#      recording a new EVAL_RESULTS.md row.
-SLANG_CANONICAL_URLS = {
-    'statnice': 'https://fai.utb.cz/student/statni-zaverecne-zkousky/statni-zaverecne-zkousky-szz/',
 }
 
 # BGE-M3 takes raw text with no prefix; kept as empty strings so any legacy
