@@ -42,6 +42,16 @@ def strip_stopwords(text: str) -> str:
     )
 
 
+# Strip Czech diacritics, preserving case (for diacritic-invariant retrieval).
+# Unlike _normalize_match_text (which also lowercases — used for keyword matching),
+# this keeps the original casing so downstream tokenizers see natural text.
+def strip_diacritics(text: str) -> str:
+    if not text:
+        return text
+    nfd = unicodedata.normalize('NFD', text)
+    return ''.join(ch for ch in nfd if not unicodedata.combining(ch))
+
+
 # Replace each Czech word with its base form (for the BM25 lemma index)
 def lemmatize_text(text: str) -> str:
     if not _SIMPLEMMA_AVAILABLE or not text:

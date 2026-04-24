@@ -28,6 +28,7 @@ from backend.config import (
     _FAI_PROGRAMS, OLLAMA_URL, OLLAMA_MODEL,
     simplemma, _SIMPLEMMA_AVAILABLE,
 )
+from backend.ingest.text_utils import strip_diacritics
 
 
 # =============================================================================
@@ -527,7 +528,11 @@ def _query_has_specific_topic(query: str) -> bool:
         return False
     global _specific_topic_vecs
     if _specific_topic_vecs is None:
-        _specific_topic_vecs = embedding_model.encode(_SPECIFIC_TOPIC_ANCHORS)
+        # Embed raw + diacritic-stripped anchors so queries typed without
+        # diacritics still match (BGE-M3 vector space treats "státnice" and
+        # "statnice" as related but distinct — max-sim over both forms wins).
+        anchors = list(_SPECIFIC_TOPIC_ANCHORS) + [strip_diacritics(a) for a in _SPECIFIC_TOPIC_ANCHORS]
+        _specific_topic_vecs = embedding_model.encode(anchors)
     q_vec = embedding_model.encode([query])[0]
     sims = _specific_topic_vecs @ q_vec
     return float(sims.max()) > _SPECIFIC_TOPIC_THRESHOLD
@@ -585,7 +590,8 @@ def _query_targets_study_office(query: str) -> bool:
 def _query_asks_office_hours(query: str) -> bool:
     global _office_hours_vecs
     if _office_hours_vecs is None:
-        _office_hours_vecs = embedding_model.encode(_OFFICE_HOURS_ANCHORS)
+        anchors = list(_OFFICE_HOURS_ANCHORS) + [strip_diacritics(a) for a in _OFFICE_HOURS_ANCHORS]
+        _office_hours_vecs = embedding_model.encode(anchors)
     if float((_office_hours_vecs @ _get_intent_vec(query)).max()) > _OFFICE_HOURS_THRESHOLD:
         return True
     return _query_has_any(query, ('uredni hodiny', 'office hours', 'opening hours'))
@@ -595,7 +601,8 @@ def _query_asks_office_hours(query: str) -> bool:
 def _query_asks_contact(query: str) -> bool:
     global _contact_vecs
     if _contact_vecs is None:
-        _contact_vecs = embedding_model.encode(_CONTACT_ANCHORS)
+        anchors = list(_CONTACT_ANCHORS) + [strip_diacritics(a) for a in _CONTACT_ANCHORS]
+        _contact_vecs = embedding_model.encode(anchors)
     if float((_contact_vecs @ _get_intent_vec(query)).max()) > _CONTACT_THRESHOLD:
         return True
     return _query_has_any(query, ('studium@fai.utb.cz', 'it@fai.utb.cz', 'kontakt'))

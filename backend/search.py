@@ -36,7 +36,7 @@ from backend.intent import (
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_has_temporal_marker,
 )
-from backend.ingest.text_utils import lemmatize_text
+from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
 
 
@@ -81,6 +81,9 @@ def _retrieval_core(
     n_results: int,
     collection_name: str = None,
     apply_page_boost: bool = False,
+    dense_vec_stripped: list[float] | None = None,
+    sparse_vec_stripped=None,
+    sparse_lemma_vec_stripped=None,
 ) -> tuple[list, dict | None]:
     """
     Universal retrieval: archive filter → 3 prefetches → RRF fusion → CE rerank.
@@ -130,6 +133,34 @@ def _retrieval_core(
             filter=_archive_filter,
         ),
     ]
+    # Diacritic-invariant streams: when the query has diacritics, callers
+    # pass parallel vectors built from strip_diacritics(query) so RRF fusion
+    # unions hits for both forms. Handles Czech typed without diacritics.
+    if dense_vec_stripped is not None:
+        prefetches.append(Prefetch(
+            query=dense_vec_stripped, using="dense",
+            limit=DENSE_PREFETCH_LIMIT, filter=_archive_filter,
+        ))
+    if sparse_vec_stripped is not None:
+        prefetches.append(Prefetch(
+            query=SparseVector(
+                indices=sparse_vec_stripped.indices.tolist(),
+                values=sparse_vec_stripped.values.tolist()
+            ),
+            using="sparse",
+            limit=SPARSE_PREFETCH_LIMIT,
+            filter=_archive_filter,
+        ))
+    if sparse_lemma_vec_stripped is not None:
+        prefetches.append(Prefetch(
+            query=SparseVector(
+                indices=sparse_lemma_vec_stripped.indices.tolist(),
+                values=sparse_lemma_vec_stripped.values.tolist()
+            ),
+            using="sparse_lemma",
+            limit=SPARSE_PREFETCH_LIMIT,
+            filter=_archive_filter,
+        ))
 
     rrf_limit = n_results * RRF_LIMIT_MULTIPLIER
     results = client.query_points(
@@ -217,11 +248,34 @@ def search_documents(
     sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
     if VERBOSE: print(f"   ⏱ BM25 embed: {time.perf_counter()-_t:.2f}s")
 
+    # ── Diacritic-invariant streams ───────────────────────────────────────
+    # When the query has diacritics, compute parallel vectors from the
+    # stripped form and pass them as extra RRF prefetch streams.  No extra
+    # LLM expand call — we reuse the already-expanded `dense_query` and just
+    # strip it.  Sparse is cheap local CPU, so we re-run _prepare_bm25_query
+    # + lemmatize on the stripped query to pick up any stripped-form
+    # inflection rules.
+    _t = time.perf_counter()
+    dense_vec_stripped = None
+    sparse_vec_stripped = None
+    sparse_lemma_vec_stripped = None
+    query_stripped = strip_diacritics(query)
+    if query_stripped != query:
+        dense_vec_stripped = embedding_model.encode([strip_diacritics(dense_query)])[0].tolist()
+        bm25_query_stripped = _prepare_bm25_query(query_stripped)
+        bm25_lemma_query_stripped = lemmatize_text(bm25_query_stripped)
+        sparse_vec_stripped = list(sparse_model.embed([bm25_query_stripped]))[0]
+        sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
+        if VERBOSE: print(f"   ⏱ stripped embed: {time.perf_counter()-_t:.2f}s")
+
     # ── Shared retrieval core: RRF + CE rerank ────────────────────────────
     _t = time.perf_counter()
     base_candidates, ce_scores = _retrieval_core(
         query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
         apply_page_boost=True,
+        dense_vec_stripped=dense_vec_stripped,
+        sparse_vec_stripped=sparse_vec_stripped,
+        sparse_lemma_vec_stripped=sparse_lemma_vec_stripped,
     )
     if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
@@ -234,30 +288,57 @@ def search_documents(
                 match=qdrant_models.MatchAny(any=["contact_page"]),
             )
         ])
+        _contact_prefetches = [
+            Prefetch(query=dense_vec, using="dense", limit=CONTACT_PREFETCH_LIMIT,
+                     filter=contact_filter),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec.indices.tolist(),
+                    values=sparse_vec.values.tolist()
+                ),
+                using="sparse",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=contact_filter,
+            ),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_lemma_vec.indices.tolist(),
+                    values=sparse_lemma_vec.values.tolist()
+                ),
+                using="sparse_lemma",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=contact_filter,
+            ),
+        ]
+        # Diacritic-invariant streams for contact side-search
+        if dense_vec_stripped is not None:
+            _contact_prefetches.append(Prefetch(
+                query=dense_vec_stripped, using="dense",
+                limit=CONTACT_PREFETCH_LIMIT, filter=contact_filter,
+            ))
+        if sparse_vec_stripped is not None:
+            _contact_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec_stripped.indices.tolist(),
+                    values=sparse_vec_stripped.values.tolist()
+                ),
+                using="sparse",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=contact_filter,
+            ))
+        if sparse_lemma_vec_stripped is not None:
+            _contact_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_lemma_vec_stripped.indices.tolist(),
+                    values=sparse_lemma_vec_stripped.values.tolist()
+                ),
+                using="sparse_lemma",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=contact_filter,
+            ))
         contact_results = client.query_points(
             collection_name=COLLECTION_NAME,
-            prefetch=[
-                Prefetch(query=dense_vec, using="dense", limit=CONTACT_PREFETCH_LIMIT,
-                         filter=contact_filter),
-                Prefetch(
-                    query=SparseVector(
-                        indices=sparse_vec.indices.tolist(),
-                        values=sparse_vec.values.tolist()
-                    ),
-                    using="sparse",
-                    limit=CONTACT_PREFETCH_LIMIT,
-                    filter=contact_filter,
-                ),
-                Prefetch(
-                    query=SparseVector(
-                        indices=sparse_lemma_vec.indices.tolist(),
-                        values=sparse_lemma_vec.values.tolist()
-                    ),
-                    using="sparse_lemma",
-                    limit=CONTACT_PREFETCH_LIMIT,
-                    filter=contact_filter,
-                ),
-            ],
+            prefetch=_contact_prefetches,
             query=FusionQuery(fusion=Fusion.RRF),
             limit=CONTACT_RESULT_LIMIT,
             with_payload=True,
@@ -589,9 +670,26 @@ def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> lis
     sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
     if VERBOSE: print(f"   [BASELINE] BM25 embed: {time.perf_counter()-_t:.2f}s")
 
+    # Diacritic-invariant streams
+    dense_vec_stripped = None
+    sparse_vec_stripped = None
+    sparse_lemma_vec_stripped = None
+    query_stripped = strip_diacritics(query)
+    if query_stripped != query:
+        dense_vec_stripped = embedding_model.encode([query_stripped])[0].tolist()
+        bm25_query_stripped = _prepare_bm25_query(query_stripped)
+        bm25_lemma_query_stripped = lemmatize_text(bm25_query_stripped)
+        sparse_vec_stripped = list(sparse_model.embed([bm25_query_stripped]))[0]
+        sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
+
     # Shared retrieval core: RRF + CE rerank
     _t = time.perf_counter()
-    candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
+    candidates, ce_scores = _retrieval_core(
+        query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
+        dense_vec_stripped=dense_vec_stripped,
+        sparse_vec_stripped=sparse_vec_stripped,
+        sparse_lemma_vec_stripped=sparse_lemma_vec_stripped,
+    )
     if VERBOSE: print(f"   [BASELINE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
     # Sort by CE score descending, fall back to RRF rank order, then take top-N.
@@ -640,9 +738,26 @@ def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list
     sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
     if VERBOSE: print(f"   [REWRITE] BM25 embed: {time.perf_counter()-_t:.2f}s")
 
+    # Diacritic-invariant streams (strip the rewritten dense query too)
+    dense_vec_stripped = None
+    sparse_vec_stripped = None
+    sparse_lemma_vec_stripped = None
+    query_stripped = strip_diacritics(query)
+    if query_stripped != query:
+        dense_vec_stripped = embedding_model.encode([strip_diacritics(rewritten)])[0].tolist()
+        bm25_query_stripped = _prepare_bm25_query(query_stripped)
+        bm25_lemma_query_stripped = lemmatize_text(bm25_query_stripped)
+        sparse_vec_stripped = list(sparse_model.embed([bm25_query_stripped]))[0]
+        sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
+
     # Shared retrieval core: RRF + CE rerank
     _t = time.perf_counter()
-    candidates, ce_scores = _retrieval_core(query, dense_vec, sparse_vec, sparse_lemma_vec, n_results)
+    candidates, ce_scores = _retrieval_core(
+        query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
+        dense_vec_stripped=dense_vec_stripped,
+        sparse_vec_stripped=sparse_vec_stripped,
+        sparse_lemma_vec_stripped=sparse_lemma_vec_stripped,
+    )
     if VERBOSE: print(f"   [REWRITE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
     # Sort by CE score descending, take top-N. MAX_PER_SOURCE removed 2026-04-23.
