@@ -32,6 +32,7 @@ _QUANTIZATION_SEARCH = SearchParams(
 )
 from backend.intent import (
     expand_query, rewrite_query, _prepare_bm25_query, _slang_expand,
+    _slang_triggered_canonical_urls,
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_has_temporal_marker,
@@ -458,6 +459,46 @@ def search_documents(
                 all_candidates.append(pt)
                 existing_ids.add(pt.id)
         if VERBOSE: print(f"   ⏱ subject-list bypass ({_q_program!r} y{_q_year}): {len(sp_authority_ids)} rows pinned (from {len(sp_points)} pre-filter) in {time.perf_counter()-_t:.2f}s")
+
+    # ── Slang-canonical authority pin (SLANG_EXPANSION_VERSION ≥ 2) ───────
+    # When a slang trigger (e.g. "statnice") matches the query, pull its
+    # canonical parent-page chunk from Qdrant by exact URL and pin it as
+    # authority.  Rationale: Jina reranker is calibrated on formal text; a
+    # slang query like "Co jsou statnice?" produces max_CE ≈ 0.15–0.20,
+    # which is right at CE_ABS_FLOOR.  The informative parent chunk
+    # (e.g. title "Státní závěrečné zkoušky (SZZ)") sits inside RRF top-20
+    # but at CE ≈ 0.16–0.17 — the floor prunes it, leaving only a
+    # density-match chunk like "Fotogalerie ze SZZ" and the LLM refuses.
+    # Authority pin routes the canonical chunk via CE_AUTHORITY_FLOOR=0.10
+    # so it always reaches the LLM when the slang trigger fires.
+    _slang_canon_urls = _slang_triggered_canonical_urls(query)
+    if _slang_canon_urls:
+        _t = time.perf_counter()
+        _slang_pinned_new = 0
+        existing_ids = {pt.id for pt in all_candidates}
+        for canon_url in _slang_canon_urls:
+            _url_filter = qdrant_models.Filter(must=[
+                qdrant_models.FieldCondition(
+                    key="url",
+                    match=qdrant_models.MatchValue(value=canon_url),
+                )
+            ])
+            page, _off = client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=_url_filter,
+                limit=20,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for pt in page:
+                sp_authority_ids.add(pt.id)
+                if ce_scores is not None:
+                    ce_scores[pt.id] = 1.0
+                if pt.id not in existing_ids:
+                    all_candidates.append(pt)
+                    existing_ids.add(pt.id)
+                    _slang_pinned_new += 1
+        if VERBOSE: print(f"   ⏱ slang canonical pin ({len(_slang_canon_urls)} URL(s)): +{_slang_pinned_new} new chunks in {time.perf_counter()-_t:.2f}s")
 
     # ── Re-score admin/contact candidates that weren't in the core CE pool ─
     # Pinned subject-list chunks (sp_authority_ids) get a fixed high CE score

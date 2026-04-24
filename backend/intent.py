@@ -23,6 +23,7 @@ from backend.constants import (
     REWRITE_QUERY_MAX_TOKENS,
     OLLAMA_NUM_CTX,
     SLANG_EXPANSIONS,
+    SLANG_CANONICAL_URLS,
 )
 from backend.config import (
     embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
@@ -186,6 +187,24 @@ def _slang_expand(query: str) -> list[str]:
         if slang in tokens:
             extras.extend(expansion)
     return extras
+
+
+# Return canonical parent-page URLs for slang triggers matched in the query.
+# Sidecar to `_slang_expand`: same whole-word token match on the diacritic-
+# stripped query, but returns URLs from `SLANG_CANONICAL_URLS` so
+# `search_documents` can authority-pin those chunks (CE=1.0, bypasses
+# CE_ABS_FLOOR via CE_AUTHORITY_FLOOR path). Empty list when no slang
+# matches or the matched slang has no canonical URL mapped.
+def _slang_triggered_canonical_urls(query: str) -> list[str]:
+    normalized = _normalize_match_text(query)
+    tokens = set(re.split(r'\W+', normalized))
+    urls: list[str] = []
+    for slang in SLANG_EXPANSIONS:
+        if slang in tokens:
+            url = SLANG_CANONICAL_URLS.get(slang)
+            if url:
+                urls.append(url)
+    return urls
 
 
 # Append lemmatized forms of Czech words so BM25 matches more inflections
