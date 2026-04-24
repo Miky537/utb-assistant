@@ -85,6 +85,15 @@ SLANG_EXPANSION_VERSION = 1
 SLANG_EXPANSIONS = {
     'statnice': ['statni zaverecne zkousky', 'szz', 'statni', 'zaverecne', 'zkousky'],
 }
+# `deadline` anglicismus was trialed here on 2026-04-24 but reverted.
+# Rationale: the `statnice` pattern works because `statnice` alone has
+# ~zero token match in the corpus and the expansion supplies the primary
+# keywords ("státní závěrečné zkoušky"). A query like "Kdy je deadline pro
+# podání přihlášky?" already contains the primary keywords ("podání
+# přihlášky"), so adding secondary synonyms ("termin", "lhuta", "do kdy")
+# only dilutes the dense embedding toward general time-related chunks —
+# empirically the target fell OUT of the 160-candidate pool. Keep the
+# pattern reserved for triggers that expand from near-zero keyword match.
 
 # Canonical document URL → list of slang aliases to mention in the link-list
 # summary during chunking (see chunking._build_link_list_summary). Prepends
