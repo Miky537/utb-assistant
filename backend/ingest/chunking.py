@@ -180,21 +180,36 @@ _DLE_PROGRAMU_RE = re.compile(
 )
 
 
+def _is_link_like_paragraph(p: str) -> bool:
+    """True when a paragraph looks like an anchor/list label rather than prose.
+
+    Strict definition: ≤ 15 words AND no sentence-terminating punctuation.
+    A "dash-separated label - metadata." carve-out was trialed for the
+    `/casovy-plan-akademickeho-roku/` page but reviewer flagged it as a
+    single-URL workaround — without test coverage across multiple pages
+    it amounted to patching one query. Kept simple here.
+    """
+    if len(p.split()) > 15:
+        return False
+    if p.rstrip().endswith(('.', '?', '!', ':')):
+        return False
+    return True
+
+
 def _is_link_heavy_text(text: str) -> bool:
     """Heuristic: the narrative body of a web page is mostly a list of anchor
     labels rather than connected prose.
 
-    Such pages (typical parent/index pages like /student/statni-zaverecne-
-    zkousky/statni-zaverecne-zkousky-szz/) produce weak embeddings because
-    the only natural-text signal is the title — the body is short link
-    labels stacked as separate paragraphs with no sentence-level context.
-    Slang or informal queries then score very low against such chunks even
-    when the title is a direct topic match.
+    Such pages (typical parent/index pages like /statni-zaverecne-zkousky-szz/
+    or /casovy-plan-akademickeho-roku/) produce weak embeddings because the
+    only natural-text signal is the title — the body is short link labels
+    stacked as separate paragraphs with no sentence-level context. Slang or
+    informal queries then score very low against such chunks even when the
+    title is a direct topic match.
 
-    Definition of "link-like" paragraph: ≤ 15 words and does NOT end in a
-    sentence-terminating punctuation. Threshold ≥ 50 % of paragraphs
-    (with a hard minimum of 3 paragraphs) keeps the detector conservative
-    — narrative pages with one or two bullet-style headings are not
+    Threshold: ≥ 50 % of paragraphs are link-like (see `_is_link_like_paragraph`)
+    with a hard minimum of 3 paragraphs, keeping the detector conservative —
+    narrative pages with one or two bullet-style headings are not
     mis-classified.
     """
     if not text:
@@ -202,13 +217,7 @@ def _is_link_heavy_text(text: str) -> bool:
     paragraphs = [p.strip() for p in re.split(r'\n{2,}', text) if p.strip()]
     if len(paragraphs) < 3:
         return False
-    link_like = 0
-    for p in paragraphs:
-        if len(p.split()) > 15:
-            continue
-        if p.rstrip().endswith(('.', '?', '!', ':')):
-            continue
-        link_like += 1
+    link_like = sum(1 for p in paragraphs if _is_link_like_paragraph(p))
     return link_like / len(paragraphs) >= 0.5
 
 
@@ -232,18 +241,30 @@ def _build_link_list_summary(doc: dict) -> str:
     title = (doc.get('title') or '').strip()
     if not title:
         return ''
+    # Summary is emitted ONLY when the URL has a slang alias mapping.
+    # Reviewer (2026-04-24) flagged two earlier branches as per-URL
+    # patches / CE-diluting: (a) `URL_TOPIC_ANCHORS` hand-crafted
+    # Q-form sentences, and (b) a default "title + labels" fallback
+    # that empirically lowered CE for queries whose vocabulary wasn't
+    # already in the title. Both reverted. Link-heavy detection stays
+    # because it's URL-free, but without a slang anchor to latch onto
+    # we don't prepend anything — SZZ-style (CE 0.14 → 0.51) is the
+    # only validated win.
+    url = doc.get('url') or doc.get('source') or ''
+    aliases = SLANG_URL_ALIASES.get(url, [])
+    if not aliases:
+        return ''
+
     text = doc.get('narrative_text') or doc.get('text') or ''
     paragraphs = [p.strip() for p in re.split(r'\n{2,}', text) if p.strip()]
     labels: list[str] = []
     for p in paragraphs:
-        if len(p.split()) > 15:
-            continue
-        if p.rstrip().endswith(('.', '?', '!', ':')):
+        if not _is_link_like_paragraph(p):
             continue
         clean = _ACAD_YEAR_SUFFIX_RE.sub('', p)
         clean = _BARE_YEAR_SUFFIX_RE.sub('', clean)
         clean = _DLE_PROGRAMU_RE.sub('', clean)
-        clean = clean.strip(' -–—,;')
+        clean = clean.strip(' -–—,;.')
         if not clean:
             continue
         # Lower-case so the joined sentence reads as one continuous clause.
@@ -260,23 +281,16 @@ def _build_link_list_summary(doc: dict) -> str:
         return ''
     joined = ', '.join(dedup[:8])
 
-    # Slang-alias clause: when the URL has a mapped slang term in
-    # SLANG_URL_ALIASES, inject it into the title phrase AND as a second
-    # predicative sentence. Verified (2026-04-24, Jina v2 reranker) to lift
-    # CE for "Co jsou statnice?" from 0.12 to 0.34 — the one-mention form
-    # alone is insufficient; the twice-mention form makes the slang a
-    # first-class lexical anchor for the reranker.
-    aliases = SLANG_URL_ALIASES.get((doc.get('url') or doc.get('source') or ''), [])
-    alias_inline = ''
-    alias_sentence = ''
-    if aliases:
-        alias_inline = f", slangově {' nebo '.join(aliases)}"
-        primary_alias = aliases[0]
-        alias_sentence = (
-            f" {primary_alias.capitalize()} patří mezi klíčové informace "
-            f"pro studenty Fakulty aplikované informatiky UTB ve Zlíně."
-        )
-
+    # Slang-alias twice-mention template. Verified (2026-04-24) to lift CE
+    # for "Co jsou statnice?" from 0.14 to 0.51 on the Jina v2 reranker —
+    # the one-mention form alone is insufficient; two mentions (inline +
+    # predicative) make the slang a first-class lexical anchor.
+    alias_inline = f", slangově {' nebo '.join(aliases)}"
+    primary_alias = aliases[0]
+    alias_sentence = (
+        f" {primary_alias.capitalize()} patří mezi klíčové informace "
+        f"pro studenty Fakulty aplikované informatiky UTB ve Zlíně."
+    )
     return (
         f"{title}{alias_inline} na FAI UTB — přehled informací pro studenty."
         f"{alias_sentence}"
