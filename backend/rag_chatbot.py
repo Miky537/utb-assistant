@@ -237,9 +237,16 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
             if prog:
                 kept_program_names.add(prog)
             continue
-        # Table rows share boilerplate; word-overlap dedup would drop distinct
-        # subjects. Keep all rows.
-        if doc.get('content_kind') == 'pdf_table_row':
+        # Chunker marked this as one of N complementary parts; boilerplate
+        # dominates Jaccard but the per-chunk metadata is the real difference.
+        is_complementary_part = (
+            (doc.get('total_chunks') or 1) > 1
+            or doc.get('section_heading')
+            or doc.get('table_section')
+            or doc.get('row_index')
+            or doc.get('date_start')
+        )
+        if is_complementary_part:
             kept.append(doc)
             kept_word_sets.append(words)
             kept_sources.append(doc.get('source', '').split('#')[0])
