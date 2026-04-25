@@ -1,4 +1,4 @@
-"""Error → HTTP mapping with localized Czech messages for end users."""
+"""Error to HTTP mapping with localized Czech messages."""
 from fastapi import HTTPException
 
 

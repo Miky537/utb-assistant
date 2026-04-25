@@ -24,7 +24,7 @@ READINESS_PROBE_TIMEOUT = 2.0
 FIRST_TOKEN_TIMEOUT_S = float(os.getenv("CHAT_FIRST_TOKEN_TIMEOUT_S", "35"))
 INACTIVITY_TIMEOUT_S = float(os.getenv("CHAT_INACTIVITY_TIMEOUT_S", "30"))
 
-# Sentinel to signal end-of-stream from worker thread to async consumer.
+# End-of-stream sentinel from worker thread to async consumer.
 _STREAM_END = object()
 
 
@@ -33,13 +33,7 @@ _STREAM_END = object()
     dependencies=[Depends(require_api_key)],
 )
 async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse:
-    """NDJSON streaming endpoint. One JSON object per line:
-        {"type":"token","text":"..."}
-        {"type":"sources","sources":[...]}
-        {"type":"rephrasings","items":["...","..."]}   # only on ABSTAIN_SOFT path
-        {"type":"done"}
-        {"type":"error","message":"..."}
-    """
+    """NDJSON streaming endpoint; one JSON object per line."""
     rid = getattr(request.state, "rid", "-")
     try:
         history_tuples = history_to_tuples(req.history)[-MAX_HISTORY:]
@@ -50,7 +44,6 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
     loop = asyncio.get_running_loop()
 
     def producer() -> None:
-        """Run sync chat_stream in this worker thread, push events to async queue."""
         try:
             for event_type, payload in chat_stream(req.query, history_tuples):
                 loop.call_soon_threadsafe(queue.put_nowait, (event_type, payload))
@@ -97,10 +90,6 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
                         "sources": [s.model_dump() for s in docs_to_sources(payload)],
                     }) + "\n").encode()
                 elif event_type == 'rephrasings':
-                    # Best-effort enrichment from the ABSTAIN_SOFT path (LLM-
-                    # suggested alternative phrasings rendered as chips by the
-                    # frontend). Frontends that don't know this event type can
-                    # safely ignore it — protocol is forward-compatible.
                     yield (json.dumps({
                         "type": "rephrasings",
                         "items": list(payload),

@@ -2,11 +2,6 @@
 """
 Evaluate synthetic questions: does retrieval find the source chunk?
 
-For each synthetic question, run search_documents() and check if the original
-source document (that the question was generated from) appears in the results.
-This measures recall — can the system retrieve relevant content for questions
-it has never seen before?
-
 Usage:
     python eval/run_synthetic_eval.py                  # all questions
     python eval/run_synthetic_eval.py --kind web_page  # filter by content_kind
@@ -32,25 +27,22 @@ SYNTHETIC_FILE = os.path.join(os.path.dirname(__file__), "synthetic_questions.js
 
 
 def _source_matches(doc: dict, expected_url: str, expected_title: str) -> bool:
-    """Check if a retrieved doc matches the expected source (by URL or title substring)."""
+    """Check if a retrieved doc matches the expected source (URL or title substring)."""
     doc_source = str(doc.get("source", "")).lower()
     doc_url = str(doc.get("url", "")).lower()
     doc_title = str(doc.get("title", "")).lower()
 
-    # URL match — compare path portion
     if expected_url:
         expected_lower = expected_url.lower()
-        # Extract path for flexible matching
         for url_field in (doc_source, doc_url):
             if expected_lower in url_field or url_field in expected_lower:
                 return True
-            # Compare last path segments
+            # Fall back to comparing last two path segments.
             exp_path = expected_lower.rstrip("/").rsplit("/", 2)[-2:]
             doc_path = url_field.rstrip("/").rsplit("/", 2)[-2:]
             if exp_path == doc_path and exp_path != [""]:
                 return True
 
-    # Title match — substring
     if expected_title:
         expected_title_lower = expected_title.lower()
         # Use first 40 chars as key phrase (titles may be truncated)
@@ -82,7 +74,6 @@ def main():
 
     print(f"Evaluating {len(questions)} synthetic questions...\n")
 
-    # Stats per content_kind
     stats: dict[str, dict] = {}
     all_failures = []
 
@@ -101,7 +92,6 @@ def main():
 
         stats[content_kind]["total_time"] += elapsed
 
-        # Check if source appears anywhere in results
         found = any(_source_matches(doc, expected_url, expected_title) for doc in docs)
 
         if found:
@@ -155,7 +145,7 @@ def main():
         print(f"\n{'='*70}")
         print(f"FAILED QUERIES ({len(all_failures)} total)")
         print(f"{'='*70}")
-        for fail in all_failures[:80]:  # cap output
+        for fail in all_failures[:80]:
             print(f"\n  [{fail['content_kind']}] {fail['question'][:70]}")
             print(f"    Expected: {fail['expected_title'][:60]}")
             if fail["top_results"]:

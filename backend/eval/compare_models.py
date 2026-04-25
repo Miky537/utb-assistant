@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
 """
-Multi-model LLM comparison: runs paraphrase, synthetic, and faithfulness
-eval for each configured model and appends results to EVAL_RESULTS.md.
-
-All models share one Ollama endpoint (OLLAMA_TUNNEL_URL from constants.py,
-overridable via env OLLAMA_TUNNEL_URL). Retrieval (embeddings, Qdrant,
-reranker) stays constant — only the LLM model changes.
-
-Faithfulness uses a fixed judge model (OLLAMA_JUDGE_MODEL_DEFAULT) for fair
-cross-model comparison. Answers are generated with the tested model, then
-ALL answers are judged in a separate phase to minimize Ollama model swaps.
+Multi-model LLM comparison: paraphrase + synthetic + faithfulness per model,
+appended to EVAL_RESULTS.md. Retrieval is held constant; only the LLM swaps.
+Faithfulness uses one fixed judge model for fair cross-model comparison.
 
 Usage:
     python -u eval/compare_models.py                       # all models
@@ -51,12 +44,12 @@ EVAL_RESULTS_MD = os.path.join(PROJECT_DIR, "backend", "docs", "EVAL_RESULTS.md"
 # ---------------------------------------------------------------------------
 
 def _safe_name(model: str) -> str:
-    """Model name -> filesystem-safe string."""
+    """Make a model name safe for use in filenames."""
     return re.sub(r'[^a-zA-Z0-9._-]', '_', model)
 
 
 def _check_bge_api(timeout: float = 15) -> bool:
-    """Verify BGE-M3 embedding API is reachable before starting eval."""
+    """Check whether the BGE-M3 embedding API is reachable."""
     from backend.bge_client import BgeM3Embedder
     embedder = BgeM3Embedder()
     url = embedder.api_url
@@ -69,7 +62,7 @@ def _check_bge_api(timeout: float = 15) -> bool:
 
 
 def _fetch_available_models(tunnel_url: str, timeout: float = 15) -> list[str] | None:
-    """Fetch model list from Ollama /api/tags (single HTTP call)."""
+    """Return the list of models served by Ollama at tunnel_url, or None on failure."""
     import requests as _req
     base = tunnel_url.split("/api/")[0] if "/api/" in tunnel_url else tunnel_url.rstrip("/")
     tags_url = base + "/api/tags"
@@ -83,7 +76,7 @@ def _fetch_available_models(tunnel_url: str, timeout: float = 15) -> list[str] |
 
 
 def _warmup_model(tunnel_url: str, model: str, timeout: float = 120):
-    """Send a trivial request to load the model into Ollama GPU memory."""
+    """Trigger a tiny generation so Ollama loads the model into GPU memory."""
     import requests as _req
     base = tunnel_url.split("/api/")[0] if "/api/" in tunnel_url else tunnel_url.rstrip("/")
     chat_url = base + "/api/chat"
@@ -103,7 +96,7 @@ def _warmup_model(tunnel_url: str, model: str, timeout: float = 120):
 
 
 def _find_newest_log(pattern: str, after_ts: float) -> str | None:
-    """Find the newest log file matching glob pattern, created after timestamp."""
+    """Newest log under LOG_DIR matching pattern and created after after_ts, or None."""
     matches = glob.glob(os.path.join(LOG_DIR, pattern))
     candidates = [(p, os.path.getmtime(p)) for p in matches if os.path.getmtime(p) > after_ts]
     if not candidates:
@@ -112,7 +105,7 @@ def _find_newest_log(pattern: str, after_ts: float) -> str | None:
 
 
 def _run(cmd: list[str], env_override: dict, label: str) -> tuple[int, str]:
-    """Run subprocess with env overrides, print output in real time."""
+    """Run subprocess with env overrides, streaming output in real time."""
     env = os.environ.copy()
     env.update(env_override)
 
@@ -145,7 +138,7 @@ def _parse_compare_output(output: str, skip_baseline: bool = False) -> dict:
     results = {}
 
     if skip_baseline:
-        # Heuristic-only mode: "Overall        XX.X%" (single value)
+        # Heuristic-only mode prints a single "Overall  XX.X%" line per section.
         for m in re.finditer(r"COMPARISON:\s+(PARAPHRASE|SYNTHETIC).*?\n\s*Overall\s+([\d.]+)%",
                              output, re.DOTALL):
             metric = m.group(1)
@@ -156,7 +149,7 @@ def _parse_compare_output(output: str, skip_baseline: bool = False) -> dict:
                 results["synth_h"] = heur
         return results
 
-    # Full mode with baseline: "Overall  XX.X%  YY.Y%  +Z.Z%"
+    # Full mode with baseline prints "Overall  XX.X%  YY.Y%  +Z.Z%".
     blocks = re.split(r"COMPARISON:\s+", output)
     for block in blocks:
         is_para = block.startswith("PARAPHRASE")
@@ -177,7 +170,7 @@ def _parse_compare_output(output: str, skip_baseline: bool = False) -> dict:
 
 
 def _parse_faithfulness(path: str) -> dict:
-    """Read faithfulness JSON and compute stats."""
+    """Aggregate verdict counts from a faithfulness results JSON file."""
     if not os.path.exists(path):
         return {}
     with open(path, "r", encoding="utf-8") as f:
@@ -210,7 +203,7 @@ Judge: qwen3:14b (zvolen pro nejlepší porozumění češtině).
 
 
 def _append_eval_row(model: str, results: dict, log_path: str | None):
-    """Append a result row to the Model comparison section in EVAL_RESULTS.md."""
+    """Append one row to the Model comparison section of EVAL_RESULTS.md."""
     date = time.strftime("%Y-%m-%d")
     para_h = f"{results['para_h']:.1f}" if "para_h" in results else "—"
     para_b = f"{results['para_b']:.1f}" if "para_b" in results else "—"
@@ -259,7 +252,7 @@ def _append_eval_row(model: str, results: dict, log_path: str | None):
 # ---------------------------------------------------------------------------
 
 def run_baseline_once(tunnel_url: str) -> dict:
-    """Run baseline eval once (LLM-independent). Returns cached Para(B)/Synth(B)."""
+    """Run baseline eval once. Returns cached Para(B)/Synth(B) for reuse across models."""
     print(f"\n{'='*60}")
     print(f"  BASELINE (LLM-independent, run once)")
     print(f"{'='*60}")
@@ -269,7 +262,7 @@ def run_baseline_once(tunnel_url: str) -> dict:
         print("  Start the BGE server and retry.")
         sys.exit(1)
 
-    # Use any model — baseline doesn't call LLM. Pick the first available.
+    # Baseline path doesn't call the LLM, so any model name works for env.
     env = {
         "OLLAMA_URL": tunnel_url,
         "OLLAMA_MODEL": OLLAMA_COMPARE_MODELS[0],
@@ -301,7 +294,7 @@ def run_baseline_once(tunnel_url: str) -> dict:
 
 def run_model(model: str, tunnel_url: str, judge_model: str,
               skip_faith: bool = False, faith_batch: int = 50) -> dict:
-    """Run full eval suite for one model. Returns aggregated results."""
+    """Run paraphrase + synthetic + faithfulness for one model."""
     safe = _safe_name(model)
     env = {
         "OLLAMA_URL": tunnel_url,
@@ -309,15 +302,13 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
     }
     results = {}
 
-    # ── 0. BGE health check ────────────────────────────────────────────
     if not _check_bge_api():
-        print(f"  SKIPPING {model} — BGE-M3 API not reachable (would fall back to local CPU)")
+        # Skip rather than silently fall back to local CPU embedding.
+        print(f"  SKIPPING {model} — BGE-M3 API not reachable")
         return {"skipped": True, "reason": "bge_api_down"}
 
-    # ── 1. Warmup ────────────────────────────────────────────────────────
     _warmup_model(tunnel_url, model)
 
-    # ── 2. Paraphrase + Synthetic (heuristic only, baseline already cached) ─
     ts_before = time.time()
     rc, output = _run(
         [sys.executable, "-u", "backend/eval/compare_variants.py", "--log", "--skip-baseline"],
@@ -334,7 +325,7 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
     if not parsed and rc != 0:
         print(f"  ERROR: No results parsed from compare_variants.py")
 
-    # Rename log to include model name
+    # Rename the log produced by compare_variants.py so it carries the model name.
     compare_log = _find_newest_log("compare_*.log", ts_before)
     if compare_log:
         dirname = os.path.dirname(compare_log)
@@ -343,7 +334,6 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
         os.rename(compare_log, new_name)
         compare_log = new_name
 
-    # ── 3. Faithfulness (two-phase: answer with tested model, judge with fixed model)
     if not skip_faith:
         faith_env = {
             "OLLAMA_URL": tunnel_url,
@@ -352,18 +342,16 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
             "OLLAMA_JUDGE_URL": tunnel_url,
         }
 
-        # Backup existing faithfulness results
+        # Back up the shared faithfulness results so other runs aren't disturbed.
         faith_backup = None
         if os.path.exists(FAITH_FILE):
             faith_backup = FAITH_FILE + f".backup_{safe}"
             shutil.copy2(FAITH_FILE, faith_backup)
 
         try:
-            # Start fresh for this model
             if os.path.exists(FAITH_FILE):
                 os.remove(FAITH_FILE)
 
-            # Run in auto-continuing batches until done
             batch_num = 0
             while True:
                 batch_num += 1
@@ -378,7 +366,6 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
                     print(f"  WARNING: faithfulness batch failed (rc={rc})")
                     break
 
-            # Save model-specific results
             faith_model_path = os.path.join(EVAL_DIR, f"faithfulness_results_{safe}.json")
             if os.path.exists(FAITH_FILE):
                 shutil.copy2(FAITH_FILE, faith_model_path)
@@ -387,13 +374,11 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
             results.update(faith_stats)
 
         finally:
-            # Always restore original faithfulness results
             if os.path.exists(FAITH_FILE):
                 os.remove(FAITH_FILE)
             if faith_backup and os.path.exists(faith_backup):
                 shutil.move(faith_backup, FAITH_FILE)
 
-    # ── 4. Record in EVAL_RESULTS.md ─────────────────────────────────────
     _append_eval_row(model, results, compare_log)
 
     return results
@@ -404,7 +389,7 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
 # ---------------------------------------------------------------------------
 
 def print_summary(all_results: dict[str, dict], baseline: dict):
-    """Print final comparison table across all models."""
+    """Print the final cross-model comparison table."""
     print(f"\n\n{'='*70}")
     print(f"  FINAL MODEL COMPARISON SUMMARY")
     print(f"  Judge: {OLLAMA_JUDGE_MODEL_DEFAULT}")
@@ -448,13 +433,11 @@ def main():
                         help="Print plan without running")
     args = parser.parse_args()
 
-    # Resolve tunnel URL: env override > constants.py
     tunnel_url = os.getenv("OLLAMA_TUNNEL_URL", OLLAMA_TUNNEL_URL)
     if not tunnel_url:
         print("ERROR: OLLAMA_TUNNEL_URL not set (constants.py or env var).")
         sys.exit(1)
 
-    # Normalize URL — ensure /api/generate suffix
     if "/api/" not in tunnel_url:
         tunnel_url = tunnel_url.rstrip("/") + "/api/generate"
 
@@ -469,7 +452,6 @@ def main():
             sys.exit(1)
         models = [args.only]
 
-    # ── Plan ─────────────────────────────────────────────────────────────
     print(f"\n  Tunnel:  {tunnel_url}")
     print(f"  Judge:   {judge_model}")
     print(f"  Models:  {len(models)} — {models}")
@@ -480,7 +462,6 @@ def main():
         print(f"  Faithfulness: ~330q in batches of {args.faith_batch}")
         print(f"  Two-phase: all answers first, then all judging (2 model swaps per model)")
 
-    # ── Health check — single /api/tags call ─────────────────────────────
     print(f"\n  Checking tunnel + models...", flush=True)
     available = _fetch_available_models(tunnel_url)
     if available is None:
@@ -500,11 +481,9 @@ def main():
 
     os.makedirs(LOG_DIR, exist_ok=True)
 
-    # ── Baseline (once) ──────────────────────────────────────────────────
     t_total = time.time()
     baseline = run_baseline_once(tunnel_url)
 
-    # ── Per-model evals ──────────────────────────────────────────────────
     all_results = {}
 
     for i, model in enumerate(models, 1):
@@ -516,7 +495,6 @@ def main():
         results = run_model(model, tunnel_url, judge_model,
                             skip_faith=args.skip_faith,
                             faith_batch=args.faith_batch)
-        # Merge cached baseline
         results.update(baseline)
         elapsed = time.time() - t_model
         print(f"\n  [{model}] done in {elapsed/60:.1f} min")

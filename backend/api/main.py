@@ -1,6 +1,4 @@
-"""FastAPI entry point. Run with:
-    uvicorn backend.api.main:app --host 127.0.0.1 --port 8080
-"""
+"""FastAPI entry point: `uvicorn backend.api.main:app`."""
 import asyncio
 import hashlib
 import logging
@@ -34,10 +32,7 @@ logger = logging.getLogger("fai_chat_api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Full-pipeline warmup runs in the background. /healthz answers immediately;
-    the first real /chat tolerates the cold TTFT (qwen3:14b cold-load ~70 s).
-    Blocking the lifespan on warmup used to trip systemd / start_services.sh
-    health-check timeouts (~140 s startup vs. 120 s probe window)."""
+    """Background warmup; lifespan must not block past systemd's 120s probe."""
     app.state.warmup_done = False
 
     async def _warmup() -> None:
@@ -47,11 +42,8 @@ async def lifespan(app: FastAPI):
             t0 = time.perf_counter()
 
             def _run() -> tuple[float | None, int]:
-                # Pre-warm the /api/generate path (expand_query + rewrite_query)
-                # before the first /chat. Without this the first real user
-                # query pays an Ollama KV cache reallocation when intent.py
-                # calls /api/generate for the first time, even though the chat
-                # path itself was warm. See 2026-04-22 KV cache fix.
+                # Pre-warm the /api/generate path so intent.py's first call
+                # doesn't trigger an Ollama KV cache reallocation.
                 expand_query("FAI přijímací řízení")
                 rewrite_query("FAI přijímací řízení")
 

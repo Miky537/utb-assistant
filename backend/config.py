@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-Shared configuration, model initialization, and utility functions for the RAG chatbot.
-All other modules import shared state from here to avoid circular dependencies.
-"""
+"""Shared config, model init, and utilities for the RAG chatbot."""
 
 import functools
 import json
@@ -16,12 +13,11 @@ import warnings
 from pathlib import Path
 from typing import NamedTuple
 
-# Fix Windows console encoding for emoji/Unicode output
+# Fix Windows console encoding for Unicode output
 if sys.platform == "win32" and sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-# Suppress noisy warnings from model internals
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 warnings.filterwarnings("ignore", message=".*torch_dtype.*")
 warnings.filterwarnings("ignore", message=".*flash_attn.*")
@@ -50,8 +46,7 @@ except ImportError:
     _SIMPLEMMA_AVAILABLE = False
 
 # =============================================================================
-# CONFIGURATION CONSTANTS
-# Defaults live in constants.py; env vars override at runtime.
+# CONFIGURATION CONSTANTS — defaults from constants.py, env vars override
 # =============================================================================
 
 from backend.constants import (
@@ -114,7 +109,7 @@ MAX_CONTEXT_CHARS      = int(os.getenv("MAX_CONTEXT_CHARS", str(_DEF_MAX_CTX_CHA
 # =============================================================================
 
 class _SearchResults(list):
-    """list subclass that carries an extra max_ce_score attribute."""
+    """list subclass with a max_ce_score attribute."""
     max_ce_score: float | None = None
 
 
@@ -128,10 +123,8 @@ class _AuthorityPoint(NamedTuple):
 # MUTABLE GLOBAL STATE (populated during init)
 # =============================================================================
 
-# Study programme names discovered from DB at startup.
-_FAI_PROGRAMS: list[str] = []
+_FAI_PROGRAMS: list[str] = []  # study programme names, loaded from DB at startup
 
-# Authority page cache — populated once at startup.
 _AUTHORITY_CACHE_FILE = Path(__file__).parent / ".authority_cache.json"
 _CACHED_STUDY_OFFICE_POINTS:      list[_AuthorityPoint] = []
 _CACHED_ADMISSIONS_POINTS:        list[_AuthorityPoint] = []
@@ -144,30 +137,30 @@ _CACHED_STUDY_RULES_POINTS:       list[_AuthorityPoint] = []
 # SHARED UTILITY FUNCTIONS
 # =============================================================================
 
-# Strip diacritics and lowercase for fuzzy matching
 @functools.lru_cache(maxsize=65536)
 def _normalize_match_text(text: str) -> str:
+    """Strip diacritics and lowercase for fuzzy matching."""
     normalized = unicodedata.normalize('NFKD', text or '')
     normalized = ''.join(ch for ch in normalized if not unicodedata.combining(ch))
     return normalized.lower()
 
 
-# Check if any of the needle substrings appear in the normalized query
 def _query_has_any(query: str, needles: tuple[str, ...]) -> bool:
+    """True if any needle appears in the normalized query."""
     normalized = _normalize_match_text(query)
     return any(needle in normalized for needle in needles)
 
 
-# Build a combined normalized string from url+source+title for matching
 def _payload_locator(payload: dict) -> str:
+    """Combined normalized url+source+title string for matching."""
     return ' '.join(
         _normalize_match_text(str(payload.get(key, '')))
         for key in ('url', 'source', 'title')
     )
 
 
-# Merge multiple point lists, keeping only the first occurrence of each ID
 def _merge_unique_points(*point_lists: list) -> list:
+    """Merge point lists keeping first occurrence of each ID."""
     merged = []
     seen_ids = set()
     for point_list in point_lists:
@@ -185,7 +178,7 @@ def _merge_unique_points(*point_lists: list) -> list:
 # =============================================================================
 
 def _resolve_hf_snapshot(model_name: str) -> str:
-    """Return a local Hugging Face snapshot path when the model is already cached."""
+    """Return local HF snapshot path if the model is cached, else the name itself."""
     hub_dir = Path(os.getenv("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"
     repo_dir = hub_dir / f"models--{model_name.replace('/', '--')}"
 
@@ -209,7 +202,7 @@ def _resolve_hf_snapshot(model_name: str) -> str:
 
 
 def _select_embedding_device() -> tuple[str, str]:
-    """Prefer CUDA when PyTorch supports it; otherwise fall back to CPU."""
+    """Prefer CUDA when available, fall back to CPU."""
     forced_device = os.getenv("EMBEDDING_DEVICE", "").strip().lower()
     torch_cuda_version = getattr(getattr(torch, "version", None), "cuda", None) if torch else None
 
@@ -276,12 +269,7 @@ if not QDRANT_URL:
     print("   Spusťte: docker compose up -d qdrant")
     print("   Nebo nastavte QDRANT_URL v .env souboru.")
     sys.exit(1)
-# Bumped from default 5s — under parallel eval load (--workers 8) the
-# fused-RRF query_points calls (3-4 prefetches each, served sequentially
-# by Qdrant) occasionally exceed the 5s window on contact side-search
-# from multiple in-flight requests. update_pipeline.py uses 300s for the
-# same reason. 30s is a generous ceiling for production single-user load
-# (typical /chat is < 2s) and a working buffer for parallel eval.
+# Qdrant default timeout 5s, bumped to 30s for parallel eval (--workers 8).
 client = QdrantClient(url=QDRANT_URL, timeout=30)
 print(f"   Režim: server ({QDRANT_URL})")
 total_chunks = client.count(collection_name=COLLECTION_NAME).count

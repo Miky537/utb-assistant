@@ -1,4 +1,4 @@
-"""X-API-Key dependency. Caddy injects the header via `header_up`; frontend never sees it."""
+"""X-API-Key dependency; Caddy injects the header so the frontend never sees it."""
 import hmac
 import os
 

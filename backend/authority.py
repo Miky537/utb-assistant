@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-Authority cache, payload helpers, ranking, and candidate loading for the RAG chatbot.
-Handles detection of authoritative pages, cache building, and the main candidate sort key.
-"""
+"""Authority cache, payload helpers, and candidate-loading utilities."""
 
 import hashlib
 import json
@@ -33,11 +30,6 @@ from backend.intent import (
 )
 
 
-# =============================================================================
-# PAYLOAD HELPER FUNCTIONS
-# =============================================================================
-
-# Get the programme name from payload (or extract it from the title)
 def _payload_program(payload: dict) -> str:
     return payload.get('program') or _extract_program(payload.get('title', ''))
 
@@ -49,12 +41,10 @@ _ADMIN_QUERY_STOPWORDS = frozenset({
 })
 
 
-# Split normalized text into tokens longer than 2 chars
 def _match_tokens(normalized_text: str) -> list[str]:
     return [t for t in re.split(r'\W+', normalized_text) if len(t) > 2]
 
 
-# Count how many query tokens have a fuzzy prefix match in the text
 def _query_overlap_score(query: str, text: str) -> int:
     q_norm = _normalize_match_text(query)
     t_norm = _normalize_match_text(text)
@@ -79,7 +69,6 @@ def _query_overlap_score(query: str, text: str) -> int:
     return score
 
 
-# True if the chunk comes from a proper web page (not a post or PDF)
 def _payload_is_quality_web_page(payload: dict) -> bool:
     return (
         payload.get('source_type') == 'web'
@@ -88,7 +77,6 @@ def _payload_is_quality_web_page(payload: dict) -> bool:
     )
 
 
-# Check if the chunk belongs to the given study programme
 def _payload_matches_program(payload: dict, q_program: str) -> bool:
     return (
         bool(q_program) and
@@ -99,7 +87,6 @@ def _payload_matches_program(payload: dict, q_program: str) -> bool:
 _ORG_PAGE_CATEGORIES = frozenset({'faculty_organs', 'staff'})
 
 
-# Extract the academic year start from the chunk (for freshness sorting)
 def _payload_year_start(payload: dict) -> int:
     chunk_year = payload.get('chunk_year_start')
     if chunk_year:
@@ -130,7 +117,6 @@ def _payload_year_start(payload: dict) -> int:
     return int(match.group(1)) if match else 0
 
 
-# Check if the chunk text mentions the requested degree level (Bc./Mgr./Ph.D.)
 def _payload_matches_degree_level(payload: dict, degree_level: str) -> bool:
     if not degree_level:
         return True
@@ -170,7 +156,6 @@ def _payload_matches_degree_level(payload: dict, degree_level: str) -> bool:
     return any(marker in haystack for marker in markers.get(degree_level, ()))
 
 
-# Check if the chunk mentions the requested study year (e.g. "2. ročník")
 def _payload_matches_study_year(payload: dict, study_year: int) -> bool:
     if not study_year:
         return True
@@ -184,7 +169,6 @@ def _payload_matches_study_year(payload: dict, study_year: int) -> bool:
     )
 
 
-# Detect study form from chunk text: 'combined', 'full_time', or ''
 def _payload_study_form(payload: dict) -> str:
     haystack = ' '.join((
         _payload_locator(payload),
@@ -198,7 +182,6 @@ def _payload_study_form(payload: dict) -> str:
     return ''
 
 
-# Penalize chunks that don't match the requested study form
 def _payload_study_form_penalty(payload: dict, query: str) -> int:
     requested_form = _query_study_form(query)
     payload_form = _payload_study_form(payload)
@@ -213,7 +196,6 @@ def _payload_study_form_penalty(payload: dict, query: str) -> int:
     return 0
 
 
-# Penalize PDF pages far from the expected page for the study year
 def _payload_page_distance_penalty(payload: dict, study_year: int) -> int:
     if not study_year or payload.get('source_type') != 'pdf':
         return 0
@@ -226,10 +208,6 @@ def _payload_page_distance_penalty(payload: dict, study_year: int) -> int:
     return abs(page_number - study_year)
 
 
-# =============================================================================
-# AUTHORITATIVE PAGE PREDICATES
-# =============================================================================
-
 _STUDY_OFFICE_AUTHORITY_PATHS = (
     '/studium/studijni-oddeleni/uredni-hodiny/',
     '/studium/studijni-oddeleni/kontakty/',
@@ -238,7 +216,6 @@ _STUDY_OFFICE_AUTHORITY_PATHS = (
 )
 
 
-# True if this chunk is from a known study office page on the FAI website
 def _is_authoritative_study_office_page(payload: dict) -> bool:
     if payload.get('source_type') != 'web':
         return False
@@ -246,14 +223,12 @@ def _is_authoritative_study_office_page(payload: dict) -> bool:
     return any(path in locator for path in _STUDY_OFFICE_AUTHORITY_PATHS)
 
 
-# True if this chunk is from the admissions section of the website
 def _is_authoritative_admissions_page(payload: dict) -> bool:
     if payload.get('source_type') != 'web':
         return False
     return '/studium/prijimaci-rizeni/' in _payload_locator(payload)
 
 
-# True if this is a temporary notice about study office closures/changes
 def _is_temporary_study_office_notice(payload: dict) -> bool:
     if payload.get('post_type') != 'post':
         return False
@@ -277,7 +252,6 @@ def _is_temporary_study_office_notice(payload: dict) -> bool:
     ))
 
 
-# True if this chunk contains the main study office contact info (email, head)
 def _is_primary_study_office_contact_chunk(payload: dict) -> bool:
     text = _normalize_match_text(payload.get('text', ''))
     return (
@@ -289,7 +263,6 @@ def _is_primary_study_office_contact_chunk(payload: dict) -> bool:
 _STUDY_RULES_DOC_IDS = ('mdocs_28619', 'mdocs_24604', 'mdocs_24197', 'mdocs_34002', 'mdocs_28108')
 
 
-# True if this chunk comes from a known study-rules document
 def _is_study_rules_chunk(payload: dict) -> bool:
     if payload.get('source_type') != 'pdf':
         return False
@@ -297,11 +270,6 @@ def _is_study_rules_chunk(payload: dict) -> bool:
     return any(doc_id in source for doc_id in _STUDY_RULES_DOC_IDS)
 
 
-# =============================================================================
-# AUTHORITY CACHE BUILDING
-# =============================================================================
-
-# Hash all point IDs in the collection to detect if the DB has changed
 def _collection_fingerprint() -> str:
     all_ids: list[str] = []
     offset = None
@@ -321,14 +289,13 @@ def _collection_fingerprint() -> str:
     return hashlib.md5(','.join(all_ids).encode()).hexdigest()
 
 
-# Scroll through all chunks and sort them into authority category lists
 def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, list, list]:
     study_office: list[_AuthorityPoint] = []
     admissions:   list[_AuthorityPoint] = []
     program:      list[_AuthorityPoint] = []
     calendar:     list[_AuthorityPoint] = []
     study_rules:  list[_AuthorityPoint] = []
-    canonical_programs: set[str] = set()  # from scrape_programs.py (study_program chunks)
+    canonical_programs: set[str] = set()
 
     print("   Indexing authority pages (first run or DB updated, please wait)...")
     _pdf_by_source: dict[str, list[_AuthorityPoint]] = {}
@@ -374,7 +341,8 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
             break
         offset = next_offset
 
-    # Extend calendar with all chunks from the same source PDFs
+    # Pull in every chunk from any PDF that already contributed a calendar
+    # entry, so per-page chunks travel together with the calendar event.
     cal_ids = {pt.id for pt in calendar}
     cal_base_sources = {pt.payload.get('source', '').split('#')[0] for pt in calendar}
     for src, entries in _pdf_by_source.items():
@@ -407,7 +375,6 @@ def _build_authority_cache(fingerprint: str) -> tuple[list, list, list, list, li
     return study_office, admissions, program, calendar, study_rules, programs_list
 
 
-# Load authority cache from disk if valid, otherwise rebuild it
 def _init_authority_cache() -> tuple[list, list, list, list, list, list]:
     fingerprint = _collection_fingerprint()
 

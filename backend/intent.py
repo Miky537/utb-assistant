@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-Query intent detection for the RAG chatbot.
-All _query_* functions that analyze what the user is asking about.
-"""
+"""Query intent detection: classification, expansion, BM25 normalization."""
 
 import functools
 import json
@@ -34,15 +31,9 @@ from backend.config import (
 from backend.ingest.text_utils import strip_diacritics
 
 
-# =============================================================================
-# QUERY EXPANSION & BM25 NORMALIZATION
-# =============================================================================
-
-# Ask the LLM for 3-5 Czech synonyms to enrich the dense embedding query.
-# Split design: the inner `_ok` function raises on any failure so lru_cache
-# won't memoize failures — otherwise a single transient Ollama timeout would
-# poison the cache with a raw-query fallback for the lifetime of the process,
-# silently degrading retrieval. (Caught in the 2026-04-22 drift incident.)
+# Inner `_ok` raises on any failure so lru_cache never memoizes a fallback —
+# one transient Ollama timeout would otherwise poison the cache for the
+# lifetime of the process.
 @functools.lru_cache(maxsize=64)
 def _expand_query_ok(query: str) -> str:
     prompt = (
@@ -66,12 +57,11 @@ def _expand_query_ok(query: str) -> str:
                 "num_predict": EXPAND_QUERY_MAX_TOKENS,
                 "stop": ["\n", "Dotaz:"],
                 # Must match /chat num_ctx — different values force Ollama to
-                # reallocate the model's KV cache (tens of s latency spike).
+                # reallocate the KV cache (tens of seconds of latency).
                 "num_ctx": OLLAMA_NUM_CTX,
             },
-            # Keep the model resident so subsequent /chat doesn't pay cold reload (~30 s for qwen3:14b).
-            # Without this, any /api/generate call resets Ollama's keep-alive to its default (5 min),
-            # the model unloads during idle gaps, and the next call silently times out.
+            # keep_alive=-1: any /api/generate call otherwise resets Ollama's
+            # keep_alive to 5 min, the model unloads, and the next call hangs.
             "keep_alive": -1,
         },
         timeout=EXPAND_QUERY_TIMEOUT,
@@ -100,8 +90,7 @@ def expand_query(query: str) -> str:
         return query
 
 
-# Rewrite informal/short query into a precise retrieval query via LLM.
-# Same split-design as expand_query — failures are NOT memoized.
+# Same split design as _expand_query_ok — failures are not memoized.
 @functools.lru_cache(maxsize=64)
 def _rewrite_query_ok(query: str) -> str:
     prompt = (
@@ -127,7 +116,7 @@ def _rewrite_query_ok(query: str) -> str:
                 "temperature": 0.1,
                 "num_predict": REWRITE_QUERY_MAX_TOKENS,
                 "stop": ["\n", "Vstup:"],
-                "num_ctx": OLLAMA_NUM_CTX,  # see expand_query — KV cache consistency
+                "num_ctx": OLLAMA_NUM_CTX,
             },
             "keep_alive": -1,
         },
@@ -141,7 +130,7 @@ def _rewrite_query_ok(query: str) -> str:
 
 
 def rewrite_query(query: str) -> str:
-    """Rewrite a student query into a precise, formal search query for retrieval."""
+    """Rewrite a student query into a precise formal retrieval query."""
     try:
         return _rewrite_query_ok(query)
     except Exception as e:
@@ -150,7 +139,7 @@ def rewrite_query(query: str) -> str:
         return query
 
 
-# Inflected Czech forms → nominative, appended to BM25 query so both forms match
+# Inflected Czech forms → nominative, appended to BM25 query so both forms match.
 _CZECH_NORM: dict[str, str] = {
     'bakalářského': 'bakalářský', 'bakalářskému': 'bakalářský',
     'bakalářskou': 'bakalářský', 'bakalářském': 'bakalářský',
@@ -175,12 +164,10 @@ _ORDINAL_LEMMA_TO_DIGIT = {
 }
 
 
-# Tokens that mark `studijni` as the adjective ("studijní program", etc.)
-# rather than the noun shorthand ("Kde je studijní" → studijní oddělení).
-# When any of these co-occurs in the query, the slang expansion for
-# `studijni` is suppressed — otherwise the expansion would inject
-# "studijni oddeleni" into queries that legitimately ask about study
-# programmes / plans, polluting both BM25 extras and the dense embedding.
+# When any of these co-occurs with `studijni`, treat it as the adjective
+# ("studijní program") rather than shorthand for "studijní oddělení", and
+# suppress the slang expansion that would inject "studijni oddeleni" into
+# queries actually about study programmes.
 _STUDIJNI_ADJECTIVE_GUARDS = frozenset({
     'program', 'plan', 'plany', 'povinnosti',
     'skupina', 'skupiny', 'obor', 'obory',
@@ -189,27 +176,15 @@ _STUDIJNI_ADJECTIVE_GUARDS = frozenset({
 
 
 def _meaningful_token_count(query: str) -> int:
-    """Count tokens in `query` that aren't Czech stopwords.
-
-    Used to decide whether the query is short enough that h1_query_expansion
-    (an LLM synonym call) is worth the latency. The previous gate used
-    `len(query.split())` which counted function words and adverbs equally,
-    so a 3-word query like "Kdo je děkan?" triggered expansion but
-    "Kdo je teď děkan?" — same intent, one filler token added — fell off
-    the gate and lost the synonyms that surface the canonical contact
-    page over historical PDFs (2026-04-25 dean-query bug).
-    """
+    """Count tokens in `query` that aren't Czech stopwords."""
     if not query:
         return 0
     tokens = re.split(r'\W+', query.lower())
     return sum(1 for t in tokens if t and t not in CZECH_STOPWORDS)
 
 
-# Expand common Czech student slang into canonical multi-word terms.
-# Triggered by the presence of a slang word as a standalone token in the
-# diacritic-stripped query; expansion terms are appended to BM25 extras AND
-# concatenated to the dense-embedding query so both retrieval paths see the
-# canonical form. Empty list when no slang matches (no-op for typical queries).
+# Triggered by a slang word as a standalone token in the diacritic-stripped
+# query; result feeds both BM25 extras and the dense embedding query.
 def _slang_expand(query: str) -> list[str]:
     normalized = _normalize_match_text(query)
     tokens = set(re.split(r'\W+', normalized))
@@ -223,7 +198,6 @@ def _slang_expand(query: str) -> list[str]:
     return extras
 
 
-# Append lemmatized forms of Czech words so BM25 matches more inflections
 def _prepare_bm25_query(query: str) -> str:
     q_lower = query.lower()
     extra = []
@@ -268,7 +242,7 @@ def _prepare_bm25_query(query: str) -> str:
         extra.extend(['zadost', 'formular', 'protokol', 'postup', 'studijni oddeleni'])
     # Slang expansion (statnice, diplomka, stipko, ...)
     extra.extend(_slang_expand(query))
-    # Academic calendar: PDF text uses ZS/LS abbreviations
+    # PDF calendar text uses ZS/LS abbreviations.
     if 'zimni' in normalized or 'zimniho' in normalized:
         extra.extend(['ZS', 'zimni semestr'])
     if 'letni' in normalized or 'letniho' in normalized:
@@ -278,11 +252,6 @@ def _prepare_bm25_query(query: str) -> str:
     return (query + ' ' + ' '.join(extra)).strip() if extra else query
 
 
-# =============================================================================
-# STRING MATCHING HELPERS
-# =============================================================================
-
-# Compute edit distance between two strings (used for fuzzy matching)
 def _levenshtein(a: str, b: str) -> int:
     if len(a) < len(b):
         return _levenshtein(b, a)
@@ -293,15 +262,14 @@ def _levenshtein(a: str, b: str) -> int:
         curr = [i + 1]
         for j, cb in enumerate(b):
             curr.append(min(
-                prev[j + 1] + 1,       # deletion
-                curr[j] + 1,            # insertion
-                prev[j] + (ca != cb),   # substitution
+                prev[j + 1] + 1,
+                curr[j] + 1,
+                prev[j] + (ca != cb),
             ))
         prev = curr
     return prev[-1]
 
 
-# Check if two tokens share a similar prefix (tolerance of 1 edit)
 def _prefix_match_fuzzy(a: str, b: str) -> bool:
     if len(a) < 4 or len(b) < 4:
         return False
@@ -312,16 +280,8 @@ def _prefix_match_fuzzy(a: str, b: str) -> bool:
     return False
 
 
-# =============================================================================
-# PROGRAMME DETECTION
-# =============================================================================
-
-# Common FAI study-program acronyms used by students in chat queries.
-# Maps a normalized acronym → substring that matches the canonical program name
-# in `_FAI_PROGRAMS`. The substring must match BOTH the standalone Bc. program
-# (e.g. "Softwarové inženýrství") and the Mgr. specialization
-# (e.g. "Informační technologie — Softwarové inženýrství") — substring search
-# in `_query_program` does the rest.
+# Acronym → substring that matches both the Bc. program and the Mgr.
+# specialization in `_FAI_PROGRAMS` (substring search in `_query_program`).
 _PROGRAM_ACRONYMS = {
     'swi': 'softwarove inzenyrstvi',
     'si':  'softwarove inzenyrstvi',
@@ -334,7 +294,6 @@ _PROGRAM_ACRONYMS = {
 }
 
 
-# Filter out generic metadata strings that look like program names but aren't
 def _is_noisy_program_name(raw: str) -> bool:
     normalized = _normalize_match_text(raw)
     return any(token in normalized for token in (
@@ -350,7 +309,6 @@ def _is_noisy_program_name(raw: str) -> bool:
     ))
 
 
-# Extract the programme name from a document title like "Studijní program: XY | ..."
 def _extract_program(title: str) -> str:
     if "Studijní program:" in title:
         return title.split("Studijní program:")[1].split("|")[0].strip()[:60]
@@ -358,20 +316,12 @@ def _extract_program(title: str) -> str:
 
 
 @functools.lru_cache(maxsize=1024)
-# Find which FAI study programme the user is asking about (fuzzy token matching)
 def _query_program(query: str) -> str:
     q_tokens = {t for t in re.split(r'\W+', _normalize_match_text(query)) if t}
 
-    # Acronym fast-path: students routinely write "SWI", "IT", "KB" etc. instead
-    # of full Czech program names. The fuzzy token loop below skips short tokens
-    # (`len(qt) > 2`) and prefix-matches on `[:6]`, neither of which can connect
-    # a 2-3 char acronym to its multi-word program. If any acronym appears as a
-    # standalone token in the query, return the SHORTEST matching program — that
-    # name is then a substring of every more-specific variant (e.g. acronym SWI
-    # returns "Softwarové inženýrství" which is contained in both the Bc. program
-    # and the Mgr. "Informační technologie — Softwarové inženýrství" specialization).
-    # Downstream callers that substring-match on the result therefore catch every
-    # variant of the program family.
+    # Acronym fast-path. Return the SHORTEST matching program so downstream
+    # substring matches catch every variant of the program family — the
+    # fuzzy loop below can't connect 2-3 char acronyms to multi-word names.
     for tok in q_tokens:
         if tok in _PROGRAM_ACRONYMS:
             needle = _PROGRAM_ACRONYMS[tok]
@@ -403,12 +353,7 @@ def _query_program(query: str) -> str:
     return best_program if best_score[0] >= 0.6 or best_score[1] >= 2 else ""
 
 
-# =============================================================================
-# STUDY YEAR & DEGREE LEVEL DETECTION
-# =============================================================================
-
 @functools.lru_cache(maxsize=32)
-# Detect which study year (1-6) the query mentions, or 0 if none
 def _query_study_year(query: str) -> int:
     normalized = _normalize_match_text(query)
     match = re.search(r'\b([1-6])\.?\s*roc', normalized)
@@ -430,7 +375,6 @@ def _query_study_year(query: str) -> int:
 
 
 @functools.lru_cache(maxsize=32)
-# Detect degree level from query: 'bachelors', 'masters', 'doctoral', or ''
 def _query_degree_level(query: str) -> str:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in ('magister', 'magist', 'navazujic', 'navaz')):
@@ -442,7 +386,6 @@ def _query_degree_level(query: str) -> str:
     return ''
 
 
-# Detect study form: 'combined', 'full_time', or ''
 def _query_study_form(query: str) -> str:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in ('kombinovan', 'kombi', 'combined', 'part-time', 'part time')):
@@ -452,14 +395,9 @@ def _query_study_form(query: str) -> str:
     return ''
 
 
-# =============================================================================
-# SUBJECT / TABLE DETECTION
-# =============================================================================
-
 @functools.lru_cache(maxsize=32)
-# True if the user is asking for a list of subjects in a study plan
 def _query_asks_subject_list(query: str) -> bool:
-    # "zápis předmětů" is enrollment, not a subject-list query
+    # "zápis předmětů" is enrollment, not a subject-list query.
     if _query_has_any(query, ('zapis predm', 'predzapis predm', 'zapis do predm')):
         return False
     if _query_has_any(query, (
@@ -480,10 +418,8 @@ def _query_asks_subject_list(query: str) -> bool:
     )
 
 
-# Temporal markers — query mentioning any of these is asking about a SPECIFIC
-# time period (holidays, summer, weekend, ad-hoc), so we should NOT down-weight
-# news-type chunks. Without a marker, the user wants the evergreen/canonical
-# answer (regular office hours, standing rules), so prefer static pages.
+# A query with any of these asks about a specific time period; news-type
+# chunks shouldn't be down-weighted. Without a marker, prefer evergreen pages.
 _TEMPORAL_MARKERS = (
     'prazdnin', 'leto', 'letni', 'vanoc', 'vikend', 'svatek',
     'aktualne', 'docasne', 'mimoradne',
@@ -496,7 +432,6 @@ def _query_has_temporal_marker(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
-# True if the query mentions subjects/credits/semesters — likely needs table data
 def _query_looks_tabular(query: str) -> bool:
     q = _normalize_match_text(query)
     hints = (
@@ -505,10 +440,6 @@ def _query_looks_tabular(query: str) -> bool:
     )
     return any(hint in q for hint in hints)
 
-
-# =============================================================================
-# EMBEDDING-BASED INTENT DETECTION
-# =============================================================================
 
 _SPECIFIC_TOPIC_ANCHORS = [
     "stipendium stipendijní řád finanční podpora prospěchové ubytovací",
@@ -554,8 +485,8 @@ _ADMIN_DOMAIN_MARKERS = (
 )
 
 
-# "kde najdu/stáhnu/získám" uses a narrower set of markers to avoid false positives
-# on queries like "kde najdu rozvrh pro svůj studijní program"
+# "kde najdu/stáhnu/získám" uses a narrower marker set to avoid false
+# positives on queries like "kde najdu rozvrh pro svůj studijní program".
 _KDE_FIND_PHRASES = ('kde najdu', 'kde stahnu', 'kde ziskam')
 _KDE_FIND_MARKERS = (
     'formular', 'dokument', 'zadost', 'potvrzen', 'protokol', 'sablon',
@@ -563,7 +494,6 @@ _KDE_FIND_MARKERS = (
 
 
 @functools.lru_cache(maxsize=64)
-# True for "how to..." questions about student administration (forms, requests, etc.)
 def _query_is_administrative_howto(query: str) -> bool:
     normalized = _normalize_match_text(query)
     if any(phrase in normalized for phrase in _KDE_FIND_PHRASES):
@@ -574,16 +504,13 @@ def _query_is_administrative_howto(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
-# True when the query is about a specific topic (scholarships, admissions, etc.)
-# rather than a generic "study office" question — uses embedding similarity
 def _query_has_specific_topic(query: str) -> bool:
     if _query_asks_office_hours(query):
         return False
     global _specific_topic_vecs
     if _specific_topic_vecs is None:
-        # Embed raw + diacritic-stripped anchors so queries typed without
-        # diacritics still match (BGE-M3 vector space treats "státnice" and
-        # "statnice" as related but distinct — max-sim over both forms wins).
+        # Embed raw + diacritic-stripped anchors. BGE-M3 treats "státnice"
+        # and "statnice" as related but distinct, so max-sim over both wins.
         anchors = list(_SPECIFIC_TOPIC_ANCHORS) + [strip_diacritics(a) for a in _SPECIFIC_TOPIC_ANCHORS]
         _specific_topic_vecs = embedding_model.encode(anchors)
     q_vec = embedding_model.encode([query])[0]
@@ -609,12 +536,9 @@ _CONTACT_ANCHORS = [
 ]
 _contact_vecs = None
 
-# Per-call query vector cache. Thread-local because the eval framework
-# (compare_variants.py --workers N) and any future async API surface fan
-# out search() across worker threads — a shared module-level cache would
-# race between (set _last_intent_query → encode → set _last_intent_vec)
-# windows and return another thread's vector to a caller, silently
-# corrupting intent classification on heuristic path.
+# Per-call query vector cache. Thread-local because compare_variants.py
+# fans out search() across worker threads; a shared cache would race and
+# return another thread's vector, silently corrupting intent classification.
 _intent_vec_local = threading.local()
 
 
@@ -626,12 +550,7 @@ def _get_intent_vec(query: str):
     return _intent_vec_local.vec
 
 
-# =============================================================================
-# STUDY OFFICE INTENT
-# =============================================================================
-
 @functools.lru_cache(maxsize=32)
-# True if the user is asking about the study office specifically
 def _query_targets_study_office(query: str) -> bool:
     normalized = _normalize_match_text(query)
     if 'studijn' in normalized and 'oddeleni' in normalized:
@@ -642,7 +561,6 @@ def _query_targets_study_office(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
-# True if the query asks about opening hours (uses embedding similarity + keywords)
 def _query_asks_office_hours(query: str) -> bool:
     global _office_hours_vecs
     if _office_hours_vecs is None:
@@ -653,7 +571,6 @@ def _query_asks_office_hours(query: str) -> bool:
     return _query_has_any(query, ('uredni hodiny', 'office hours', 'opening hours'))
 
 
-# True if the user wants contact info (email, phone, etc.)
 def _query_asks_contact(query: str) -> bool:
     global _contact_vecs
     if _contact_vecs is None:
@@ -665,7 +582,6 @@ def _query_asks_contact(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
-# True if the query mentions holidays, summer, winter, etc.
 def _query_mentions_temporary_period(query: str) -> bool:
     return _query_has_any(query, (
         'prazdnin',
@@ -681,10 +597,6 @@ def _query_mentions_temporary_period(query: str) -> bool:
         'holidays',
     ))
 
-
-# =============================================================================
-# SEMESTER / CALENDAR INTENT
-# =============================================================================
 
 _SEMESTER_DATE_KEYWORDS = frozenset({
     'zacina', 'zacatek', 'zahajeni', 'konec', 'konci', 'kdy',
@@ -703,18 +615,12 @@ _SEMESTER_SUBJECT_KEYWORDS = frozenset({
 
 
 @functools.lru_cache(maxsize=32)
-# True if the query asks about semester start/end dates, exam periods, etc.
 def _query_asks_semester_dates(query: str) -> bool:
     normalized = _normalize_match_text(query)
     tokens = set(re.split(r'\W+', normalized))
     return bool(tokens & _SEMESTER_SUBJECT_KEYWORDS) and bool(tokens & _SEMESTER_DATE_KEYWORDS)
 
 
-# =============================================================================
-# ADMISSIONS INTENT
-# =============================================================================
-
-# True if the query is about admissions / application process
 def _query_targets_admissions(query: str) -> bool:
     normalized = _normalize_match_text(query)
     if any(token in normalized for token in (
@@ -731,7 +637,6 @@ def _query_targets_admissions(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
-# Return the expected URL path for the admissions page based on degree level
 def _admissions_target_path(query: str) -> str:
     if not _query_targets_admissions(query):
         return ''
@@ -743,7 +648,6 @@ def _admissions_target_path(query: str) -> str:
 
 
 @functools.lru_cache(maxsize=32)
-# Return the expected study office URL path (hours, contacts, or general)
 def _study_office_target_path(query: str) -> str:
     if not _query_targets_study_office(query):
         return ''
@@ -756,23 +660,16 @@ def _study_office_target_path(query: str) -> str:
     return '/studium/studijni-oddeleni/'
 
 
-# =============================================================================
-# SCHOLARSHIP / STUDY RULES / PROGRAM LIST INTENT
-# =============================================================================
-
-# True if the query is about scholarships
 def _query_targets_stipendia(query: str) -> bool:
     normalized = _normalize_match_text(query)
     return 'stipend' in normalized
 
 
-# True if the query is about tuition fees / study fees
 def _query_targets_fees(query: str) -> bool:
     n = _normalize_match_text(query)
     return 'poplatek' in n or 'poplatky' in n or 'skolne' in n
 
 
-# True if the query asks about credit requirements or study progression rules
 def _query_targets_study_rules(query: str) -> bool:
     n = _normalize_match_text(query)
     if 'kredit' in n and any(kw in n for kw in ('postup', 'rocnik', 'potrebuj', 'minim', 'kolik', 'pocet')):
@@ -787,13 +684,11 @@ def _query_targets_study_rules(query: str) -> bool:
 
 
 @functools.lru_cache(maxsize=32)
-# True if the query asks for news or announcements
 def _query_asks_news(query: str) -> bool:
     return _query_has_any(query, ('aktualit', 'novinky', 'oznameni', 'news', 'informace o fai'))
 
 
 @functools.lru_cache(maxsize=32)
-# Extract academic year from query (e.g. "2025/26" -> 2025), or 0 if not found
 def _query_academic_year(query: str) -> int:
     match = re.search(r'\b(20\d{2})\s*[/\-]\s*(20\d{2})\b', query)
     if match:
@@ -805,7 +700,6 @@ def _query_academic_year(query: str) -> int:
 
 
 @functools.lru_cache(maxsize=32)
-# True if the user wants a list of available study programs
 def _query_asks_program_list(query: str) -> bool:
     q = _normalize_match_text(query)
     has_program_word = any(kw in q for kw in (

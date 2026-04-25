@@ -22,7 +22,6 @@ print(f"Query  : {QUERY}")
 print(f"Target : {TARGET_DOC}")
 print()
 
-# ── 1. Import bot (loads models + DB) ────────────────────────────────────────
 print("Loading bot...")
 from backend.config import (
     _FAI_PROGRAMS, _normalize_match_text,
@@ -39,13 +38,11 @@ from backend.authority import (
     _payload_year_start,
 )
 from backend.search import search_documents
-# Trigger authority cache init
-from backend import rag_chatbot  # noqa: F401
+from backend import rag_chatbot  # noqa: F401  -- triggers authority cache init
 from qdrant_client.models import FusionQuery, Fusion, Prefetch, SparseVector
 
 print()
 
-# ── 2. Query interpretation ───────────────────────────────────────────────────
 print("=== Query interpretation ===")
 q_program   = _query_program(QUERY)
 q_year      = _query_study_year(QUERY)
@@ -59,7 +56,6 @@ print(f"  _query_asks_subject_list: {q_subj_list}")
 print(f"  BM25 query: {bm25_q!r}")
 print()
 
-# ── 3. Target doc payload ─────────────────────────────────────────────────────
 print(f"=== {TARGET_DOC} chunks in DB ===")
 target_points = []
 offset = None
@@ -94,7 +90,6 @@ for pt in target_points[:4]:
     print(f"      _payload_year_start: {_payload_year_start(p)}")
 print()
 
-# ── 4. Full search_documents result ──────────────────────────────────────────
 print("=== search_documents result ===")
 docs = search_documents(QUERY)
 print(f"  Returned {len(docs)} docs")
@@ -106,7 +101,6 @@ for i, d in enumerate(docs):
     prog = d.get('program', '') or _extract_program(d.get('title',''))
     print(f"  [{i+1:2}] {d['source'][:50]}  yr={d.get('academic_year','')}  ck={d.get('content_kind','')}{is_t}")
     print(f"       title : {d.get('title','')[:80]}")
-    # Show degree contamination signal
     text_short = _normalize_match_text(d.get('text',''))[:300]
     has_bc  = 'bakalarsk' in text_short
     has_mgr = any(m in text_short for m in ('magistersk', 'navazujic'))

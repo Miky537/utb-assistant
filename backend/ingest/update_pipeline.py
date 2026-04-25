@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""
-Qdrant RAG pipeline pro FAI UTB s inkrementálními aktualizacemi.
-
-Při každém novém ES exportu zpracuje POUZE změněné dokumenty.
-Hybrid search: dense vektory (BGE-M3 via remote API) + sparse vektory (BM25).
-
-Použití:
-    python update_pipeline.py                        # inkrementální update
-    python update_pipeline.py --reset                # přebuduj celou DB
-    python update_pipeline.py --content novy.json    # jiný zdrojový soubor
-
-Požadavky:
-    pip install qdrant-client[fastembed] sentence-transformers tqdm pdfplumber
-"""
+"""Incremental Qdrant indexing pipeline for FAI UTB (hybrid dense + sparse)."""
 
 import argparse
 import hashlib
@@ -27,7 +14,7 @@ if sys.platform == "win32" and sys.stdout.encoding and sys.stdout.encoding.lower
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 from pathlib import Path
 
-# Ensure repo root on sys.path so "from backend.X import Y" resolves when run directly.
+# Allow `from backend.X import Y` when run directly.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir)))
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -63,11 +50,10 @@ try:
 except ImportError:
     HAS_TQDM = False
 
-# Suppress noisy pdfminer color-space warnings (non-fatal rendering artefacts)
+# Suppress noisy pdfminer color-space warnings.
 import logging
 logging.getLogger("pdfminer").setLevel(logging.ERROR)
 
-# --- Extracted modules ---
 from backend.ingest.text_utils import (
     clean_text, is_meaningful,
     _normalize_tags, _is_document_wrapper,
@@ -78,8 +64,7 @@ from backend.ingest.text_utils import (
 from backend.ingest.pdf_extraction import load_pdfs
 from backend.ingest.chunking import _build_document_chunks, _chunk_metadata, prepend_context
 
-# Contextual descriptions file (output of contextual_index.py --generate).
-# Loaded lazily in main() and passed to process_documents() for prepend.
+# Output of contextual_index.py --generate; loaded lazily in main().
 CONTEXTUAL_DESCRIPTIONS_FILE = Path(__file__).parent / "contextual_descriptions.json"
 
 
@@ -97,10 +82,6 @@ def _load_contextual_descriptions() -> dict[str, str]:
         return {}
 
 
-# =============================================================================
-# KONFIGURACE
-# =============================================================================
-
 from backend.constants import (
     COLLECTION_NAME,
     DENSE_VECTOR_SIZE    as DENSE_SIZE,
@@ -117,31 +98,23 @@ INDEXABLE_WEB_POST_TYPES = {
 }
 
 
-# =============================================================================
-# POMOCNÉ FUNKCE
-# =============================================================================
-
-# MD5 hash of text content (for change detection)
+# MD5 hash of text content (for change detection).
 def hash_text(text: str) -> str:
     return hashlib.md5(text.encode()).hexdigest()
 
 
-# MD5 hash of a JSON-serializable value
+# MD5 hash of a JSON-serializable value.
 def hash_payload(value) -> str:
     serialized = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.md5(serialized.encode('utf-8')).hexdigest()
 
 
-# Deterministic UUID from a string ID (stable across runs)
+# Deterministic UUID from a string ID (stable across runs).
 def stable_uuid(string_id: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, string_id))
 
 
-# =============================================================================
-# NAČÍTÁNÍ WEBOVÉHO OBSAHU
-# =============================================================================
-
-# Load web content from JSON export and build document dicts
+# Load web content from the scraped JSON export.
 def load_web_content(content_file: Path) -> list[dict]:
     if not content_file.exists():
         print(f"⚠️  Soubor {content_file} neexistuje")
@@ -203,13 +176,11 @@ def load_web_content(content_file: Path) -> list[dict]:
         }
         if html_tables:
             doc['tables'] = html_tables
-            doc['narrative_text'] = full_text   # non-table text -> narrative chunks
-        # Store section-level splits when available (from jsonStatistics.py)
+            doc['narrative_text'] = full_text
         content_sections = item.get('content_sections')
         if content_sections and len(content_sections) > 1:
             doc['content_sections'] = content_sections
         elif html_headings:
-            # Fallback: store first heading for docs without section splits
             doc['section_heading'] = html_headings[0][:120]
         documents.append(doc)
 
@@ -217,16 +188,8 @@ def load_web_content(content_file: Path) -> list[dict]:
     return documents
 
 
-# =============================================================================
-# SYNTETICKÉ CHUNKY
-# =============================================================================
-
-# Ručně vytvořené chunky, které popisují samotného chatbota. Retrieval je najde
-# na meta-dotazy typu "Co umíš?" / "S čím mi pomůžeš?" čistě přes sémantickou
-# podobnost (BGE-M3) — bez runtime heuristiky v search.py.
-# Body — the LLM paraphrases this back to the user. Kept conversational
-# and grounded (no "Jsem chatbot. Jsem AI asistent." laundry list that
-# the LLM would otherwise quote verbatim).
+# Synthetic chunks describing the chatbot itself. Matched on meta-queries
+# ("Co umíš?", "K čemu jsi?") via dense embedding similarity.
 _SYNTHETIC_ABOUT_CHATBOT_TEXT = (
     "S čím ti mohu pomoct? Jsem AI asistent Fakulty aplikované informatiky "
     "(FAI) Univerzity Tomáše Bati ve Zlíně. Odpovídám výhradně na otázky "
@@ -240,13 +203,8 @@ _SYNTHETIC_ABOUT_CHATBOT_TEXT = (
 )
 
 
-# Retrieval-only keyword line. Inserted as a "Klíčová témata:" metadata
-# prefix — same shape as the Typ:/Název:/Cesta: lines that
-# _build_chunk_prefix adds to regular web pages. BGE-M3 weights leading
-# tokens heavily, so this pulls the chunk to rank #1 on short meta-queries
-# ("Kdo jsi?", "Co umíš?") without polluting the user-visible answer —
-# the LLM treats metadata prefixes as context and paraphrases the body
-# below instead of parroting the keyword line.
+# Keyword line emitted as a metadata prefix to boost retrieval on
+# short meta-queries; the LLM treats it as context and paraphrases the body.
 _SYNTHETIC_ABOUT_CHATBOT_KEYWORDS = (
     "kdo jsem, kdo jsi, co umím, co umíš, k čemu jsem, k čemu sloužím, "
     "s čím ti mohu pomoct, s čím mi pomůžeš, jaké mám schopnosti, "
@@ -276,11 +234,7 @@ def build_synthetic_chunks() -> list[dict]:
     }]
 
 
-# =============================================================================
-# QDRANT — SPRÁVA KOLEKCE
-# =============================================================================
-
-# Create the Qdrant collection if it doesn't exist yet
+# Create the Qdrant collection if it doesn't exist yet.
 def get_or_create_collection(client: QdrantClient, collection_name: str):
     existing = [c.name for c in client.get_collections().collections]
 
@@ -294,10 +248,7 @@ def get_or_create_collection(client: QdrantClient, collection_name: str):
             sparse_vectors_config={
                 "sparse":          SparseVectorParams(index=SparseIndexParams()),
                 "sparse_lemma":    SparseVectorParams(index=SparseIndexParams()),
-                # TF-injection BM25F variant: sparse encoding of a per-chunk
-                # text where title / section heading / URL breadcrumb / parent
-                # slug are repeated, inflating BM25 TF on those high-authority
-                # fields. See `chunking._build_weighted_text` for the layout.
+                # BM25 over field-repeated text (BM25F substitute, see chunking._build_weighted_text).
                 "sparse_weighted": SparseVectorParams(index=SparseIndexParams()),
             },
             quantization_config=ScalarQuantization(
@@ -311,7 +262,7 @@ def get_or_create_collection(client: QdrantClient, collection_name: str):
         print(f"✅ Připojeno ke kolekci: {collection_name}")
 
 
-# Get all existing {string_id: content_hash} pairs from the collection
+# All existing {string_id: content_hash} pairs from the collection.
 def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str, str]:
     hashes = {}
     offset = None
@@ -336,11 +287,7 @@ def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str,
     return hashes
 
 
-# =============================================================================
-# EMBEDDING A UKLÁDÁNÍ
-# =============================================================================
-
-# Chunk documents, embed them, and upsert only changed ones into Qdrant
+# Chunk, embed, and upsert only changed documents.
 def process_documents(
     documents: list[dict],
     dense_model,
@@ -367,17 +314,13 @@ def process_documents(
 
             chunk_id = f"{doc['id']}_{chunk_info['suffix']}"
 
-            # Prepend LLM-generated context description if available.
-            # Done BEFORE hash so change detection picks up ctx updates automatically.
+            # Prepend BEFORE hashing so change detection picks up ctx updates.
             if ctx_map:
                 _desc = ctx_map.get(chunk_id)
                 if _desc:
                     chunk_text_value = prepend_context(chunk_text_value, _desc)
                     ctx_applied += 1
 
-            # Field-weighted text for the sparse_weighted vector. Falls back
-            # to the regular text when chunking didn't compute one (legacy
-            # path or branches the future may add) so indexing stays robust.
             weighted_text_value = chunk_info.get('text_weighted') or chunk_text_value
 
             meta = _chunk_metadata(doc, local_index, total_chunks, chunk_info.get('meta', {}))
@@ -427,11 +370,7 @@ def process_documents(
         dense_embs = dense_model.encode(batch_texts_list, batch_size=BATCH_SIZE).tolist()
         sparse_embs = list(sparse_model.embed(batch_texts_list))
         sparse_lemma_embs = list(sparse_model.embed(lemmatized_texts))
-        # sparse_weighted is BM25 over the field-repeated text, no
-        # lemmatization. Query side uses the raw user query (matched against
-        # the index-side TF-injected fields). simplemma is hardcoded to
-        # `lang='cs'` so a lemmatised weighted vector would silently mangle
-        # EN content — see backend/docs/TODO.md (detect_language broken).
+        # No lemmatization here — simplemma is hardcoded to cs and would mangle EN.
         sparse_weighted_embs = list(sparse_model.embed(batch_weighted_list))
 
         points = []
@@ -474,7 +413,7 @@ def process_documents(
     return added, updated, skipped, all_chunk_ids
 
 
-# Delete chunks that are no longer in the current data export
+# Delete chunks that are no longer in the current data export.
 def delete_removed_chunks(
     client: QdrantClient,
     collection_name: str,
@@ -499,12 +438,8 @@ def delete_removed_chunks(
     return len(to_delete)
 
 
-# =============================================================================
-# TEST VYHLEDÁVÁNÍ
-# =============================================================================
-
-# Run a few test queries to verify the collection works
-def test_search(  # NOTE: smoke test only, does not test sparse_lemma vector — use test_retrieval.py for full search quality
+# Smoke test on a few queries; use test_retrieval.py for real quality checks.
+def test_search(
     client: QdrantClient,
     dense_model,
     sparse_model: SparseTextEmbedding,
@@ -549,11 +484,6 @@ def test_search(  # NOTE: smoke test only, does not test sparse_lemma vector —
             print(f"      {text_snippet}...")
 
 
-# =============================================================================
-# MAIN
-# =============================================================================
-
-# CLI entry point: parse args, load data, process docs, clean up stale chunks
 def main():
     parser = argparse.ArgumentParser(
         description='Qdrant RAG pipeline pro FAI UTB (inkrementální aktualizace)'
@@ -579,7 +509,6 @@ def main():
     print("QDRANT RAG PIPELINE — FAI UTB")
     print("=" * 60)
 
-    # Inicializace modelů
     print("\n🤖 Načítám dense embedding model (BGE-M3 remote API)...")
     from backend.bge_client import BgeM3Embedder
     dense_model = BgeM3Embedder()
@@ -589,7 +518,6 @@ def main():
     print("🤖 Načítám sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
-    # Připojení k Qdrant
     qdrant_url = os.getenv("QDRANT_URL")
     if not qdrant_url:
         print("⚠️  QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
@@ -607,12 +535,11 @@ def main():
 
     get_or_create_collection(client, args.collection)
 
-    # Načti existující hashe (pro inkrementální porovnání)
     print("\n🔍 Načítám existující hashe z databáze...")
     existing_hashes = get_existing_hashes(client, args.collection)
     print(f"   Existující chunků v DB: {len(existing_hashes)}")
 
-    # Auto-generate scrape outputs (usable_content.json, pdf_urls.txt, ...) z ES exportu
+    # Auto-generate usable_content.json from ES export when missing.
     content_path = Path(args.content)
     if args.input_export and not content_path.exists():
         if not args.input_export.exists():
@@ -622,7 +549,6 @@ def main():
         from backend.tools.json_statistics import run_json_stats
         run_json_stats(args.input_export, content_path.parent)
 
-    # Auto-download chybějících PDFek proti pdf_urls.txt
     if not args.no_download_pdfs:
         from backend.ingest.pdf_download import download_missing_pdfs
         pdf_urls_file = _REPO_ROOT / 'backend' / 'data' / 'scraped' / 'pdf_urls.txt'
@@ -634,7 +560,6 @@ def main():
             print(f"\n⚠️  {pdf_urls_file} neexistuje — přeskakuji auto-download")
             print(f"   (předej --input-export <es_export.json> nebo vygeneruj přes json_statistics.py)")
 
-    # Načti dokumenty z nového exportu
     print("\n📥 Načítám dokumenty...")
     content_resolved = Path(args.content).resolve()
     pdfs_resolved = Path(args.pdfs).resolve()
@@ -647,13 +572,10 @@ def main():
     all_documents.extend(web_docs)
     all_documents.extend(pdf_docs)
 
-    # Synthetic meta chunks (e.g. "o chatbotovi") — deterministic, tiny,
-    # matched by dense embedding on meta-queries ("Co umíš?", "K čemu jsi?").
     synthetic_docs = build_synthetic_chunks()
     all_documents.extend(synthetic_docs)
     print(f"   Synthetic docs: {len(synthetic_docs)}")
 
-    # Scrape study programs from UTB website
     program_docs = []
     try:
         from backend.ingest.scrape_programs import build_program_chunks
@@ -672,10 +594,8 @@ def main():
     print(f"\n📊 Celkem kvalitních dokumentů: {len(all_documents)} "
           f"(web={len(web_docs)} + pdf={len(pdf_docs)} + program={len(program_docs)})")
 
-    # Load contextual descriptions if available (generated by contextual_index.py)
     contextual_descriptions = _load_contextual_descriptions()
 
-    # Inkrementální zpracování
     print("\n🔢 Zpracovávám dokumenty...")
     added, updated, skipped, current_ids = process_documents(
         all_documents, dense_model, sparse_model,
@@ -683,10 +603,8 @@ def main():
         contextual_descriptions=contextual_descriptions,
     )
 
-    # Smaž dokumenty, které zmizely z exportu
     deleted = delete_removed_chunks(client, args.collection, existing_hashes, current_ids)
 
-    # Souhrn
     total = client.count(collection_name=args.collection).count
     print("\n" + "=" * 60)
     print("✅ HOTOVO!")

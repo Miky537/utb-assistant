@@ -32,7 +32,7 @@ def cosine_sim(a, b):
 
 
 def embed_bge_m3(texts: list[str], api_url: str) -> list[list[float]]:
-    """Embed texts via professor's BGE-M3 API."""
+    """Embed texts via the remote BGE-M3 API."""
     resp = requests.post(api_url, json={"texts": texts}, timeout=60)
     resp.raise_for_status()
     return resp.json()["embeddings"]
@@ -51,12 +51,10 @@ def main():
     parser.add_argument("--api-url", default=BGE_M3_URL, help="BGE-M3 API endpoint")
     args = parser.parse_args()
 
-    # Load synthetic questions
     eval_dir = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(eval_dir, "synthetic_questions.json"), encoding="utf-8") as f:
         synth = json.load(f)
 
-    # Sample a subset
     random.seed(42)
     sample = random.sample(synth, min(args.limit, len(synth)))
     chunk_ids = [q["source_chunk_id"] for q in sample]
@@ -67,7 +65,6 @@ def main():
     from backend.constants import E5_QUERY_PREFIX, E5_PASSAGE_PREFIX, COLLECTION_NAME
     from backend.config import embedding_model, client
 
-    # Fetch chunk texts from Qdrant
     print(f"Fetching {len(chunk_ids)} chunks from Qdrant...")
     points = client.retrieve(
         collection_name=COLLECTION_NAME,
@@ -77,7 +74,6 @@ def main():
     )
     chunk_map = {str(p.id): p.payload.get("text", "") for p in points}
 
-    # Filter to queries where we found the chunk
     valid = [(q, chunk_map[q["source_chunk_id"]])
              for q in sample if q["source_chunk_id"] in chunk_map and chunk_map[q["source_chunk_id"]]]
     print(f"  Found {len(valid)}/{len(sample)} chunks in DB")
@@ -86,7 +82,7 @@ def main():
         print("Too few valid queries, aborting.")
         return
 
-    # Prepare random irrelevant chunks (pick chunks for wrong queries)
+    # Pair each query with another query's chunk to build the irrelevant set.
     random.shuffle(valid)
     irrelevant_chunks = [valid[(i + len(valid)//2) % len(valid)][1] for i in range(len(valid))]
 
@@ -94,7 +90,6 @@ def main():
     relevant_texts = [t for _, t in valid]
     content_kinds = [q.get("content_kind", "unknown") for q, _ in valid]
 
-    # --- E5-large-instruct ---
     print(f"\nEmbedding {len(queries)} queries + {len(queries)*2} chunks with E5-large-instruct...")
     t0 = time.time()
     q_vecs_e5 = embed_e5(queries, embedding_model, E5_QUERY_PREFIX)
@@ -103,7 +98,6 @@ def main():
     e5_time = time.time() - t0
     print(f"  E5 done in {e5_time:.1f}s")
 
-    # --- BGE-M3 via API ---
     print(f"\nEmbedding {len(queries)} queries + {len(queries)*2} chunks with BGE-M3 (API)...")
     t0 = time.time()
     batch_size = 32
@@ -118,7 +112,6 @@ def main():
     bge_time = time.time() - t0
     print(f"  BGE-M3 done in {bge_time:.1f}s")
 
-    # --- Compute similarities ---
     e5_rel_sims, e5_irr_sims = [], []
     bge_rel_sims, bge_irr_sims = [], []
 
@@ -128,7 +121,6 @@ def main():
         bge_rel_sims.append(cosine_sim(q_vecs_bge[i], rel_vecs_bge[i]))
         bge_irr_sims.append(cosine_sim(q_vecs_bge[i], irr_vecs_bge[i]))
 
-    # --- Per content_kind breakdown ---
     kind_stats = {}
     for i in range(len(valid)):
         ck = content_kinds[i]
@@ -139,7 +131,6 @@ def main():
         kind_stats[ck]["bge_rel"].append(bge_rel_sims[i])
         kind_stats[ck]["bge_irr"].append(bge_irr_sims[i])
 
-    # --- Report ---
     print("\n" + "="*70)
     print("EMBEDDING MODEL COMPARISON: E5-large-instruct vs BGE-M3")
     print("="*70)
@@ -157,7 +148,7 @@ def main():
     print(report_block("E5-large-instruct", e5_rel_sims, e5_irr_sims))
     print(report_block("BGE-M3", bge_rel_sims, bge_irr_sims))
 
-    # E5 wins vs BGE wins
+    # 0.005 dead-zone guards against noise around equal-discrimination ties.
     e5_wins, bge_wins, ties = 0, 0, 0
     for i in range(len(valid)):
         e5_gap = e5_rel_sims[i] - e5_irr_sims[i]

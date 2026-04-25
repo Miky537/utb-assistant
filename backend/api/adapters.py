@@ -1,4 +1,4 @@
-"""Shape adapters between the FastAPI contract and backend.rag_chatbot.chat()."""
+"""Shape adapters between the FastAPI contract and rag_chatbot.chat()."""
 from .schemas import HistoryItem, Source
 
 _SOURCE_SECTION_MARKER = "\n\n**Zdroje:**\n"
@@ -6,11 +6,7 @@ _MAX_SOURCES = 5
 
 
 def history_to_tuples(items: list[HistoryItem]) -> list[tuple[str, str]]:
-    """Pair user/assistant messages into tuples consumed by rag_chatbot.chat().
-
-    Drops a trailing unpaired user message (the current turn is passed separately).
-    Raises ValueError if roles don't alternate correctly.
-    """
+    """Pair user/assistant messages; raises ValueError if roles don't alternate."""
     pairs: list[tuple[str, str]] = []
     i = 0
     while i < len(items) - 1:
@@ -23,12 +19,7 @@ def history_to_tuples(items: list[HistoryItem]) -> list[tuple[str, str]]:
 
 
 def docs_to_sources(docs: list[dict]) -> list[Source]:
-    """Project the doc-dict list returned by rag_chatbot.chat() to the public Source shape.
-
-    - Dedupe by URL (first occurrence wins)
-    - Append `#page=N` for PDFs
-    - Cap at _MAX_SOURCES
-    """
+    """Dedupe doc dicts by URL into Source objects; appends #page=N for PDFs."""
     sources: list[Source] = []
     seen: set[str] = set()
     for doc in docs:
@@ -51,11 +42,7 @@ def docs_to_sources(docs: list[dict]) -> list[Source]:
 
 
 def strip_source_links(answer: str) -> str:
-    """Remove the trailing **Zdroje:** section that rag_chatbot._append_source_links appends.
-
-    Sources are returned structurally in ChatResponse.sources, so the inline list
-    would just duplicate them in the UI.
-    """
+    """Strip the trailing **Zdroje:** section; sources are returned structurally."""
     idx = answer.rfind(_SOURCE_SECTION_MARKER)
     if idx == -1:
         return answer

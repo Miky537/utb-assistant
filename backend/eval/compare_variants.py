@@ -18,7 +18,7 @@ import os
 import sys
 import time
 
-# Line-buffered stdout so background runs show progress instead of dumping at the end
+# Line-buffered stdout so progress shows in real time when piped to a log.
 try:
     sys.stdout.reconfigure(line_buffering=True)
 except AttributeError:
@@ -42,18 +42,15 @@ def main():
                         help="Skip baseline runs (heuristic-only, for multi-model comparison)")
     parser.add_argument(
         "--quick", action="store_true",
-        help="Use the curated quick-eval subsets in backend/eval/quick/ instead "
-             "of the full datasets. Tier-2 sensitivity check, ~3-5 min wall.",
+        help="Use curated quick-eval subsets from backend/eval/quick/ (~3-5 min).",
     )
     parser.add_argument(
         "--workers", type=int, default=8,
-        help="Concurrent search calls (ThreadPoolExecutor). Default 8. Set 1 for "
-             "the legacy serial loop (deterministic timings).",
+        help="Concurrent search calls. Set 1 for serial run with deterministic timings.",
     )
     parser.add_argument(
         "--per-query-out", default="",
-        help="Optional path: dump per-query pass/fail JSON for both heuristic + "
-             "baseline. Used by tools/build_quick_eval.py.",
+        help="Optional path: dump per-query pass/fail JSON. Used by tools/build_quick_eval.py.",
     )
     args = parser.parse_args()
 
@@ -67,7 +64,7 @@ def main():
     print("Loading models and DB...", flush=True)
     import warnings
     warnings.filterwarnings("ignore")
-    from backend.config import embedding_model  # noqa: F401 — triggers model loading
+    from backend.config import embedding_model  # noqa: F401 — triggers model load
     from backend import search as _search_module
     _search_module.VERBOSE = False
 
@@ -97,11 +94,11 @@ def main():
         print(f"❌ --quick requires {QUICK_DIR}/. Run tools/build_quick_eval.py first.")
         sys.exit(1)
 
-    cs_para_path = QUICK_CS_FILE if args.quick else None  # None → run_paraphrase_eval default (CS)
+    cs_para_path = QUICK_CS_FILE if args.quick else None  # None → default CS file
     en_para_path = QUICK_EN_FILE if args.quick else EN_PARAPHRASES_FILE
     synth_path = QUICK_SYNTH_FILE if args.quick else None
 
-    # Aggregated per-query buckets if the caller wants them dumped at the end.
+    # Per-query buckets, dumped at end if --per-query-out is set.
     per_query_out: dict = {}
 
     def _stash_per_query(label: str, path_label: str, result: dict) -> None:

@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""
-Hybrid search (dense + BM25 with RRF fusion) and cross-encoder reranking for the RAG chatbot.
-"""
+"""Hybrid search (dense + BM25, RRF fusion) and cross-encoder reranking."""
 
 import logging
 import re
 import time
 
-# Set to False to suppress timing/debug output (e.g. during tests)
+# Set to False to suppress timing/debug output (e.g. during tests).
 VERBOSE = True
 
 _retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
@@ -44,21 +42,7 @@ from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
 
 
 def _build_ce_input(payload: dict, text: str, max_chars: int) -> str:
-    """Prefix the chunk text with a small bracketed metadata header so the
-    cross-encoder can disambiguate query-conditional authority signals
-    (page vs. post, calendar event vs. random PDF, contact card vs. body
-    paragraph, evergreen vs. dated content) directly from the textual
-    input — no separate model fine-tune needed.
-
-    Tags expanded only when the payload field is populated; missing fields
-    are silently dropped. The body is truncated so the prefix-plus-body
-    length stays at most `max_chars`, mirroring the previous bare-text
-    contract for `reranker.predict`.
-
-    Pattern: Askari et al., "Injecting the BM25 Score as Text Improves
-    BERT-based Re-rankers" (ECIR 2023, arXiv:2301.09728); InsertRank
-    2025 (arXiv:2506.14086).
-    """
+    """Prefix chunk text with bracketed payload tags for the cross-encoder."""
     tags: list[str] = []
     if payload.get('post_type'):
         tags.append(f"[TYPE:{payload['post_type']}]")
@@ -106,9 +90,7 @@ def _point_to_doc(point) -> dict:
     }
 
 
-# ── Shared retrieval core ─────────────────────────────────────────────────
-# Pure retrieval: RRF fusion + CE rerank. Callers prepare their own vectors.
-# No intent detection, no expand_query(), no admin/contact side-searches.
+# Shared retrieval core: RRF fusion + CE rerank. Callers prepare vectors.
 def _retrieval_core(
     query: str,
     dense_vec: list[float],
@@ -122,22 +104,9 @@ def _retrieval_core(
     sparse_lemma_vec_stripped=None,
     sparse_weighted_vec_stripped=None,
 ) -> tuple[list, dict | None]:
-    """
-    Universal retrieval: archive filter → 3 prefetches → RRF fusion →
-    authority-prior re-sort → CE rerank.
-
-    The authority prior (see `backend/priors.py`) is a query-independent
-    payload signal applied to every candidate uniformly across heuristic /
-    baseline / rewrite paths. Same shape that the deleted `PAGE_TYPE_BOOST`
-    + `STALE_POST_PENALTY` had — both are now subsumed by the prior.
-
-    Returns:
-        candidates: list of ScoredPoint from RRF fusion
-        ce_scores: dict mapping point.id → float CE score, or None
-    """
+    """RRF fusion + authority prior + CE rerank."""
     if collection_name is None:
         collection_name = COLLECTION_NAME
-    # Archive filter
     _query_norm = _normalize_match_text(query)
     _wants_archive = 'archiv' in _query_norm or 'seznam' in _query_norm
     _archive_filter = None if _wants_archive else qdrant_models.Filter(
@@ -147,13 +116,9 @@ def _retrieval_core(
         )]
     )
 
-    # Standard prefetches: dense + sparse (BM25 raw query w/ inflection
-    # extras) + sparse_lemma (BM25 lemmatised query). When the caller
-    # supplies a sparse_weighted_vec (BM25 of the *raw* user query), we
-    # also fan out to the field-weighted index — the same query token,
-    # matched against an index where title / heading / breadcrumb / slug
-    # are repeated so their TF dominates the document score (TF-injection
-    # BM25F variant; see `chunking._build_weighted_text`).
+    # sparse_weighted leg targets the field-weighted index where title /
+    # heading / breadcrumb / slug tokens are repeated (TF-injection BM25F,
+    # see `chunking._build_weighted_text`).
     prefetches = [
         Prefetch(query=dense_vec, using="dense", limit=DENSE_PREFETCH_LIMIT,
                  filter=_archive_filter),
@@ -186,9 +151,7 @@ def _retrieval_core(
             limit=SPARSE_PREFETCH_LIMIT,
             filter=_archive_filter,
         ))
-    # Diacritic-invariant streams: when the query has diacritics, callers
-    # pass parallel vectors built from strip_diacritics(query) so RRF fusion
-    # unions hits for both forms. Handles Czech typed without diacritics.
+    # Diacritic-stripped parallel streams — handles Czech typed without diacritics.
     if dense_vec_stripped is not None:
         prefetches.append(Prefetch(
             query=dense_vec_stripped, using="dense",
@@ -236,14 +199,7 @@ def _retrieval_core(
     )
     candidates = results.points
 
-    # Authority-prior re-sort. Each candidate's RRF score is multiplied by
-    # `1 + ALPHA_PRIOR * (prior - 0.5)`, where `prior ∈ [0.1, 1.0]` is a
-    # weighted geometric mean of payload signals (post_type, content_kind,
-    # URL depth, recency, page_category) plus an archive penalty. With
-    # ALPHA_PRIOR=0.30 the multiplier ranges from ~0.88 (low-authority,
-    # stale post) to ~1.15 (canonical static page) — bounded by design so
-    # CE rerank still owns the final ranking and a strongly relevant
-    # low-prior chunk can still surface above a weakly matched evergreen.
+    # Authority-prior re-sort: multiply RRF score by 1 + ALPHA_PRIOR*(prior-0.5).
     if candidates:
         candidates = [
             pt for _, pt in sorted(
@@ -259,7 +215,6 @@ def _retrieval_core(
             )
         ]
 
-    # Cross-encoder reranking
     ce_scores: dict | None = None
     if _RERANKER_AVAILABLE and candidates:
         pool = candidates[:RERANK_TOP_N]
@@ -273,40 +228,29 @@ def _retrieval_core(
     return candidates, ce_scores
 
 
-# Run hybrid search (dense + BM25 + RRF fusion), rerank, apply authority injection, return top docs
 def search_documents(
     query: str,
     n_results: int = TOP_K_RESULTS,
     disabled: frozenset[str] | None = None,
 ) -> list[dict]:
-    # Normalize trailing "?" + whitespace BEFORE the pipeline. Users naturally
-    # type questions ending in "?"; that single character changes the BM25
-    # token set and shifts the dense embedding (cosine ~0.98 between
-    # "Kdy má otevřeno studijní" and the same with "?"). The cascade through
-    # RRF + CE rerank is enough to flip top-K and confuse the LLM (it
-    # concluded "off-topic" on the "?" variant when the query without "?"
-    # returned the right answer). All downstream caches (lru_cache on intent
-    # helpers, expand_query, etc.) key on this canonical form too. Stripping
-    # only "?" here — broader strip (.,!;:) regressed eval -2 pp because
-    # 34 % of eval queries legitimately end with one of those.
+    # Strip trailing "?" so all downstream caches key on the canonical form.
+    # Broader punctuation strip regressed eval (~34 % of queries end in .,!;:).
     query = query.rstrip(' \t\n\r?')
     disabled = disabled or frozenset()
     admin_query = _query_is_administrative_howto(query)
 
     _t_search = time.perf_counter()
 
-    # ── Embedding (production: with query expansion) ──────────────────────
-    # Gate keys on meaningful (non-stopword) token count, not raw word
-    # count: a temporal filler like "teď" / "nyní" added to a 3-word
-    # factual query shouldn't push it past the expansion threshold.
+    # Gate on non-stopword token count so filler words don't push a short
+    # factual query past the expansion threshold.
     _t = time.perf_counter()
     if "h1_query_expansion" not in disabled and _meaningful_token_count(query) < 4:
         expansion = expand_query(query)
         dense_query = query + "\n" + expansion if expansion != query else query
     else:
         dense_query = query
-    # Slang expansion (e.g. "statnice" → "státní závěrečné zkoušky"). Feeds
-    # both the dense embedding and — via _prepare_bm25_query — BM25.
+    # Slang expansion (e.g. "statnice" → "státní závěrečné zkoušky") feeds
+    # both the dense embedding and BM25 (via _prepare_bm25_query).
     _slang_terms = _slang_expand(query)
     if _slang_terms:
         dense_query = dense_query + "\n" + ' '.join(_slang_terms)
@@ -318,20 +262,14 @@ def search_documents(
     bm25_lemma_query = lemmatize_text(bm25_query)
     sparse_vec = list(sparse_model.embed([bm25_query]))[0]
     sparse_lemma_vec = list(sparse_model.embed([bm25_lemma_query]))[0]
-    # Weighted leg uses the *raw* user query — the index-side TF-injection
-    # (title/heading/breadcrumb/parent slug repetition in `text_weighted`)
-    # carries the field weights, so adding `_prepare_bm25_query` extras
-    # here would dilute the match into the weighted index's repeated zone.
+    # Weighted leg uses the raw query — index-side TF-injection already
+    # carries the field weights; BM25 extras here would dilute the match.
     sparse_weighted_vec = list(sparse_model.embed([query]))[0]
     if VERBOSE: print(f"   ⏱ BM25 embed: {time.perf_counter()-_t:.2f}s")
 
-    # ── Diacritic-invariant streams ───────────────────────────────────────
-    # When the query has diacritics, compute parallel vectors from the
-    # stripped form and pass them as extra RRF prefetch streams.  No extra
-    # LLM expand call — we reuse the already-expanded `dense_query` and just
-    # strip it.  Sparse is cheap local CPU, so we re-run _prepare_bm25_query
-    # + lemmatize on the stripped query to pick up any stripped-form
-    # inflection rules.
+    # Diacritic-stripped parallel streams. Reuse the expanded `dense_query`
+    # (no extra LLM call); rerun BM25 prep on the stripped query to pick up
+    # stripped-form inflection rules.
     _t = time.perf_counter()
     dense_vec_stripped = None
     sparse_vec_stripped = None
@@ -347,7 +285,6 @@ def search_documents(
         sparse_weighted_vec_stripped = list(sparse_model.embed([query_stripped]))[0]
         if VERBOSE: print(f"   ⏱ stripped embed: {time.perf_counter()-_t:.2f}s")
 
-    # ── Shared retrieval core: RRF + CE rerank ────────────────────────────
     _t = time.perf_counter()
     base_candidates, ce_scores = _retrieval_core(
         query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
@@ -359,7 +296,6 @@ def search_documents(
     )
     if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    # ── Production-only side-search (contact) ─────────────────────────────
     if "h3_contact_side_search" not in disabled:
         _t = time.perf_counter()
         contact_filter = qdrant_models.Filter(must=[
@@ -399,7 +335,6 @@ def search_documents(
                 filter=contact_filter,
             ),
         ]
-        # Diacritic-invariant streams for contact side-search
         if dense_vec_stripped is not None:
             _contact_prefetches.append(Prefetch(
                 query=dense_vec_stripped, using="dense",
@@ -448,34 +383,21 @@ def search_documents(
     else:
         contact_points = []
 
-    # ── Merge all candidate sources ───────────────────────────────────────
     all_candidates = _merge_unique_points(base_candidates, contact_points)
 
-    # ── Structured subject-list injection ─────────────────────────────────
-    # When the query is "list subjects in year N of program X" (intent.py
-    # detects all three signals), the relevance ranker is the wrong tool:
-    # we want enumeration of every required subject, not top-K relevance
-    # over per-row pdf_table_row chunks (each row = one subject, all share
-    # the same source URL, all score similarly under CE → margin pruning
-    # kills all but a few). Pull every matching row directly via Qdrant
-    # filter and pin them into the result via _authority_ids; CE pruning
-    # at the bottom of this function bypasses authority chunks (line ~326).
-    # format_context() in rag_chatbot.py already groups consecutive
-    # pdf_table_row chunks by semester/category, so the LLM gets a clean
-    # enumerated list.
+    # Subject-list injection: relevance ranking destroys per-row enumeration
+    # because every pdf_table_row from one study plan scores similarly under
+    # CE and gets cut by margin pruning. Pull rows directly via filter and
+    # pin them; CE pruning below bypasses chunks in `_authority_ids`.
     sp_authority_ids: set = set()
     _q_program = _query_program(query)
     _q_year = _query_study_year(query)
     if _query_asks_subject_list(query) and _q_program and _q_year > 0:
         _t = time.perf_counter()
-        # Server-side narrowing on `program` (text substring): the collection
-        # has ~60K pdf_table_row chunks total but only ~150 per program. Pass
-        # the FIRST word of the program name AS IT IS STORED — Qdrant's text
-        # match is case + diacritic sensitive on this field
-        # (verified: 'softwarove'→0 hits but 'Softwarov'→1155). Year filtering
-        # then happens in Python because the year marker is inside the chunk
-        # `text`, not a separate payload field.
-        _prog_token = _q_program.split()[0]  # e.g. 'Softwarové'
+        # Pass the program token AS STORED — Qdrant text match on this field
+        # is case + diacritic sensitive ('softwarove' → 0 hits, 'Softwarov'
+        # → 1155). Year is filtered in Python (marker is inside chunk text).
+        _prog_token = _q_program.split()[0]
         sp_filter = qdrant_models.Filter(must=[
             qdrant_models.FieldCondition(
                 key="content_kind",
@@ -500,11 +422,8 @@ def search_documents(
             sp_points.extend(page)
             if offset is None or not page:
                 break
-        # Split "Parent — Specialization" (em-dash) so we can match the
-        # specialization against the chunk text — table-row payloads often
-        # store only the parent program (e.g. "Informační technologie**")
-        # and mention the specialization (e.g. "Kybernetická bezpečnost")
-        # only inside the chunk text body.
+        # Table-row payloads often store only the parent program; the
+        # specialization appears only inside the chunk text body.
         if ' — ' in _q_program:
             _parent, _spec = _q_program.split(' — ', 1)
             _parent_norm = _normalize_match_text(_parent)
@@ -512,16 +431,11 @@ def search_documents(
         else:
             _parent_norm = _normalize_match_text(_q_program)
             _spec_norm = ''
-        # Year marker matches both "1. ročník" (with space, from
-        # _format_study_plan_row) and "1.ročník" (no space, from PDF doc titles).
+        # Year marker matches both "1. ročník" and "1.ročník" forms.
         _year_re = re.compile(rf"\b{_q_year}\.\s*rocnik", re.IGNORECASE)
-        # Subject-code regex: A[A-Z]<digit>[A-Z]+: — catches AB1XX, AP7AK, etc.
-        # Used to drop fallback chunks where _format_study_plan_row failed and
-        # only header/boilerplate text was indexed (no actual subject data).
+        # Subject code (e.g. AB1XX, AP7AK) — drops fallback chunks where
+        # _format_study_plan_row failed and only header text was indexed.
         _subject_code_re = re.compile(r'A[A-Z]\d[A-Z]+:')
-        # Python-side filter: parent program substring + year marker + (if any)
-        # specialization substring in text. All comparisons use the diacritic-
-        # stripped lowercase form so 'Kybernetická' matches 'kyberneticka'.
         matched_pts = []
         for pt in sp_points:
             text_raw = pt.payload.get('text', '')
@@ -532,11 +446,8 @@ def search_documents(
                     and (not _spec_norm or _spec_norm in text_norm)
                     and _subject_code_re.search(text_raw)):
                 matched_pts.append(pt)
-        # Same study plan exists in N academic years — keep only the latest one
-        # per (program, source-pdf-stem) so the LLM sees the current curriculum
-        # exactly once. Without this, "AP1DS Databázové systémy" appears 12×
-        # (once per academic year between 2020/21 and 2024/25), wasting context
-        # and confusing the answer formatting.
+        # Same study plan exists across multiple academic years — keep only
+        # the latest so the LLM sees the current curriculum exactly once.
         if matched_pts:
             latest_year = max(
                 (pt.payload.get('academic_year', '') for pt in matched_pts),
@@ -553,13 +464,8 @@ def search_documents(
                 existing_ids.add(pt.id)
         if VERBOSE: print(f"   ⏱ subject-list bypass ({_q_program!r} y{_q_year}): {len(sp_authority_ids)} rows pinned (from {len(sp_points)} pre-filter) in {time.perf_counter()-_t:.2f}s")
 
-    # ── Re-score admin/contact candidates that weren't in the core CE pool ─
-    # Pinned subject-list chunks (sp_authority_ids) get a fixed high CE score
-    # — they're definitionally relevant for the structured query. Without this,
-    # CE batch-score below would assign per-chunk scores that vary across rows
-    # of the same study plan, causing them to scatter across CE bands in the
-    # final sort and breaking format_context's consecutive same-source grouping
-    # (which produces one [Zdroj] block per source page rather than one per row).
+    # Fix subject-list rows to a high CE score so they don't scatter across
+    # CE bands and break format_context's consecutive-source grouping.
     if sp_authority_ids and ce_scores is not None:
         for pt in all_candidates:
             if pt.id in sp_authority_ids:
@@ -579,9 +485,8 @@ def search_documents(
                 ce_scores[pt.id] = float(s)
             if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
 
-    # Sort by CE score desc, with year-aware tie-breaking: within the same
-    # CE band (0.1), prefer newer documents. This ensures fresh content
-    # (e.g. 2025/2026 harmonogram) enters the diverse pool before old versions.
+    # CE score desc with year tie-breaking inside each 0.1 CE band so newer
+    # documents (e.g. 2025/2026 harmonogram) win over older versions.
     _t = time.perf_counter()
     ranked_points = sorted(
         all_candidates,
@@ -593,11 +498,7 @@ def search_documents(
     _authority_ids: set = sp_authority_ids
     if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")
 
-    # Pre-CE diverse pool: take top-N by CE-aware ranking, plus any pinned
-    # authority chunks (subject-list bypass) that fell outside the top-N.
-    # MAX_PER_SOURCE was removed 2026-04-23 — eval (compare_variants_*.log)
-    # showed it was dead code (reranker + CE margin + n_results are the
-    # natural caps).
+    # Top-N by CE ranking, plus pinned authority chunks that fell outside.
     diverse = list(ranked_points[:n_results])
     _diverse_id_set = {pt.id for pt in diverse}
     for pt in ranked_points:
@@ -605,7 +506,7 @@ def search_documents(
             diverse.append(pt)
             _diverse_id_set.add(pt.id)
 
-    # News-post filter — only remove posts if org page has higher CE than posts
+    # Drop news posts only when an org page outscores the median post.
     org_page_point = next(
         (pt for pt in ranked_points
          if pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES),
@@ -624,19 +525,14 @@ def search_documents(
             diverse.insert(0, org_page_point)
 
     if "ce_pipeline" not in disabled:
-        # ── Batch-score all unscored chunks in one CE call ─────────────────────
-        # Previously this was 2 separate reranker.predict() calls: one for
-        # unscored chunks in `diverse` (authority/injected), another for source
-        # expansion candidates.  Merging into a single batch saves GPU overhead.
+        # Batch-score unscored diverse chunks + same-source expansion in one
+        # reranker.predict() call to save GPU overhead.
         _pre_ce_diverse = list(diverse)
         _extra_scored_ids: set = set()
 
         if ce_scores and _RERANKER_AVAILABLE:
-            # 1) Unscored chunks already in diverse (e.g. authority injections)
             _unscored_diverse = [pt for pt in diverse if pt.id not in ce_scores]
 
-            # 2) Potential expansion candidates: unscored chunks from sources
-            #    already represented in diverse
             _diverse_sources: set[str] = {pt.payload.get('source', '') for pt in diverse}
             _diverse_ids_pre = {pt.id for pt in diverse}
             _expand_pts: list = []
@@ -646,7 +542,6 @@ def search_documents(
                 if pt.payload.get('source', '') in _diverse_sources:
                     _expand_pts.append(pt)
 
-            # Single batched CE call for both groups
             _all_to_score = _unscored_diverse + _expand_pts
             if _all_to_score:
                 _t_ce2 = time.perf_counter()
@@ -657,12 +552,11 @@ def search_documents(
                 _scores = reranker.predict(_pairs, show_progress_bar=False)
                 for pt, s in zip(_all_to_score, _scores):
                     ce_scores[pt.id] = float(s)
-                # Track which IDs came from outside the initial rerank pool
                 _extra_scored_ids = {pt.id for pt in _all_to_score}
                 if VERBOSE:
                     print(f"   ⏱ CE batch-score ({len(_all_to_score)} extra): {time.perf_counter()-_t_ce2:.2f}s")
 
-        # CE-based context pruning (relative margin + absolute floor in one pass)
+        # CE pruning: relative margin + absolute floor in one pass.
         if ce_scores:
             _best_ce = max(ce_scores.values())
             _ce_floor = _best_ce - CE_CONTEXT_MARGIN
@@ -683,10 +577,7 @@ def search_documents(
             _best_survivor = max(_pre_ce_diverse, key=lambda pt: ce_scores.get(pt.id, -999))
             diverse = [_best_survivor]
 
-        # ── CE-aware source expansion ──────────────────────────────────────────
-        # After CE pruning, re-admit chunks from surviving sources that scored
-        # above the CE floor.  All candidates are already scored by the batch
-        # call above — no additional reranker.predict() needed.
+        # Re-admit already-scored chunks from surviving sources above CE floor.
         if ce_scores and _RERANKER_AVAILABLE:
             _surviving_sources: set[str] = {pt.payload.get('source', '') for pt in diverse}
             _diverse_ids = {pt.id for pt in diverse}
@@ -711,22 +602,17 @@ def search_documents(
                     print(f"   ⏱ source expansion: +{len(_expansion)} chunks from existing sources")
 
         if ce_scores:
-            # Band-based sort: CE zaokrouhleno na pásy 0.1, uvnitř pásma vyhraje novější rok.
-            # Zabraňuje situaci, kdy starší verze dokumentu (z jiného roku) předbíhá novější
-            # jen kvůli zanedbatelnému rozdílu CE skóre.
-            # Authority chunks appear first so their curated, topic-specific content
-            # frames the answer before regular search results. The `source` key is
-            # tertiary to keep chunks from the same PDF page adjacent so
-            # `format_context` (rag_chatbot.py) can group consecutive same-source
-            # `pdf_table_row` chunks into one semester-grouped block.
+            # Sort: authority first, then CE bands of 0.1 (so newer year wins
+            # on tiny CE differences), then group same source together so
+            # format_context can merge consecutive pdf_table_row chunks.
             diverse.sort(key=lambda pt: (
-                0 if pt.id in _authority_ids else 1,            # authority first
-                round(-ce_scores.get(pt.id, -999) * 10),   # primárně: CE pás 0.1 (nižší = lepší)
-                pt.payload.get('source', ''),                # tercierně: stejný source těsně za sebou
-                -_payload_year_start(pt.payload or {}),      # quartérně: novější rok napřed
+                0 if pt.id in _authority_ids else 1,
+                round(-ce_scores.get(pt.id, -999) * 10),
+                pt.payload.get('source', ''),
+                -_payload_year_start(pt.payload or {}),
             ))
     else:
-        # ce_pipeline disabled: simplest path — sort by CE desc (or retrieval), take top n_results
+        # ce_pipeline disabled: sort by CE desc (or retrieval), take top n_results.
         diverse.sort(key=lambda pt: -(ce_scores.get(pt.id, getattr(pt, 'score', 0.0)) if ce_scores else getattr(pt, 'score', 0.0)))
         diverse = diverse[:n_results]
 
@@ -740,10 +626,8 @@ def search_documents(
     docs = _SearchResults(docs)
     docs.max_ce_score = max_ce
     if VERBOSE: print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
-    # One-line JSON log of the retrieval outcome — captured by journalctl so that
-    # if retrieval regresses in a long-running API process, we have the exact
-    # top-N URLs + CE scores to diff against a healthy run. See EVAL_RESULTS.md
-    # entry "2026-04-22 retrieval drift" for context.
+    # One-line retrieval log for journalctl — top-N URLs + CE scores so a
+    # long-running API process can be diffed against a healthy baseline.
     if _retrieval_logger.isEnabledFor(logging.INFO):
         top_ids = [(d.get('url') or d.get('source') or '')[:80] for d in docs[:5]]
         top_ce = [round(ce_scores.get(pt.id, 0.0), 3) for pt in diverse[:5]] if ce_scores else []
@@ -756,14 +640,10 @@ def search_documents(
     return docs
 
 
-# ── Baseline search (no heuristics) ──────────────────────────────────────
-# Pure retrieval: raw embed → RRF fusion → CE rerank → source dedup → top-K.
-# No expand_query, no intent detection, no authority injection, no pinning.
-# Used for A/B evaluation to measure true retrieval quality.
+# Pure retrieval baseline (no heuristics) used for A/B eval.
 def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     _t_search = time.perf_counter()
 
-    # Raw embeddings — no query expansion, no intent detection
     _t = time.perf_counter()
     dense_vec = embedding_model.encode([query])[0].tolist()
     if VERBOSE: print(f"   [BASELINE] dense embed: {time.perf_counter()-_t:.2f}s")
@@ -776,7 +656,6 @@ def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> lis
     sparse_weighted_vec = list(sparse_model.embed([query]))[0]
     if VERBOSE: print(f"   [BASELINE] BM25 embed: {time.perf_counter()-_t:.2f}s")
 
-    # Diacritic-invariant streams
     dense_vec_stripped = None
     sparse_vec_stripped = None
     sparse_lemma_vec_stripped = None
@@ -790,7 +669,6 @@ def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> lis
         sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
         sparse_weighted_vec_stripped = list(sparse_model.embed([query_stripped]))[0]
 
-    # Shared retrieval core: RRF + CE rerank
     _t = time.perf_counter()
     candidates, ce_scores = _retrieval_core(
         query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
@@ -802,20 +680,17 @@ def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> lis
     )
     if VERBOSE: print(f"   [BASELINE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    # Sort by CE score descending, fall back to RRF rank order, then take top-N.
-    # MAX_PER_SOURCE removed 2026-04-23 — eval-confirmed dead code.
     if ce_scores:
         ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
     else:
         ranked = list(candidates)
     diverse = list(ranked[:n_results])
 
-    # Sole result CE floor (off-topic guardrail)
+    # Sole result CE floor (off-topic guardrail).
     if len(diverse) == 1 and ce_scores:
         if ce_scores.get(diverse[0].id, -999) < CE_ABS_FLOOR:
             diverse = []
 
-    # Convert to doc dicts + return
     docs = [_point_to_doc(pt) for pt in diverse]
     if ce_scores:
         surviving_ids = {pt.id for pt in diverse}
@@ -829,13 +704,10 @@ def search_documents_baseline(query: str, n_results: int = TOP_K_RESULTS) -> lis
     return docs
 
 
-# ── Baseline + LLM query rewriting ───────────────────────────────────────
-# Like baseline but rewrites informal/short queries into precise formal queries
-# via LLM before dense embedding. BM25 stays on raw query (keyword matching).
+# Baseline + LLM rewrite for the dense leg; BM25 keeps the raw query.
 def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list[dict]:
     _t_search = time.perf_counter()
 
-    # Rewrite query for dense embedding, keep raw for BM25
     _t = time.perf_counter()
     rewritten = rewrite_query(query)
     dense_vec = embedding_model.encode([rewritten])[0].tolist()
@@ -849,7 +721,7 @@ def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list
     sparse_weighted_vec = list(sparse_model.embed([query]))[0]
     if VERBOSE: print(f"   [REWRITE] BM25 embed: {time.perf_counter()-_t:.2f}s")
 
-    # Diacritic-invariant streams (strip the rewritten dense query too)
+    # Strip the rewritten dense query too for the diacritic-stripped legs.
     dense_vec_stripped = None
     sparse_vec_stripped = None
     sparse_lemma_vec_stripped = None
@@ -863,7 +735,6 @@ def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list
         sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
         sparse_weighted_vec_stripped = list(sparse_model.embed([query_stripped]))[0]
 
-    # Shared retrieval core: RRF + CE rerank
     _t = time.perf_counter()
     candidates, ce_scores = _retrieval_core(
         query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
@@ -875,19 +746,17 @@ def search_documents_rewrite(query: str, n_results: int = TOP_K_RESULTS) -> list
     )
     if VERBOSE: print(f"   [REWRITE] RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    # Sort by CE score descending, take top-N. MAX_PER_SOURCE removed 2026-04-23.
     if ce_scores:
         ranked = sorted(candidates, key=lambda pt: -ce_scores.get(pt.id, -999))
     else:
         ranked = list(candidates)
     diverse = list(ranked[:n_results])
 
-    # Sole result CE floor (off-topic guardrail)
+    # Sole result CE floor (off-topic guardrail).
     if len(diverse) == 1 and ce_scores:
         if ce_scores.get(diverse[0].id, -999) < CE_ABS_FLOOR:
             diverse = []
 
-    # Convert to doc dicts + return
     docs = [_point_to_doc(pt) for pt in diverse]
     if ce_scores:
         surviving_ids = {pt.id for pt in diverse}

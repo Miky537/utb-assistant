@@ -1,6 +1,4 @@
-"""
-PDF text/table extraction, formatting, caching, and loading.
-"""
+"""PDF text/table extraction, formatting, caching, and loading."""
 
 import json
 import os
@@ -28,14 +26,9 @@ except ImportError:
     HAS_TQDM = False
 
 
-# =============================================================================
-# CONSTANTS
-# =============================================================================
-
 PDF_CACHE_VERSION = 3
 
-# Expand common Czech study-plan abbreviations so the embedding model
-# understands them semantically.
+# Expand Czech study-plan abbreviations so the embedder understands them.
 _COMPLETION_EXPAND = {
     'zk':  'zk (zkouška)',
     'kl':  'kl (klasifikovaný zápočet)',
@@ -51,23 +44,19 @@ _HEADER_EXPAND = {
     'c': 'Cvičení',
 }
 
-# Regex to extract the numeric suffix of a study-plan table row
+# Numeric suffix of a study-plan table row.
 _STUDY_PLAN_ROW_RE = re.compile(
     r'\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+(?:\s*,\s*\S+)?)\s+(\d+)\s*$'
 )
 
 
-# =============================================================================
-# TABLE HELPERS
-# =============================================================================
-
-# True if the table header contains subject code + credits columns (study plan)
+# True if the header has subject code + credits columns (study plan).
 def _is_study_plan_table(header_text: str) -> bool:
     h = header_text.lower()
     return 'zkratka' in h and ('kredity' in h or 'kr.' in h)
 
 
-# Format a study plan table row into a readable subject line with credits and semester
+# Format a study plan row as a readable subject line.
 def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
     plain = raw_row
     if header_text and plain.startswith(header_text):
@@ -84,7 +73,7 @@ def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
         return ''
     code, rest = parts[0], parts[1]
 
-    # Semester from code: A<study-form><semester_num>...
+    # Code format: A<study-form><semester_num>...
     sem_m = re.match(r'^A[A-Z](\d)', code)
     if sem_m:
         n = int(sem_m.group(1))
@@ -106,18 +95,18 @@ def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
     return '\n'.join(line for line in [line1, line2] if line)
 
 
-# Clean a single table cell value
+# Clean a single table cell value.
 def _clean_table_cell(cell) -> str:
     return clean_text(str(cell).replace('\n', ' '), keep_pipes=True) if cell is not None else ''
 
 
-# Expand abbreviated column headers (e.g. "kr." -> "Kredity")
+# Expand abbreviated column headers (e.g. "kr." -> "Kredity").
 def _normalize_table_header(cell: str, index: int) -> str:
     key = cell.strip().lower().rstrip(':')
     return _HEADER_EXPAND.get(key, cell.strip() or f"Sloupec {index + 1}")
 
 
-# Parse raw table data into header string + list of row dicts with labeled text
+# Parse raw table data into header string + row dicts.
 def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
     rows_raw = [[_clean_table_cell(c) for c in row] for row in (table_data or [])]
     rows_raw = [row for row in rows_raw if any(row)]
@@ -152,7 +141,7 @@ def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
     return header_text, rows
 
 
-# Convert table data to plain text (header + rows)
+# Convert table data to plain text (header + rows).
 def _table_to_text(table_data: list) -> str:
     header_text, rows = _table_to_rows(table_data)
     lines = [header_text] if header_text else []
@@ -160,7 +149,7 @@ def _table_to_text(table_data: list) -> str:
     return '\n'.join(line for line in lines if line)
 
 
-# Get the first short line as a section heading
+# Use the first short line as the section heading.
 def _extract_section_heading(text: str) -> str:
     for line in clean_text(text, preserve_lines=True).splitlines():
         line = line.strip()
@@ -169,11 +158,7 @@ def _extract_section_heading(text: str) -> str:
     return ""
 
 
-# =============================================================================
-# PDF TEXT EXTRACTION (char-level reconstruction)
-# =============================================================================
-
-# Detect bold/italic from a PDF font name string
+# Detect bold/italic from a PDF font name.
 def _detect_char_style(fontname: str) -> tuple[bool, bool]:
     fn = fontname.lower()
     is_bold = 'bold' in fn or fn.endswith('bd') or ',bold' in fn or '-bd' in fn
@@ -183,7 +168,7 @@ def _detect_char_style(fontname: str) -> tuple[bool, bool]:
     return is_bold, is_italic
 
 
-# Check if an RGB color is red (used for highlighting in PDFs)
+# True if the RGB color is red.
 def _is_red_color(color) -> bool:
     if not color or not isinstance(color, (list, tuple)):
         return False
@@ -193,28 +178,24 @@ def _is_red_color(color) -> bool:
     return False
 
 
-# Reconstruct page text from individual characters, adding markdown bold/italic/headings
+# Reconstruct page text from individual chars, adding markdown markers.
 def _extract_text_with_formatting(page) -> str:
     chars = page.chars
     if not chars:
         return page.extract_text() or ''
 
-    # --- Detect body font size (most common size) ---
     size_counts: dict[float, int] = {}
     for c in chars:
         sz = round(c.get('size', 0), 1)
         size_counts[sz] = size_counts.get(sz, 0) + 1
     body_size = max(size_counts, key=size_counts.get) if size_counts else 12.0
 
-    # --- Compute average character width for space detection ---
     widths = [c['x1'] - c['x0'] for c in chars if c['x1'] > c['x0']]
     avg_char_w = sum(widths) / len(widths) if widths else 6.0
 
-    # --- Sort chars by reading order (top-to-bottom, left-to-right) ---
     line_height = body_size * 1.2
     sorted_chars = sorted(chars, key=lambda c: (round(c['top'] / max(line_height * 0.5, 1)) , c['x0']))
 
-    # --- Group chars into runs (same style, same line) ---
     runs: list[dict] = []
     prev_char = None
 
@@ -268,7 +249,6 @@ def _extract_text_with_formatting(page) -> str:
 
         prev_char = c
 
-    # --- Apply markdown markers to each run ---
     parts: list[str] = []
     for run in runs:
         text = run['text']
@@ -310,11 +290,7 @@ def _extract_text_with_formatting(page) -> str:
     return ''.join(parts)
 
 
-# =============================================================================
-# PDF PAGE EXTRACTION
-# =============================================================================
-
-# Extract text and tables from a single PDF page
+# Extract text and tables from one PDF page.
 def _extract_page_payload(page, page_number: int) -> dict:
     try:
         table_objects = page.find_tables()
@@ -382,12 +358,7 @@ def _extract_page_payload(page, page_number: int) -> dict:
     }
 
 
-# =============================================================================
-# PDF URL / FILENAME MAPPING
-# =============================================================================
-
-# Convert a PDF URL to the local filename used by the downloader.
-# Returned name is filesystem-safe (Windows-invalid chars replaced with '_').
+# Convert a PDF URL to a filesystem-safe local filename.
 def _url_to_pdf_filename(url: str) -> str:
     parsed = urlparse(url)
     if 'mdocs-file=' in parsed.query:
@@ -405,7 +376,7 @@ def _url_to_pdf_filename(url: str) -> str:
     return filename
 
 
-# Build a mapping from local PDF filenames to their original URLs
+# Map local PDF filenames to their original URLs.
 def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
     if not pdf_urls_file.exists():
         return {}
@@ -417,16 +388,12 @@ def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
     return url_map
 
 
-# =============================================================================
-# PDF TITLE EXTRACTION
-# =============================================================================
-
-# Extract a descriptive title from the first lines of PDF text
+# Pick a descriptive title from the first lines of PDF text.
 def _pdf_title_from_text(text: str, fallback: str) -> str:
     lines = [ln.strip() for ln in text.split('\n') if ln.strip()]
 
     def _extend(idx: int) -> str:
-        """Append up to 2 following lines to make the title more specific."""
+        """Append up to 2 following lines for a more specific title."""
         parts = [lines[idx]]
         added = 0
         for ln in lines[idx + 1:]:
@@ -439,7 +406,7 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
         return ' | '.join(parts)[:200]
 
     def _expand_degree(title: str) -> str:
-        """Expand degree abbreviations so BM25 matches 'bakalářský'/'magisterský' queries."""
+        """Expand Bc./Ing./Mgr. so BM25 matches bakalářský/magisterský queries."""
         if re.search(r'\bBc\.?\b', title) and 'bakalářský' not in title.lower():
             title += ' (bakalářský)'
         elif re.search(r'\bIng\.?\b', title) and 'magisterský' not in title.lower():
@@ -448,7 +415,6 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
             title += ' (magisterský)'
         return title
 
-    # 0. "Název:" field
     for ln in lines:
         m = re.match(r'N[áa]zev\s*[:\|]+\s*(.+)', ln)
         if m:
@@ -456,19 +422,16 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
             if len(candidate) > 20 and 'studijní program' not in candidate.lower():
                 return candidate[:200]
 
-    # 1. Prefer lines that name the specific study program
     for i, ln in enumerate(lines):
         ll = ln.lower()
         if 'studijní program' in ll or 'studijní plán' in ll:
             return _expand_degree(_extend(i))
 
-    # 2. Broader program/obor hint
     for i, ln in enumerate(lines):
         ll = ln.lower()
         if ('program' in ll or 'obor' in ll) and len(ln) > 15:
             return _expand_degree(_extend(i))
 
-    # 3. First substantive line
     for ln in lines:
         if len(ln) > 15:
             return ln[:200]
@@ -476,14 +439,10 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
     return fallback
 
 
-# =============================================================================
-# PDF PAGE CACHING & LOADING
-# =============================================================================
-
 _PAGE_SEP = '\f'
 
 
-# Extract all pages from a PDF file (with disk caching)
+# Extract all pages from a PDF file (with disk caching).
 def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
     cache_path = pdf_path.with_suffix('.cache.json')
 
@@ -513,7 +472,7 @@ def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
     return pages
 
 
-# Process a single PDF: extract pages and build document payloads with metadata
+# Process one PDF: extract pages and build document payloads.
 def _process_one_pdf(args: tuple) -> list[dict]:
     pdf_path, source_url = args
     try:
@@ -553,7 +512,7 @@ def _process_one_pdf(args: tuple) -> list[dict]:
             'section_heading': _extract_section_heading(page.get('narrative_text', '') or page_text),
         })
 
-    # Propagate page-1's academic year to all later pages
+    # Propagate page-1's academic year to later pages.
     if docs:
         page1_year       = docs[0]['academic_year']
         page1_year_start = docs[0]['academic_year_start']
@@ -562,7 +521,7 @@ def _process_one_pdf(args: tuple) -> list[dict]:
                 doc['academic_year']       = page1_year
                 doc['academic_year_start'] = page1_year_start
 
-    # Calendar PDF detection: merge all pages into a single document
+    # Calendar PDFs are merged into one document.
     if docs and _is_calendar_pdf(docs[0].get('title', '')):
         merged_text = '\n'.join(d.get('text', '') for d in docs)
         merged = docs[0].copy()
@@ -579,7 +538,7 @@ def _process_one_pdf(args: tuple) -> list[dict]:
 _DEFAULT_PDF_URLS_FILE = Path(__file__).resolve().parent.parent.parent / 'backend' / 'data' / 'scraped' / 'pdf_urls.txt'
 
 
-# Load all PDFs from a directory, process them in parallel, return document dicts
+# Load all PDFs from a directory in parallel, return document dicts.
 def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = _DEFAULT_PDF_URLS_FILE) -> list[dict]:
     if not HAS_PDFPLUMBER:
         return []
@@ -593,7 +552,7 @@ def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = _DEFAULT_PDF_URLS_FILE) -> li
     workers = max(1, cpu_count() - 1)
     print(f"📄 Nalezeno {len(pdf_files)} PDF souborů (paralelní extrakce, {workers} jader)")
 
-    # Warn about PDFs listed in pdf_urls.txt but missing locally
+    # Warn about PDFs listed in pdf_urls.txt but missing locally.
     if url_map:
         local_names = {p.name for p in pdf_files}
         missing = [name for name in url_map if name not in local_names]

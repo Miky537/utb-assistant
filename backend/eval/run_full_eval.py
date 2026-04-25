@@ -43,17 +43,9 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(EVAL_DIR)), "test_logs")
 def run_paraphrase_eval(verbose: bool = False, search_fn=None,
                         paraphrases_path: str | None = None,
                         max_workers: int = 1) -> dict:
-    """Run paraphrase robustness eval. Returns summary dict.
-
-    `paraphrases_path` lets callers run the same checker against alternate
-    paraphrase files (e.g. paraphrases_en.json); default is the CS file.
-
-    `max_workers` > 1 fans out the search calls through a ThreadPoolExecutor.
-    GPU-bound CE rerank still serialises internally, but the BGE-M3 API +
-    Ollama expand + Qdrant + sparse BM25 phases parallelise — typical
-    speedup 2-4× on the heuristic path. Scoring + stats aggregation are
-    serial; results dict shape is unchanged from the serial run.
-    """
+    """Run paraphrase robustness eval. Returns summary dict."""
+    # max_workers > 1 parallelises retrievals; GPU-bound CE rerank still
+    # serialises internally, but BGE-M3 API + Ollama expand + Qdrant + BM25 overlap.
     if search_fn is None:
         from backend.search import search_documents
         search_fn = search_documents
@@ -73,8 +65,7 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
     failures = []
     per_query: list[dict] = []
 
-    # Flatten (entry, variant) pairs once so we can dispatch them through
-    # the pool by index and re-associate on completion.
+    # Flatten so worker pool can index into a shared results array.
     tasks: list[tuple[dict, dict]] = [
         (entry, variant) for entry in data for variant in entry["variants"]
     ]
@@ -122,7 +113,6 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
                 fut.result()  # surface exceptions
                 _bump_progress()
 
-    # Score serially after all retrievals done.
     total_search_time = sum(timings)
     slowest = (0.0, "")
     total_passed = 0
@@ -181,11 +171,8 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
 def run_synthetic_eval(verbose: bool = False, search_fn=None,
                         synthetic_path: str | None = None,
                         max_workers: int = 1) -> dict:
-    """Run synthetic recall eval. Returns summary dict.
-
-    `synthetic_path` allows pointing at an alternate question file (e.g.
-    a quick-eval subset). `max_workers > 1` parallelises retrievals via a
-    ThreadPoolExecutor (same caveats as `run_paraphrase_eval`)."""
+    """Run synthetic recall eval. Returns summary dict."""
+    # Same parallelisation caveats as run_paraphrase_eval.
     if search_fn is None:
         from backend.search import search_documents
         search_fn = search_documents
@@ -466,7 +453,7 @@ def print_comparison_report(heuristic: dict, baseline: dict, label: str) -> str:
     h_pct = heuristic.get("pct", 0)
     b_pct = baseline.get("pct", 0)
     delta = b_pct - h_pct
-    # Heuristic dependency: what fraction of remaining gap to 100% do heuristics close?
+    # What fraction of the gap baseline→100% do heuristics close?
     dep = (h_pct - b_pct) / (100 - b_pct) * 100 if b_pct < 100 else 0
 
     p(f"\n{'Metric':<20} {'Heuristic':>12} {'Baseline':>12} {'Delta':>10}")
@@ -495,7 +482,7 @@ def print_comparison_report(heuristic: dict, baseline: dict, label: str) -> str:
             d = b_p - h_p
             p(f"{key:<25} {h_p:>7.1f}% {b_p:>7.1f}% {d:>+7.1f}%")
 
-    # Baseline-only failures (queries that heuristic path passes but baseline fails)
+    # Queries the heuristic path passes but baseline fails.
     h_fail_set = {f.get("query", f.get("question", "")) for f in heuristic.get("failures", [])}
     b_fail_set = {f.get("query", f.get("question", "")) for f in baseline.get("failures", [])}
     baseline_only_fails = b_fail_set - h_fail_set
@@ -522,7 +509,6 @@ def main():
     run_synth = args.only in (None, "synth")
     run_faith = args.only in (None, "faith")
 
-    # Load models only if running retrieval evals
     if run_para or run_synth:
         print("Loading models and DB...", flush=True)
         import warnings

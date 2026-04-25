@@ -46,13 +46,12 @@ def check_retrieval(assertions: dict, docs: list[dict]) -> tuple[bool, list[str]
     """Check retrieval assertions against returned docs. Returns (passed, failures)."""
     failures = []
 
-    # primary_must_include
     pmi = assertions.get("primary_must_include", "")
     if pmi:
         if not any(pmi.lower() in _primary_programme(doc) for doc in docs):
             failures.append(f'No result has primary programme containing "{pmi}"')
 
-    # source_must_include — all conditions must match on at least one doc
+    # All conditions must match on the same doc.
     conditions = assertions.get("source_must_include", [])
     if conditions:
         found = any(
@@ -63,7 +62,7 @@ def check_retrieval(assertions: dict, docs: list[dict]) -> tuple[bool, list[str]
             cond_str = " AND ".join(f'{f}~"{s}"' for f, s in conditions)
             failures.append(f"No result matched [{cond_str}]")
 
-    # source_any_of — at least one alternative group must match
+    # At least one alternative group must match on a single doc.
     any_of = assertions.get("source_any_of", [])
     if any_of:
         found = any(
@@ -77,14 +76,12 @@ def check_retrieval(assertions: dict, docs: list[dict]) -> tuple[bool, list[str]
             )
             failures.append(f"No result matched any of [{alt_str}]")
 
-    # top_doc_must_include
     top_conditions = assertions.get("top_doc_must_include", [])
     if top_conditions and docs:
         if not all(_matches(docs[0], field, substr) for field, substr in top_conditions):
             cond_str = " AND ".join(f'{f}~"{s}"' for f, s in top_conditions)
             failures.append(f"First result did not match [{cond_str}]")
 
-    # source_must_not_dominate
     dom = assertions.get("source_must_not_dominate")
     if dom and docs:
         field, substr = dom
@@ -119,7 +116,6 @@ def main():
             print(f"No paraphrases found for test #{args.test}")
             sys.exit(1)
 
-    # Stats per variant type
     stats: dict[str, dict] = {}
     for vtype in ["informal", "misspelled", "short", "rephrased"]:
         stats[vtype] = {"pass": 0, "fail": 0, "total_time": 0.0, "failures": []}

@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""
-BGE-M3 embedding client with remote API + local CPU fallback.
-
-Primary: POSTs texts to a BGE-M3 inference API. On connection failure after
-retries, falls back to loading BAAI/bge-m3 locally on CPU and serves every
-subsequent call from there. Once fallback is active it stays active for the
-process lifetime — students should not pay the retry-timeout cost on every query.
-
-encode() returns an L2-normalized np.ndarray of shape (n, 1024), matching what
-the rest of the codebase expects for cosine-similarity math.
-
-Does NOT import from config.py to avoid triggering heavy model loads.
-"""
+"""BGE-M3 embedding client with remote API and sticky local CPU fallback."""
 import logging
 import os
 import random
@@ -37,9 +25,7 @@ class BgeM3Embedder:
         self.api_url = api_url or os.getenv("BGE_M3_API_URL", BGE_M3_API_URL_DEFAULT)
         self.timeout = timeout or BGE_M3_API_TIMEOUT
         self.session = requests.Session()
-        # Optional API key authentication (set BGE_API_KEY in .env to enable).
-        # The GCP VM server rejects requests without it if configured server-side;
-        # when the server runs without BGE_API_KEY set, this header is ignored.
+        # Optional API key (set BGE_API_KEY in .env); ignored if server has none.
         api_key = os.getenv("BGE_API_KEY", "")
         if api_key:
             self.session.headers["X-API-Key"] = api_key
@@ -48,7 +34,6 @@ class BgeM3Embedder:
         self._use_local = False    # sticky once API has failed
         self._local_lock = threading.Lock()
 
-    # ── Remote API call with retry ──────────────────────────────────────
     def _embed_remote(self, texts: list[str]) -> list[list[float]]:
         last_err = None
         for attempt in range(_MAX_RETRIES):
@@ -90,13 +75,12 @@ class BgeM3Embedder:
 
         raise ConnectionError(f"BGE-M3 API failed after {_MAX_RETRIES} retries: {last_err}")
 
-    # ── Local CPU fallback ──────────────────────────────────────────────
     def _ensure_local_model(self):
         with self._local_lock:
             if self._local_model is not None:
                 return
             log.warning("BGE-M3 API unreachable, loading local model %s on CPU "
-                        "(first call will be slow, ~2GB download if not cached)",
+                        "(first call slow, ~2GB download if not cached)",
                         _LOCAL_MODEL_NAME)
             try:
                 from sentence_transformers import SentenceTransformer
@@ -117,13 +101,8 @@ class BgeM3Embedder:
         self.last_latency = time.perf_counter() - t0
         return np.asarray(vecs, dtype=np.float32)
 
-    # ── Public interface ────────────────────────────────────────────────
     def encode(self, texts: list[str], **kwargs) -> np.ndarray:
-        """Return L2-normalized embeddings as np.ndarray of shape (n, 1024).
-
-        Kwargs accepted for SentenceTransformer compatibility but mostly ignored
-        (normalization is always on; show_progress_bar and batch_size honored).
-        """
+        """Return L2-normalized embeddings, shape (n, 1024)."""
         if self._use_local:
             return self._embed_local(texts)
 
@@ -146,12 +125,7 @@ class BgeM3Embedder:
         return arr / norms
 
     def is_available(self) -> bool:
-        """Pure ping to the remote API — does NOT flip the local fallback flag.
-
-        Returns True if the remote API responds successfully. Returns False on any
-        failure; callers should treat False as "local fallback will kick in on first
-        real encode() call".
-        """
+        """Ping the remote API; does not flip the local fallback flag."""
         try:
             resp = self.session.post(
                 self.api_url,

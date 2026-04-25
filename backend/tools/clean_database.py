@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
-"""
-Vyčištění a přebudování RAG databáze (Qdrant).
-Odstraní záznamy, které obsahují jen názvy souborů bez reálného obsahu.
+"""Rebuild a clean Qdrant collection from scraped content (drops records that are only filenames).
 
-Použití:
+Usage:
     python clean_database.py --content usable_content.json --output qdrant_database_clean/
-
-Požadavky:
-    pip install qdrant-client[fastembed] tqdm
 """
 
 import argparse
@@ -35,14 +30,10 @@ try:
     from fastembed import SparseTextEmbedding
     from tqdm import tqdm
 except ImportError as e:
-    print(f"❌ Chybí knihovna: {e}")
-    print("   Instalace: pip install qdrant-client[fastembed] tqdm")
+    print(f"❌ Missing dependency: {e}")
+    print("   Install: pip install qdrant-client[fastembed] tqdm")
     sys.exit(1)
 
-
-# =============================================================================
-# KONFIGURACE
-# =============================================================================
 
 from backend.constants import (
     DENSE_VECTOR_SIZE    as DENSE_SIZE,
@@ -59,12 +50,8 @@ def stable_uuid(string_id: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, string_id))
 
 
-# =============================================================================
-# FUNKCE PRO ČIŠTĚNÍ
-# =============================================================================
-
 def clean_html(text: str) -> str:
-    """Odstraní HTML tagy."""
+    """Strip HTML tags and entities."""
     if not text:
         return ""
     clean = re.sub(r'<[^>]+>', ' ', text)
@@ -74,83 +61,74 @@ def clean_html(text: str) -> str:
 
 
 def is_meaningful_content(text: str, title: str = "") -> bool:
-    """
-    Zkontroluje, jestli text obsahuje smysluplný obsah,
-    ne jen opakovaný název souboru.
-    """
+    """Check that text has real content, not just repeated filename tokens."""
     if not text:
         return False
-    
+
     cleaned = clean_html(text)
-    
-    # Příliš krátký
+
     if len(cleaned) < MIN_CONTENT_LENGTH:
         return False
-    
+
     words = cleaned.lower().split()
     unique_words = set(words)
 
-    # Zkontroluj, jestli to není jen opakovaný název
     if title:
         title_words = set(title.lower().replace('_', ' ').replace('-', ' ').split())
-        # Pokud většina unikátních slov je z názvu, je to prázdné
         overlap = unique_words.intersection(title_words)
         non_title_words = unique_words - overlap - {'verze', 'stáhnout', 'naposledy', 'aktualizováno'}
-        
+
         if len(non_title_words) < 10:
             return False
-    
-    # Zkontroluj opakování
+
     if len(words) > 0:
         most_common_word = Counter(words).most_common(1)[0]
-        # Pokud jedno slovo tvoří víc než 30% textu, je to spam
+        # One word covering > 30 % of the text is a spam indicator
         if most_common_word[1] / len(words) > 0.3:
             return False
-    
+
     return True
 
 
 def analyze_content(data: list[dict]) -> dict:
-    """Analyzuje obsah a rozdělí na kvalitní a nekvalitní."""
-    
+    """Split records into good/bad based on content quality."""
+
     good_records = []
     bad_records = []
-    
+
     stats = {
         'total': len(data),
         'by_type': Counter(),
         'good_by_type': Counter(),
         'bad_reasons': Counter()
     }
-    
+
     for item in data:
         post_type = item.get('post_type', 'unknown')
         stats['by_type'][post_type] += 1
-        
-        # Spoj všechny části obsahu
+
         text_parts = []
         for part_type, part_text in item.get('content_parts', []):
-            if part_text and part_type != 'title':  # Ignoruj samotný title
+            if part_text and part_type != 'title':
                 text_parts.append(part_text)
-        
+
         full_text = ' '.join(text_parts)
         title = item.get('title', '')
-        
+
         if is_meaningful_content(full_text, title):
             good_records.append(item)
             stats['good_by_type'][post_type] += 1
         else:
             bad_records.append(item)
-            
-            # Zjisti důvod
+
             cleaned = clean_html(full_text)
             if len(cleaned) < MIN_CONTENT_LENGTH:
-                stats['bad_reasons']['příliš krátké'] += 1
+                stats['bad_reasons']['too short'] += 1
             elif len(set(cleaned.lower().split())) < MIN_UNIQUE_WORDS:
-                stats['bad_reasons']['málo unikátních slov'] += 1
+                stats['bad_reasons']['too few unique words'] += 1
             else:
-                stats['bad_reasons']['opakovaný obsah'] += 1
-    
+                stats['bad_reasons']['repeated content'] += 1
+
     return {
         'good': good_records,
         'bad': bad_records,
@@ -159,7 +137,7 @@ def analyze_content(data: list[dict]) -> dict:
 
 
 def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
-    """Rozdělí text na chunky."""
+    """Split text into overlapping word-window chunks."""
     text = clean_html(text)
     text = re.sub(r'[^\w\s\.\,\!\?\-\:\;\(\)áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]', ' ', text)
     text = re.sub(r'\s+', ' ', text).strip()
@@ -192,21 +170,20 @@ def build_clean_database(
     output_dir: Path,
     collection_name: str = "fai_utb_clean"
 ):
-    """Vytvoří vyčištěnou Qdrant databázi s hybrid search vektory."""
+    """Build a clean Qdrant collection with hybrid (dense + sparse) vectors."""
 
-    print(f"\n🤖 Načítám dense embedding model (BGE-M3)...")
+    print(f"\n🤖 Loading dense embedding model (BGE-M3)...")
     from backend.bge_client import BgeM3Embedder
     dense_model = BgeM3Embedder()
 
-    print(f"🤖 Načítám sparse model (BM25)...")
+    print(f"🤖 Loading sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
-    print(f"💾 Vytvářím Qdrant databázi v: {output_dir}")
+    print(f"💾 Creating Qdrant database at: {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     client = QdrantClient(path=str(output_dir))
 
-    # Smaž existující kolekci a vytvoř novou
     existing = [c.name for c in client.get_collections().collections]
     if collection_name in existing:
         client.delete_collection(collection_name)
@@ -223,10 +200,9 @@ def build_clean_database(
         ),
     )
 
-    # Připrav chunky
     all_chunks = []   # (chunk_id, text, metadata)
 
-    print(f"\n📝 Zpracovávám {len(records)} záznamů...")
+    print(f"\n📝 Processing {len(records)} records...")
 
     for item in tqdm(records, desc="Chunking"):
         text_parts = []
@@ -252,10 +228,9 @@ def build_clean_database(
                 }
             ))
 
-    print(f"✅ Vytvořeno {len(all_chunks)} chunků")
+    print(f"✅ Created {len(all_chunks)} chunks")
 
-    # Embedding a uložení po dávkách
-    print(f"\n🔢 Generuji embeddingy a ukládám do Qdrant...")
+    print(f"\n🔢 Generating embeddings and upserting to Qdrant...")
 
     batch_size = 100
     for i in tqdm(range(0, len(all_chunks), batch_size), desc="Embedding & upsert"):
@@ -288,7 +263,7 @@ def build_clean_database(
         client.upsert(collection_name=collection_name, points=points)
 
     total = client.count(collection_name=collection_name).count
-    print(f"\n✅ Databáze vytvořena: {total} dokumentů")
+    print(f"\n✅ Database built: {total} documents")
 
     return client, dense_model, sparse_model
 
@@ -296,8 +271,8 @@ def build_clean_database(
 def test_search(client: QdrantClient, dense_model,
                 sparse_model: SparseTextEmbedding, collection_name: str,
                 queries: list[str]):
-    """Otestuje hybrid vyhledávání."""
-    print(f"\n🧪 Testovací dotazy (hybrid search):")
+    """Smoke-test hybrid search with a few sample queries."""
+    print(f"\n🧪 Test queries (hybrid search):")
     print("-" * 50)
 
     for query in queries:
@@ -335,68 +310,63 @@ def main():
     parser = argparse.ArgumentParser(description='Rebuild clean RAG database (Qdrant)')
     parser.add_argument('--content', type=str,
                         default=os.path.join(_PROJECT_ROOT, 'backend/data/scraped/usable_content.json'),
-                        help='Cesta k usable_content.json')
+                        help='Path to usable_content.json')
     parser.add_argument('--output', type=str,
                         default=os.path.join(_PROJECT_ROOT, 'qdrant_database_clean'),
-                        help='Výstupní složka pro vyčištěnou Qdrant databázi')
-    
+                        help='Output folder for the clean Qdrant database')
+
     args = parser.parse_args()
-    
+
     print("=" * 60)
     print("REBUILD CLEAN RAG DATABASE")
     print("=" * 60)
-    
-    # Načti data
+
     content_file = Path(args.content)
     if not content_file.exists():
-        print(f"❌ Soubor neexistuje: {content_file}")
+        print(f"❌ File not found: {content_file}")
         sys.exit(1)
-    
-    print(f"\n📂 Načítám: {content_file}")
+
+    print(f"\n📂 Loading: {content_file}")
     with open(content_file, 'r', encoding='utf-8') as f:
         data = json.load(f)
-    
-    print(f"   Celkem záznamů: {len(data)}")
-    
-    # Analyzuj a vyčisti
-    print(f"\n🔍 Analyzuji kvalitu obsahu...")
+
+    print(f"   Records total: {len(data)}")
+
+    print(f"\n🔍 Analyzing content quality...")
     result = analyze_content(data)
-    
+
     stats = result['stats']
-    print(f"\n📊 STATISTIKY:")
-    print(f"   Celkem záznamů: {stats['total']}")
-    print(f"   ✅ Kvalitní: {len(result['good'])}")
-    print(f"   ❌ Vyřazené: {len(result['bad'])}")
-    
-    print(f"\n   Podle typu (celkem → kvalitní):")
+    print(f"\n📊 STATS:")
+    print(f"   Total records: {stats['total']}")
+    print(f"   ✅ Good:    {len(result['good'])}")
+    print(f"   ❌ Dropped: {len(result['bad'])}")
+
+    print(f"\n   By type (total → good):")
     for post_type, total in stats['by_type'].most_common():
         good = stats['good_by_type'].get(post_type, 0)
         print(f"      {post_type}: {total} → {good}")
-    
-    print(f"\n   Důvody vyřazení:")
+
+    print(f"\n   Drop reasons:")
     for reason, count in stats['bad_reasons'].most_common():
         print(f"      {reason}: {count}")
-    
+
     if not result['good']:
-        print("\n❌ Žádné kvalitní záznamy! Zkontroluj data.")
+        print("\n❌ No good records — check your input data.")
         sys.exit(1)
-    
-    # Ulož vyřazené pro kontrolu
+
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
-    
+
     rejected_file = output_dir / 'rejected_records.json'
     with open(rejected_file, 'w', encoding='utf-8') as f:
-        json.dump(result['bad'][:100], f, indent=2, ensure_ascii=False)  # Jen prvních 100
-    print(f"\n📝 Ukázka vyřazených záznamů: {rejected_file}")
-    
-    # Buduj databázi
+        json.dump(result['bad'][:100], f, indent=2, ensure_ascii=False)
+    print(f"\n📝 Sample of dropped records: {rejected_file}")
+
     client, dense_model, sparse_model = build_clean_database(
         result['good'],
         output_dir
     )
 
-    # Test
     test_queries = [
         "přijímací řízení bakalářské studium",
         "státní závěrečné zkoušky",
@@ -407,11 +377,11 @@ def main():
 
     total = client.count(collection_name="fai_utb_clean").count
     print("\n" + "=" * 60)
-    print("✅ HOTOVO!")
+    print("✅ DONE")
     print("=" * 60)
-    print(f"\nVyčištěná databáze: {args.output}/")
-    print(f"Počet dokumentů: {total}")
-    print(f"\nPro použití v chatbotu uprav cestu:")
+    print(f"\nClean database: {args.output}/")
+    print(f"Document count: {total}")
+    print(f"\nTo use in chatbot, set:")
     print(f'   QDRANT_DB_PATH = "{args.output}"')
     print(f'   COLLECTION_NAME = "fai_utb_clean"')
 

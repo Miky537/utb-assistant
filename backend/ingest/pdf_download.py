@@ -1,12 +1,4 @@
-"""
-Auto-download chybějících PDFek z `pdf_urls.txt` do lokálního adresáře.
-
-Volá se z `update_pipeline.py` před indexací (auto-detekce missing files)
-a z `backend/tools/download_pdfs.py` jako standalone CLI.
-
-Skip-on-exists: existující soubory se NEPŘESTAHUJÍ, žádný timestamp suffix
-(historický bug v původním download_pdfs.py vytvářel duplicity).
-"""
+"""Download missing PDFs listed in pdf_urls.txt; skip files already on disk."""
 
 from __future__ import annotations
 
@@ -67,21 +59,7 @@ def download_missing_pdfs(
     timeout: int = 30,
     on_failure: list[tuple[str, str]] | None = None,
 ) -> tuple[int, int, int]:
-    """
-    Stáhne PDFka z `pdf_urls_file`, která ještě nejsou v `pdf_dir`.
-    Existující soubory přeskočí (žádný timestamp suffix).
-
-    Args:
-        pdf_dir: Cílový adresář pro stažené PDFka (vytvoří se, pokud neexistuje).
-        pdf_urls_file: Plain-text seznam URL (jeden per řádek, # komentáře OK).
-        max_workers: Počet paralelních stahovacích threadů.
-        timeout: HTTP timeout per request (sekundy).
-        on_failure: Pokud volající poskytne list, naplní se (url, reason)
-            tuply pro každou neúspěšnou URL — užitečné pro detailní log.
-
-    Returns:
-        (downloaded, skipped_existing, failed)
-    """
+    """Download URLs from pdf_urls_file into pdf_dir; returns (downloaded, skipped, failed)."""
     if not pdf_urls_file.exists():
         return (0, 0, 0)
 
@@ -152,7 +130,7 @@ def _print_summary(downloaded: int, skipped: int, failed: int, elapsed: float) -
 
 
 def main() -> None:
-    """CLI entry point — zachováno pro backward compat se standalone použitím."""
+    """Standalone CLI entry point."""
     project_root = Path(__file__).resolve().parent.parent.parent
     pdf_urls_file = project_root / "backend" / "data" / "scraped" / "pdf_urls.txt"
     pdf_dir = project_root / "backend" / "data" / "downloaded_pdfs"

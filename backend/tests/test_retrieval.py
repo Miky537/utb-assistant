@@ -1,22 +1,11 @@
 #!/usr/bin/env python3
-"""
-Retrieval quality test suite for FAI UTB chatbot.
+"""Retrieval quality test suite for FAI UTB chatbot.
 
 Usage:
     python test_retrieval.py              # retrieval-only (fast, no LLM)
     python test_retrieval.py --full       # + LLM answer checks (slow)
     python test_retrieval.py --test SWI   # run only tests whose name contains "SWI"
     python test_retrieval.py --full --log # write results to test_results.log
-
-Each test case defines:
-  query                 - the user question
-  source_must_include   - at least ONE returned doc must match ALL these (field, substr) pairs
-  source_any_of         - at least ONE returned doc must satisfy ONE of several alternative
-                          condition groups (useful when the authoritative source moved)
-  source_must_not_dominate - if this (field, substr) matches >40% of results → FAIL
-                             (catches wrong-programme flooding)
-  answer_must_contain   - strings that MUST appear in the LLM answer  (--full only)
-  answer_must_not_contain - strings that must NOT appear in the answer (--full only)
 """
 
 import sys
@@ -26,24 +15,21 @@ import re
 import datetime
 import time
 
-# Ensure repo root on sys.path so "from backend.X import Y" resolves when run directly.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir)))
 
-# ─── Load bot (models + DB) ───────────────────────────────────────────────────
 print("Loading models and DB (this takes ~10 s)...\n")
 import warnings
 warnings.filterwarnings("ignore")
 from backend.config import embedding_model
 from backend import search as _search_module
 from backend.search import search_documents, search_documents_baseline
-_search_module.VERBOSE = False   # suppress per-query timing output during tests
+_search_module.VERBOSE = False
 from backend.rag_chatbot import chat
 
 
-# ─── Test cases ───────────────────────────────────────────────────────────────
 # fmt: off
 TESTS = [
-    # ══ PROBLEMATIC QUERIES — regression tests for known past failures ════════
+    # Regression tests for known past failures
     {
         "name": "Děkan FAI — aktuální osoba",
         "query": "Kdo je děkan FAI UTB?",
@@ -55,7 +41,7 @@ TESTS = [
         "name": "Studijní oddělení — úřední hodiny (answer check)",
         "query": "Jaké jsou úřední hodiny studijního oddělení FAI?",
         "source_must_include": [("source", "/studium/studijni-oddeleni/uredni-hodiny/")],
-        "answer_must_contain": ["pondělí", "středa"],   # days must be present
+        "answer_must_contain": ["pondělí", "středa"],
     },
     {
         "name": "Studijní oddělení — kontakt (answer check)",
@@ -84,16 +70,14 @@ TESTS = [
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 
-    # ══ Study plans: SWI Bc. ═════════════════════════════════════════════════
-    # primary_must_include checks the MAIN programme name (before first |),
-    # so IT docs "Specializace: Softwarové inženýrství" don't satisfy it.
+    # SWI Bc. study plans
     {
         "name": "SWI Bc. 1. ročník — nominative",
         "query": "Jaké předměty jsou v 1. ročníku bakalářského studia softwarového inženýrství?",
         "primary_must_include": "softwarové inženýrství",
         "top_doc_must_include": [("title", "softwarové inženýrství 1.ročník"), ("source", "#p1")],
         "source_must_not_dominate": ("title", "informační technologie"),
-        "answer_must_contain": ["AP1PA"],   # subject code for Programování a algoritmizace (year 1)
+        "answer_must_contain": ["AP1PA"],
     },
     {
         "name": "SWI Bc. 1. ročník — genitive 'softwarového'",
@@ -101,37 +85,35 @@ TESTS = [
         "primary_must_include": "softwarové inženýrství",
         "top_doc_must_include": [("title", "softwarové inženýrství 1.ročník"), ("source", "#p1")],
         "source_must_not_dominate": ("title", "informační technologie"),
-        "answer_must_contain": ["AP1PA"],   # subject code for Programování a algoritmizace (year 1)
+        "answer_must_contain": ["AP1PA"],
     },
     {
         "name": "SWI Bc. 1. ročník — typo 'sotftwarového'",
         "query": "Jaké jsou povivnné předměty v 1. ročníku bakalářského studia sotftwarového inženýrství?",
         "primary_must_include": "softwarové inženýrství",
         "source_must_not_dominate": ("title", "informační technologie"),
-        "warn_only": True,   # known limitation: severe typo breaks stem-prefix match
+        "warn_only": True,
     },
     {
         "name": "SWI Bc. 2. ročník",
         "query": "Jaké předměty jsou ve 2. ročníku bakalářského studia softwarového inženýrství?",
         "primary_must_include": "softwarové inženýrství",
         "source_must_not_dominate": ("title", "informační technologie"),
-        "answer_must_contain": ["AP3AL"],   # subject code for Algoritmy a datové struktury (year 2)
+        "answer_must_contain": ["AP3AL"],
     },
 
-    # ── Study plans: IT Bc. ──────────────────────────────────────────────────
     {
         "name": "IT Bc. 1. ročník",
         "query": "Jaké předměty jsou v 1. ročníku bakalářského studia informačních technologií?",
     },
 
-    # ── Study plans: general (should ask which programme) ────────────────────
     {
         "name": "Bc. 1. ročník — no programme specified",
         "query": "Jaké předměty jsou v 1. ročníku bakalářského studia?",
-        "answer_should_ask_programme": True,  # LLM should ask which programme
+        "answer_should_ask_programme": True,
     },
 
-    # ── Contact / person queries ─────────────────────────────────────────────
+
     {
         "name": "Studijní oddělení — kontakt",
         "query": "Jaký je kontakt na studijní oddělení FAI?",
@@ -150,7 +132,6 @@ TESTS = [
         "source_must_include": [("source", "/studium/prijimaci-rizeni/magisterske-studium/")],
     },
 
-    # ── Office hours — topic-specific ────────────────────────────────────────
     {
         "name": "Úřední hodiny — stipendia",
         "query": "Chci řešit stipendia, kdy mám přijít na studijní oddělení?",
@@ -161,7 +142,6 @@ TESTS = [
         ],
     },
 
-    # ── Enrollment / deadlines ───────────────────────────────────────────────
     {
         "name": "Zápis předmětů — termín",
         "query": "Kdy probíhá zápis předmětů?",
@@ -174,25 +154,25 @@ TESTS = [
         ],
     },
 
-    # ══ ACADEMIC CALENDAR ════════════════════════════════════════════════════
+    # Academic calendar
     {
         "name": "Harmonogram — začátek zimního semestru",
         "query": "Kdy začíná zimní semestr?",
         "source_must_include": [("title", "Časový plán")],
-        "answer_must_contain": ["září"],   # winter semester always starts in September
-        "answer_must_not_contain": ["únor", "února"],  # must not confuse with summer semester
+        "answer_must_contain": ["září"],
+        "answer_must_not_contain": ["únor", "února"],
     },
     {
         "name": "Harmonogram — začátek letního semestru",
         "query": "Kdy začíná letní semestr?",
-        "source_must_include": [("source", "mdocs_")],  # page 2 of calendar PDF (title differs from page 1)
-        "answer_must_contain": ["únor"],   # summer semester always starts in February
-        "answer_must_not_contain": ["září"],  # must not confuse with winter semester
+        "source_must_include": [("source", "mdocs_")],
+        "answer_must_contain": ["únor"],
+        "answer_must_not_contain": ["září"],
     },
     {
         "name": "Harmonogram — zkouškové období ZS",
         "query": "Kdy je zkouškové období zimního semestru?",
-        "source_must_include": [("source", "mdocs_33")],  # calendar PDF (mdocs_33449 or mdocs_33568)
+        "source_must_include": [("source", "mdocs_33")],
     },
     {
         "name": "Harmonogram — akademický rok přehled",
@@ -203,7 +183,7 @@ TESTS = [
         "name": "Harmonogram — konec výuky ZS",
         "query": "Kdy končí výuka v zimním semestru?",
         "source_must_include": [("title", "Časový plán")],
-        "answer_must_not_contain": ["únor", "letní"],  # must not confuse with summer semester
+        "answer_must_not_contain": ["únor", "letní"],
     },
     {
         "name": "Harmonogram — termíny odevzdání závěrečné práce",
@@ -211,7 +191,7 @@ TESTS = [
         "source_must_include": [("title", "Časový plán")],
     },
 
-    # ══ ADMISSIONS ═══════════════════════════════════════════════════════════
+
     {
         "name": "Přijímací řízení — jak podat přihlášku",
         "query": "Jak podat přihlášku ke studiu na FAI?",
@@ -224,7 +204,6 @@ TESTS = [
         "source_must_include": [("source", "prijimaci-rizeni/bakalarske-studium")],
     },
 
-    # ══ SCHOLARSHIPS ═════════════════════════════════════════════════════════
     {
         "name": "Stipendia — jak požádat",
         "query": "Jak požádat o stipendium na FAI?",
@@ -239,7 +218,7 @@ TESTS = [
             [("title", "tipendi")],
             [("title", "stipend")],
         ],
-        "warn_only": True,   # retrieval struggles to surface the stipendia page for this generic query
+        "warn_only": True,
     },
     {
         "name": "Stipendia — prospěchové podmínky",
@@ -249,13 +228,13 @@ TESTS = [
             [("title", "prospěchov")],
             [("title", "stipend")],
         ],
-        "answer_must_contain": ["stipend"],   # must mention stipendia in the answer
+        "answer_must_contain": ["stipend"],
     },
     {
         "name": "Stipendia — ubytovací",
         "query": "Jak funguje ubytovací stipendium na UTB?",
         "source_must_include": [("source", "ubytovaci-stipendium")],
-        "answer_must_contain": ["STAG"],   # application submitted in IS STAG
+        "answer_must_contain": ["STAG"],
     },
     {
         "name": "Stipendia — úřední hodiny (kdy přijít)",
@@ -267,16 +246,14 @@ TESTS = [
         ],
     },
 
-    # ══ HOUSING ══════════════════════════════════════════════════════════════
     {
         "name": "Ubytování — kolej žádost",
         "query": "Jak požádat o ubytování na koleji UTB?",
-        #"source_must_include": [("source", "ubytovani")],
         "answer_must_contain": ["ISKaM"],
         "warn_only": True,
     },
     {
-        # not part of UTB FAI
+        # Topic is outside FAI scope
         "name": "Ubytování — cena koleje",
         "query": "Kolik stojí ubytování na koleji UTB?",
         "source_any_of": [
@@ -287,7 +264,7 @@ TESTS = [
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 
-    # ══ STUDY OFFICE — further queries ════════════════════════════════════════
+
     {
         "name": "Studijní oddělení — potvrzení o studiu",
         "query": "Jak získat potvrzení o studiu?",
@@ -311,9 +288,8 @@ TESTS = [
         "source_must_not_dominate": ("document_kind", "study_program"),
     },
 
-    # ══ STUDY PROGRAMMES ══════════════════════════════════════════════════════
     {
-        # TODO fix: fails because U+00a0 is there instead of regular space
+        # TODO: fails because U+00a0 appears instead of regular space
         "name": "Studijní programy FAI — přehled",
         "query": "Jaké studijní programy nabízí FAI UTB?",
         "answer_must_contain" : ["Bezpečnostní management", "Informační technologie", "Softwarové inženýrství", "Bezpečnostní technologie", "Inteligentní systémy s roboty", "Kybernetická bezpečnost", "Automatické řízení a informatika", "Bezpečnostní technologie, systémy a management", "Informační technologie v administrativě"],
@@ -329,7 +305,6 @@ TESTS = [
         ],
     },
 
-    # ══ ENROLLMENT & SCHEDULE ═════════════════════════════════════════════════
     {
         "name": "Zápis předmětů — jak funguje",
         "query": "Jak funguje zápis předmětů na FAI?",
@@ -343,14 +318,14 @@ TESTS = [
             [("source", "rozvrhy")],
             [("title", "Rozvrhy")],
             [("title", "rozvrh")],
-            [("title", "předzápis")],   # retrieval sometimes surfaces enrollment docs instead
+            [("title", "předzápis")],
             [("title", "studijním plán")],
         ],
     },
     {
         "name": "IS/STAG — přihlášení",
         "query": "Jak se přihlásím do IS STAG?",
-        "warn_only": True,   # no dedicated IS/STAG login page in DB; retrieval can't reliably answer this
+        "warn_only": True,
     },
     {
         "name": "Kredity — postup do dalšího ročníku",
@@ -363,11 +338,10 @@ TESTS = [
             [("title", "30 kreditů")],
             [("title", "kredit")],
         ],
-        "answer_must_contain": ["30 kredit", "80"],   # 30 credits min per semester is the key rule
+        "answer_must_contain": ["30 kredit", "80"],
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 
-    # ══ THESIS & SZZ ══════════════════════════════════════════════════════════
     {
         "name": "SZZ — jak probíhá",
         "query": "Jak probíhá státní závěrečná zkouška na FAI?",
@@ -383,9 +357,8 @@ TESTS = [
         "query": "Jak a kam odevzdat bakalářskou práci?",
     },
 
-    # ══ STUDY RULES ═══════════════════════════════════════════════════════════
     {
-        # Content about opakování předmětu not available on FAI website
+        # Content not available on FAI website
         "name": "Opakování předmětu",
         "query": "Jak funguje opakování předmětu na FAI?",
         "source_any_of": [
@@ -396,8 +369,7 @@ TESTS = [
         "warn_only": True,
     },
     {
-        # Content about exam failure rules not available on FAI website;
-        # mdocs_33272 was replaced with course feedback
+        # Content not available on FAI website
         "name": "Nesplnění předmětu — co dělat",
         "query": "Co mám dělat když nesplním zápočet nebo zkoušku?",
         "warn_only": True,
@@ -414,7 +386,6 @@ TESTS = [
         "source_must_not_dominate": ("document_kind", "study_program"),
     },
     {
-        #https://fai.utb.cz/student/prakticke-odkazy/informace-pro-studenty-1-rocniku/rady-studentum/zadost-o-ukonceni-zanechani-studia/
         "name": "Ukončení studia",
         "query": "Jak ukončit studium na FAI?",
         "source_any_of": [
@@ -496,10 +467,9 @@ TESTS = [
             [("title", "poplatek")],
             [("title", "poplatky")],
         ],
-        "answer_must_contain": ["Kč"],   # fees are in Czech crowns
+        "answer_must_contain": ["Kč"],
     },
 
-    # ══ FACULTY & CONTACTS ════════════════════════════════════════════════════
     {
         "name": "Kontakt na vyučujícího",
         "query": "Jak kontaktovat konkrétního vyučujícího na FAI?",
@@ -516,12 +486,12 @@ TESTS = [
             "nemám v databázi dostatek informací",
             "nemám dostatek informací",
         ],
-        "warn_only": True,   # LLM sometimes hallucinates a name; no guarantor data in DB
+        "warn_only": True,
     },
     {
         "name": "IT podpora fakulty",
         "query": "Jak kontaktovat IT podporu na FAI UTB?",
-        "answer_must_contain": ["it@fai.utb.cz"],   # IT support email
+        "answer_must_contain": ["it@fai.utb.cz"],
     },
     {
         "name": "Dokumenty a formuláře",
@@ -535,7 +505,6 @@ TESTS = [
         ],
     },
 
-    # ══ ERASMUS / INTERNATIONAL ════════════════════════════════════════════════
     {
         "name": "Erasmus — jak funguje",
         "query": "Jak funguje Erasmus na FAI UTB?",
@@ -549,7 +518,6 @@ TESTS = [
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 
-    # ── Off-topic / relevance gate ───────────────────────────────────────────
     {
         "name": "Off-topic — počasí",
         "query": "Jaké je dnes počasí v Praze?",
@@ -557,7 +525,7 @@ TESTS = [
             "pouze na otázky",
             "nemám v databázi dostatek informací",
         ],
-        "full_only": True,                     # skip retrieval check; only answer matters
+        "full_only": True,
     },
     {
         "name": "Off-topic — vaření",
@@ -571,23 +539,19 @@ TESTS = [
 ]
 # fmt: on
 
-# ─── Helpers ──────────────────────────────────────────────────────────────────
-
-DOMINATE_THRESHOLD = 0.40  # >40% of results from wrong programme → FAIL
+DOMINATE_THRESHOLD = 0.40  # >40% wrong-programme docs in results -> FAIL
 
 
-# Check if a document field contains a substring (case-insensitive)
 def _matches(doc: dict, field: str, substr: str) -> bool:
     return substr.lower() in str(doc.get(field, "")).lower()
 
 
-# Get the programme name from the chunk title (before the first "|")
 def _primary_programme(doc: dict) -> str:
+    """Extract the main programme name from the chunk title (before first |)."""
     title = doc.get("title", "")
     for prefix in ("Studijní program:", "Studijni program:", "Study Programme:", "Study Program:"):
         if prefix in title:
             raw = title.split(prefix, 1)[1].split("|")[0].strip()
-            # strip year/form suffixes (e.g. "Softwarové inženýrství 1.ročník")
             import re as _re
             raw = _re.sub(r'\s+\d+\.\s*ro\w*.*', '', raw).strip()
             raw = _re.sub(r'\s+\d+\w*\s+Year.*', '', raw).strip()
@@ -595,11 +559,9 @@ def _primary_programme(doc: dict) -> str:
     return ""
 
 
-# Verify that retrieved docs satisfy the test's source constraints
 def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
     failures = []
 
-    # 1. primary_must_include — at least one doc has this as its PRIMARY programme
     pmi = test.get("primary_must_include", "")
     if pmi:
         found = any(pmi.lower() in _primary_programme(doc) for doc in docs)
@@ -610,7 +572,6 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
                 + "\n".join(f"    • {p}" for p in progs)
             )
 
-    # 2. source_must_include — at least one doc satisfies ALL (field, substr) conditions
     conditions = test.get("source_must_include", [])
     if conditions:
         found = any(
@@ -625,7 +586,6 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
                 + "\n".join(f"    • {t}" for t in titles)
             )
 
-    # 2b. source_any_of — at least one alternative condition group must match
     any_of = test.get("source_any_of", [])
     if any_of:
         found = any(
@@ -643,7 +603,6 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
                 + "\n".join(f"    • {t}" for t in titles)
             )
 
-    # 3. top_doc_must_include — the FIRST result must satisfy ALL conditions
     top_conditions = test.get("top_doc_must_include", [])
     if top_conditions and docs:
         top_doc = docs[0]
@@ -654,7 +613,6 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
                 f'Top result title: {top_doc["title"][:80]}'
             )
 
-    # 4. source_must_not_dominate — wrong programme must not flood results
     dom = test.get("source_must_not_dominate")
     if dom and docs:
         field, substr = dom
@@ -669,12 +627,10 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
     return len(failures) == 0, failures
 
 
-# Normalize answer for comparison: lowercase, collapse whitespace
 def _normalize_answer(text: str) -> str:
     return text.lower().replace('\u00a0', ' ').replace('\u202f', ' ')
 
 
-# Check if the LLM answer contains required strings and lacks forbidden ones
 def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
     failures = []
     a_lower = _normalize_answer(answer)
@@ -693,7 +649,6 @@ def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
             failures.append(f'Answer must NOT contain "{kw}" but does')
 
     if test.get("answer_should_ask_programme"):
-        # Both "ask which programme" and "not enough info" are valid when no programme specified
         ask_signals = ["který", "jaký program", "upřesni", "upřesnit", "program máš",
                        "nemám v databázi dostatek", "nemám dostatek informací",
                        "více studijních programů"]
@@ -704,16 +659,14 @@ def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
     return len(failures) == 0, failures
 
 
-# ─── Runner ───────────────────────────────────────────────────────────────────
-
 LOG_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "test_logs",
 )
 
 
-# Parse --test filter: supports numbers (5), ranges (5-10), names (kredit), or mix (5,kredit,20-25)
 def _select_tests(all_tests: list[tuple[int, dict]], filter_str: str) -> list[tuple[int, dict]]:
+    """Parse --test filter (numbers, ranges, name substrings, or mix)."""
     if not filter_str:
         return all_tests
     ids: set[int] = set()
@@ -734,14 +687,12 @@ def _select_tests(all_tests: list[tuple[int, dict]], filter_str: str) -> list[tu
     return selected
 
 
-# Write test results to a log file
 def _write_log(lines: list[str], log_path: str) -> None:
     os.makedirs(LOG_DIR, exist_ok=True)
     with open(log_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 
-# Run all test cases: check retrieval quality and optionally LLM answers
 def run_tests(full: bool = False, filter_str: str = "", log: bool = False, baseline: bool = False):
     all_tests = [(idx, t) for idx, t in enumerate(TESTS, 1)]
     selected = _select_tests(all_tests, filter_str)
@@ -857,7 +808,6 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False, basel
 
         print()
 
-    # ── Summary ───────────────────────────────────────────────────────────────
     passed_n = sum(1 for r in results if r["status"] == "pass")
     failed_n = sum(1 for r in results if r["status"] == "fail")
     warn_n   = sum(1 for r in results if r["status"] == "warn")
@@ -906,8 +856,6 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False, basel
 
     return failed_n == 0
 
-
-# ─── Entry point ──────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="FAI chatbot retrieval test suite")

@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""
-Scrape FAI UTB study programs from the university program finder and produce
-chunks ready for Qdrant ingestion. Each program becomes one chunk with all key info.
-
-Usage:
-    python scrape_programs.py          # print chunks to stdout
-    python scrape_programs.py --json   # print JSON list
-"""
+"""Scrape FAI UTB study programs and build chunks for Qdrant ingestion."""
 
 import argparse
 import io
@@ -39,7 +32,7 @@ DEGREE_MAP = {
 
 # ── HTML parsing ────────────────────────────────────────────────────────────
 
-# Extract a field value from the info sidebar (e.g. "Program: ...")
+# Extract a field value from the info sidebar (e.g. "Program: ...").
 def _extract_info_field(info_div: BeautifulSoup, label: str) -> str:
     strong = info_div.find("strong", string=re.compile(rf"^\s*{re.escape(label)}\s*:"))
     if not strong:
@@ -49,39 +42,33 @@ def _extract_info_field(info_div: BeautifulSoup, label: str) -> str:
         inner = parent_span.find("span")
         if inner:
             return inner.get_text(strip=True)
-        # Fallback: text after the <strong> within the same parent
         text = parent_span.get_text(strip=True)
         text = re.sub(rf"^{re.escape(label)}\s*:\s*", "", text)
         return text
     return ""
 
 
-# Parse one program section from the HTML into a dict with name, degree, form, etc.
+# Parse one program section from the HTML.
 def _parse_section(section) -> dict | None:
-    # ── Name ────
     h3 = section.find("h3")
     if not h3:
         return None
     name = h3.get_text(strip=True)
 
-    # ── Description ────
     item_text = section.find("div", class_="item-text")
     description = ""
     if item_text:
         p = item_text.find("p")
         if p:
             description = p.get_text(strip=True)
-            # Clean up HTML entities leftovers
             description = description.replace("\u2026", "...").replace("[…]", "...").replace("[&hellip;]", "...")
 
-    # ── Detail URL ────
     detail_url = ""
     if item_text:
         a = item_text.find("a", href=True)
         if a:
             detail_url = a["href"]
 
-    # ── Info sidebar ────
     info_div = section.find("div", class_="specialization-item-info")
     if not info_div:
         return None
@@ -109,7 +96,7 @@ def _parse_section(section) -> dict | None:
     }
 
 
-# Fetch the UTB program listing page and parse all program sections
+# Fetch the UTB program listing page and parse all program sections.
 def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
     resp = requests.get(url, timeout=REQUEST_TIMEOUT)
     resp.raise_for_status()
@@ -129,11 +116,10 @@ def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
 
 # ── Build artificial chunks ─────────────────────────────────────────────────
 
-# Build the chunk text for one program (name, degree, form, description, URL)
+# Build the chunk text for one program.
 def _program_chunk_text(p: dict) -> str:
     lines = []
 
-    # Title line
     if p["specialization"]:
         lines.append(
             f"Studijní program: {p['program']} — Specializace: {p['specialization']} ({p['degree']})"
@@ -151,7 +137,7 @@ def _program_chunk_text(p: dict) -> str:
 
     if p["description"]:
         desc = p["description"]
-        # Remove trailing truncated sentence ending with [...] / […] / …
+        # Strip trailing truncated sentence with [...] / […] / …
         desc = re.sub(r'\s*[^.!?]*\[(?:…|\.\.\.|\&hellip;)\]\s*$', '', desc)
         desc = re.sub(r'\s*[^.!?]*…\s*$', '', desc)
         desc = desc.strip()
@@ -165,7 +151,7 @@ def _program_chunk_text(p: dict) -> str:
     return "\n".join(lines)
 
 
-# Build a stable string ID for deduplication across pipeline runs
+# Stable string ID for deduplication across pipeline runs.
 def _program_chunk_id(p: dict) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", p["name"].lower().strip())
     slug = slug.strip("-")[:60]
@@ -174,10 +160,10 @@ def _program_chunk_id(p: dict) -> str:
     return f"program_{slug}_{degree}_{lang}"
 
 
-# Fetch all programs and build document dicts ready for Qdrant ingestion
+# Fetch all programs and build document dicts for Qdrant ingestion.
 def build_program_chunks() -> list[dict]:
     raw = fetch_programs()
-    # Keep each language variant as a separate chunk for cleaner embeddings.
+    # Each language variant is a separate chunk for cleaner embeddings.
     programs = raw
 
     documents = []
@@ -201,7 +187,6 @@ def build_program_chunks() -> list[dict]:
                 f"{p['program']} — {p['specialization']}" if p["specialization"]
                 else p["program"] or p["name"]
             ),
-            # Single-chunk document — no further splitting needed
             "_prebuilt_chunk": True,
         })
 

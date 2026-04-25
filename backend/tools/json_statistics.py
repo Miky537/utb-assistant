@@ -1,20 +1,9 @@
 #!/usr/bin/env python3
-"""
-Analytický skript pro Elasticsearch JSON export z webu FAI UTB.
+"""Analyse the FAI UTB Elasticsearch JSON export and emit scrape outputs (pdf_urls.txt, usable_content.json, stats.json).
 
-Použití (CLI):
-    python backend/tools/json_statistics.py cesta/k/souboru.json
-    python backend/tools/json_statistics.py cesta/k/souboru.json --output-dir backend/data/scraped
-
-Programové použití:
-    from backend.tools.json_statistics import run_json_stats
-    run_json_stats(Path('export.json'), output_dir=Path('backend/data/scraped'))
-
-Výstup (do --output-dir, default = složka inputu):
-    - pdf_urls.txt - seznam unikátních PDF URL ke stažení
-    - content_samples.txt - ukázky obsahu jednotlivých typů
-    - usable_content.json - záznamy s použitelným obsahem pro RAG
-    - stats.json - agregované statistiky
+Usage:
+    python backend/tools/json_statistics.py path/to/export.json
+    python backend/tools/json_statistics.py path/to/export.json --output-dir backend/data/scraped
 """
 
 import argparse
@@ -29,20 +18,15 @@ from bs4 import BeautifulSoup
 
 
 def load_elasticsearch_records(filepath: str) -> list[dict]:
-    """
-    Načte pouze validní Elasticsearch dokumenty (mají _index a _source).
-    Používá regex-based metodu pro robustní parsování.
-    """
+    """Load valid Elasticsearch documents (must have _index and _source) via regex scanning."""
     records = []
     content = Path(filepath).read_text(encoding='utf-8')
-    
-    # Hledáme začátky ES dokumentů pomocí regex
+
     pattern = r'\{\s*"_index"\s*:\s*"[^"]+"\s*,\s*"_type"\s*:\s*"[^"]+"\s*,\s*"_id"\s*:\s*"[^"]+"'
-    
+
     for match in re.finditer(pattern, content):
         start = match.start()
-        
-        # Najdi odpovídající uzavírací závorku
+
         depth = 0
         for i in range(start, len(content)):
             if content[i] == '{':
@@ -62,23 +46,22 @@ def load_elasticsearch_records(filepath: str) -> list[dict]:
 
 
 def extract_pdf_urls(record: dict) -> set[str]:
-    """Extrahuje všechny PDF URL z jednoho záznamu."""
+    """Find all PDF URLs in a single record (absolute, href, mdocs plugin)."""
     urls = set()
 
     def search_value(value):
         if isinstance(value, str):
-            # Standard absolute URLs without spaces
             found = re.findall(r'https?://[^\s<>"\']+\.pdf', value, re.IGNORECASE)
             urls.update(found)
 
-            # href attributes — URL may contain literal spaces (e.g. malformed uploads)
+            # href URLs may contain literal spaces from malformed WP uploads
             for url in re.findall(r"""href=['"]([^'"]+\.pdf)['"]""", value, re.IGNORECASE):
                 if url.startswith('http'):
                     urls.add(url.replace(' ', '%20'))
                 elif url.startswith('/'):
                     urls.add('https://fai.utb.cz' + url.replace(' ', '%20'))
 
-            # mdocs plugin download URLs: href="/?mdocs-file=12345" or "?mdocs-file=12345"
+            # mdocs plugin download URLs (e.g. ?mdocs-file=12345)
             for url in re.findall(r"""href=['"]([^'"]*[?&]mdocs-file=\d+[^'"]*)['"]""", value, re.IGNORECASE):
                 if url.startswith('http'):
                     urls.add(url)
@@ -105,28 +88,28 @@ _META_LABELS = {
 
 
 def normalize_meta_fields(text: str) -> str:
-    """Nahradí WordPress meta klíče čitelnými českými popisky."""
+    """Replace WordPress meta keys with readable Czech labels."""
     for key, label in _META_LABELS.items():
-        # Matches e.g. "_tel_meta:" or "_tel_meta " (with or without colon)
         text = re.sub(re.escape(key) + r':?\s*', label + ' ', text)
     return text
 
 
 def _nearest_preceding_heading(tag) -> str:
-    """Return text of the nearest <h1>–<h4> or <strong> label before this tag in the DOM.
-    FAI pages use <strong> for section labels instead of heading tags."""
+    """Return the nearest preceding heading or <strong> section label.
+
+    FAI pages frequently use <strong> instead of real heading tags for section labels.
+    """
     def _is_heading(t) -> bool:
         return getattr(t, 'name', None) in ('h1', 'h2', 'h3', 'h4')
 
     def _is_strong_label(t) -> bool:
-        """<strong> or <p><strong> that contains only bold text (acts as section heading)."""
         name = getattr(t, 'name', None)
         if name == 'strong':
             return bool(t.get_text(strip=True))
         if name == 'p':
             children = [c for c in t.children if getattr(c, 'name', None) or str(c).strip()]
             strong_children = [c for c in children if getattr(c, 'name', None) == 'strong']
-            # p contains only a <strong> (possibly with whitespace) — section label pattern
+            # <p> wrapping only a <strong> behaves as a section label
             if strong_children and len(strong_children) == len([c for c in children if getattr(c, 'name', None)]):
                 return bool(t.get_text(strip=True))
         return False
@@ -140,7 +123,6 @@ def _nearest_preceding_heading(tag) -> str:
             text = sibling.get_text(strip=True)
             if text:
                 return text
-    # Walk up one level and try again
     parent = tag.parent
     if parent:
         for sibling in parent.previous_siblings:
@@ -156,10 +138,7 @@ def _nearest_preceding_heading(tag) -> str:
 
 
 def _extract_html_tables(raw_html: str) -> list[dict]:
-    """Parse <table> elements from raw HTML into structured row dicts.
-    Returns a list compatible with update_pipeline._build_document_chunks() 'tables' format.
-    Each table also gets a 'section_heading' from its nearest preceding heading tag so that
-    rows carry agenda context (e.g. 'Stipendia a poplatky') in their chunk prefix."""
+    """Parse <table> elements into structured row dicts compatible with update_pipeline."""
     if not raw_html:
         return []
     soup = BeautifulSoup(raw_html, 'html.parser')
@@ -175,14 +154,12 @@ def _extract_html_tables(raw_html: str) -> list[dict]:
             continue
 
         if has_th:
-            # First row is a proper header row
             if len(rows_raw) < 2:
                 continue
             headers = rows_raw[0]
             header_text = ' | '.join(h for h in headers if h)
             data_rows = rows_raw[1:]
         else:
-            # No <th> — all rows are data; use section heading for context
             headers = []
             header_text = ''
             data_rows = rows_raw
@@ -198,7 +175,6 @@ def _extract_html_tables(raw_html: str) -> list[dict]:
                     for i, v in enumerate(row) if v
                 ]
             else:
-                # No header — just output the row values as plain pipe-separated text
                 labeled = plain
             rows.append({
                 'row_index': row_index,
@@ -206,7 +182,6 @@ def _extract_html_tables(raw_html: str) -> list[dict]:
                 'labeled_text': '; '.join(labeled),
             })
         if rows:
-            # Build full Markdown table representation
             num_cols = max(len(data_rows[0]) if data_rows else 0,
                           len(headers) if headers else 0)
             md_lines = []
@@ -239,15 +214,10 @@ def _extract_html_headings(raw_html: str) -> list[str]:
 
 
 def _split_html_by_headings(raw_html: str) -> list[dict]:
-    """Split HTML into sections delimited by h2/h3 headings.
-
-    Returns list of {'heading': str, 'text': str} dicts.
-    The first section may have heading='' if content precedes the first heading.
-    """
+    """Split HTML into sections delimited by h2/h3 headings."""
     if not raw_html:
         return []
 
-    # Split just before each <h2...> or <h3...> opening tag
     parts = re.split(r'(?i)(?=<h[23][\s>])', raw_html)
 
     sections = []
@@ -255,7 +225,6 @@ def _split_html_by_headings(raw_html: str) -> list[dict]:
         if not part.strip():
             continue
 
-        # Extract heading if this part starts with one
         heading_match = re.match(r'(?i)<h[23][^>]*>(.*?)</h[23]\s*>', part, re.DOTALL)
         if heading_match:
             heading = clean_html(heading_match.group(1)).strip()
@@ -272,51 +241,39 @@ def _split_html_by_headings(raw_html: str) -> list[dict]:
 
 
 def _strip_html_tables(raw_html: str) -> str:
-    """Remove <table>…</table> blocks so clean_html() doesn't see garbled table text."""
+    """Remove <table>…</table> blocks so clean_html() doesn't produce garbled table text."""
     return re.sub(r'<table[\s\S]*?</table>', ' ', raw_html, flags=re.IGNORECASE)
 
 
 def clean_html(text: str) -> str:
-    """Odstraní HTML tagy a vyčistí text, zachovává hranice odstavců."""
+    """Strip HTML tags and clean up text while preserving paragraph boundaries."""
     if not text:
         return ""
-    # Remove script and style blocks including their content
     clean = re.sub(r'<script[^>]*>.*?</script>', ' ', text, flags=re.IGNORECASE | re.DOTALL)
     clean = re.sub(r'<style[^>]*>.*?</style>', ' ', clean, flags=re.IGNORECASE | re.DOTALL)
-    # Remove HTML comments
     clean = re.sub(r'<!--.*?-->', ' ', clean, flags=re.DOTALL)
-    # Line breaks → newline
     clean = re.sub(r'(?i)<br\s*/?>', '\n', clean)
-    # Block-level closing tags → paragraph boundary
     clean = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n\n', clean)
-    # Remove inline formatting tags without adding a space so "2026/2<strong>7</strong>"
-    # becomes "2026/27" not "2026/2 7".
+    # Drop inline formatting without adding a space so "2026/2<strong>7</strong>" -> "2026/27"
     clean = re.sub(r'(?i)</?(?:strong|b|em|i|u|s|mark|span|a|abbr|cite|code|sup|sub)[^>]*>', '', clean)
-    # Remaining tags → space
     clean = re.sub(r'<[^>]+>', ' ', clean)
     clean = html.unescape(clean)
     clean = normalize_meta_fields(clean)
-    # Remove WordPress shortcodes e.g. [gallery ids="1,2"] or [/gallery]
+    # WordPress shortcodes, e.g. [gallery ids="1,2"]
     clean = re.sub(r'\[/?[\w-]+[^\]]*\]', ' ', clean)
-    # Collapse horizontal whitespace only, preserve newlines for paragraph structure
     clean = re.sub(r'[ \t]+', ' ', clean)
     clean = re.sub(r'\n\s*\n+', '\n\n', clean)
-    # Strip leading/trailing whitespace on each line
     clean = '\n'.join(line.strip() for line in clean.split('\n'))
     return clean.strip()
 
 
 def extract_usable_content(record: dict) -> dict | None:
-    """
-    Extrahuje použitelný obsah ze záznamu pro RAG.
-    Vrací strukturovaný objekt nebo None pokud není co použít.
-    """
+    """Extract a structured RAG-ready record, or None if there's nothing usable."""
     source = record.get('_source', {})
 
     post_type = source.get('post_type', '')
     post_status = source.get('post_status', '')
 
-    # Only index published content
     if post_status not in ('publish', 'inherit'):
         return None
 
@@ -324,13 +281,12 @@ def extract_usable_content(record: dict) -> dict | None:
     post_modified = source.get('post_modified', '')
     effective_date = max((value for value in (post_date, post_modified) if value), default='')
 
-    # Základní info
     result = {
         'id': source.get('ID', record.get('_id')),
         'post_type': post_type,
         'title': source.get('post_title', ''),
         'url': source.get('permalink', ''),
-        # Many FAI pages are updated in place for each admission year; use the
+        # Many FAI pages get updated in place for each admission year; use the
         # newest known timestamp so RAG doesn't carry stale "2018" metadata.
         'date': effective_date,
         'original_date': post_date,
@@ -342,72 +298,61 @@ def extract_usable_content(record: dict) -> dict | None:
         'tags': [],
         'language': 'cs',
     }
-    
-    # Extrahuj tagy
+
     terms = source.get('terms', {})
     if isinstance(terms, dict):
         for tag in terms.get('post_tag', []):
             if isinstance(tag, dict):
                 result['tags'].append(tag.get('name', ''))
-        
-        # Jazyk
+
         for lang in terms.get('language', []):
             if isinstance(lang, dict) and lang.get('slug') == 'en':
                 result['language'] = 'en'
-    
-    # Extrahuj textový obsah
-    
-    # 1. Titulek (vždy užitečný)
+
     if result['title']:
-        # Dekóduj název souboru do čitelné podoby
         readable_title = result['title'].replace('_', ' ').replace('-', ' ')
         result['content_parts'].append(('title', readable_title))
-    
-    # 2. Post content — extract tables & headings BEFORE stripping HTML
+
+    # Tables and headings must be extracted before we strip HTML
     content = source.get('post_content', '')
     content_clean = ''
     if content:
         result['html_tables']   = _extract_html_tables(content)
         result['html_headings'] = _extract_html_headings(content)
-        # Strip <table> blocks so clean_html() doesn't produce garbled table text
         content_for_text = _strip_html_tables(content) if result['html_tables'] else content
         content_clean = clean_html(content_for_text)
         if content_clean and len(content_clean) > 20:
             result['content_parts'].append(('content', content_clean))
-        # Section-level split for pages with headings (enables per-section chunking)
         if result['html_headings']:
             sections = _split_html_by_headings(content_for_text)
             if len(sections) > 1:
                 result['content_sections'] = sections
 
-    # 3. Filtrovaný obsah — přidej pouze pokud přináší nový obsah (není duplikát)
+    # Keep filtered content only when it adds new info (not just a duplicate)
     filtered = source.get('post_content_filtered', '')
     if filtered:
         filtered_clean = clean_html(filtered)
         if filtered_clean and len(filtered_clean) > 20:
-            # Skip if it's essentially the same as post_content
             if not content_clean or len(filtered_clean) > len(content_clean) * 1.1:
                 result['content_parts'].append(('filtered_content', filtered_clean))
-    
-    # 4. Excerpt
+
     excerpt = source.get('post_excerpt', '')
     if excerpt:
         clean = clean_html(excerpt)
         if clean:
             result['content_parts'].append(('excerpt', clean))
-    
-    # Má nějaký užitečný obsah?
+
     has_text = any(len(part[1]) > 50 for part in result['content_parts'])
     has_pdf = len(result['pdf_urls']) > 0
-    
+
     if has_text or has_pdf:
         return result
-    
+
     return None
 
 
 def analyze_records(records: list[dict]) -> dict:
-    """Hlavní analýza všech záznamů."""
+    """Aggregate stats and extract usable records from the ES export."""
     stats = {
         'total_records': len(records),
         'post_types': Counter(),
@@ -422,55 +367,47 @@ def analyze_records(records: list[dict]) -> dict:
         'usable_records': [],
         'samples_by_type': defaultdict(list),
     }
-    
+
     for record in records:
         source = record.get('_source', {})
-        
-        # Typ postu
+
         post_type = source.get('post_type', 'unknown')
         stats['post_types'][post_type] += 1
-        
-        # Status
+
         post_status = source.get('post_status', 'unknown')
         stats['post_status'][post_status] += 1
-        
-        # MIME type
+
         mime = source.get('post_mime_type', '')
         if mime:
             stats['mime_types'][mime] += 1
-        
-        # Jazyk
+
         terms = source.get('terms', {})
         if isinstance(terms, dict):
             for lang in terms.get('language', []):
                 if isinstance(lang, dict):
                     stats['languages'][lang.get('name', 'unknown')] += 1
-            
+
             for tag in terms.get('post_tag', []):
                 if isinstance(tag, dict):
                     stats['tags'][tag.get('name', 'unknown')] += 1
-        
-        # Rok
+
         date_terms = source.get('date_terms', {})
         if isinstance(date_terms, dict):
             year = date_terms.get('year')
             if year:
                 stats['years'][year] += 1
-        
-        # PDF URL
+
         pdf_urls = extract_pdf_urls(record)
         stats['pdf_urls'].update(pdf_urls)
         if pdf_urls:
             stats['records_with_pdf'] += 1
-        
-        # Extrahuj použitelný obsah
+
         usable = extract_usable_content(record)
         if usable:
             stats['usable_records'].append(usable)
             if any(len(p[1]) > 50 for p in usable['content_parts']):
                 stats['records_with_text'] += 1
-        
-        # Ukázky
+
         if len(stats['samples_by_type'][post_type]) < 2:
             stats['samples_by_type'][post_type].append({
                 'id': source.get('ID', 'N/A'),
@@ -485,50 +422,49 @@ def analyze_records(records: list[dict]) -> dict:
 
 
 def print_report(stats: dict):
-    """Vypíše přehlednou zprávu."""
+    """Print a human-readable report of the analysis."""
     print("=" * 70)
     print("ANALÝZA ELASTICSEARCH EXPORTU - FAI UTB (v2)")
     print("=" * 70)
-    
+
     print(f"\n📊 CELKOVÝ POČET ZÁZNAMŮ: {stats['total_records']:,}")
-    
+
     print(f"\n📄 TYPY POSTŮ:")
     for post_type, count in stats['post_types'].most_common():
         print(f"   {post_type}: {count:,}")
-    
+
     print(f"\n📌 STATUSY:")
     for status, count in stats['post_status'].most_common():
         print(f"   {status}: {count:,}")
-    
+
     if stats['mime_types']:
         print(f"\n📎 MIME TYPY (přílohy):")
         for mime, count in stats['mime_types'].most_common(10):
             print(f"   {mime}: {count:,}")
-    
+
     if stats['languages']:
         print(f"\n🌐 JAZYKY:")
         for lang, count in stats['languages'].most_common():
             print(f"   {lang}: {count:,}")
-    
+
     if stats['years']:
         print(f"\n📅 ROKY (top 5):")
         for year, count in stats['years'].most_common(5):
             print(f"   {year}: {count:,}")
-    
+
     if stats['tags']:
         print(f"\n🏷️  TAGY (top 10):")
         for tag, count in stats['tags'].most_common(10):
             print(f"   {tag}: {count:,}")
-    
+
     print(f"\n📝 POUŽITELNOST PRO RAG:")
     print(f"   Záznamy s textovým obsahem: {stats['records_with_text']:,}")
     print(f"   Záznamy s odkazy na PDF: {stats['records_with_pdf']:,}")
     print(f"   Celkem použitelných záznamů: {len(stats['usable_records']):,}")
-    
+
     print(f"\n📚 PDF SOUBORY:")
     print(f"   Unikátních PDF URL: {len(stats['pdf_urls']):,}")
-    
-    # Ukázky
+
     print(f"\n📋 UKÁZKY PODLE TYPU:")
     for post_type, samples in stats['samples_by_type'].items():
         print(f"\n   [{post_type}]")
@@ -540,23 +476,20 @@ def print_report(stats: dict):
 
 
 def save_outputs(stats: dict, output_dir: Path):
-    """Uloží výstupní soubory."""
+    """Write pdf_urls.txt, usable_content.json and stats.json into output_dir."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    
-    # PDF URL seznam
+
     pdf_file = output_dir / 'pdf_urls.txt'
     with open(pdf_file, 'w', encoding='utf-8') as f:
         for url in sorted(stats['pdf_urls']):
             f.write(url + '\n')
     print(f"\n✅ Seznam PDF URL ({len(stats['pdf_urls'])}): {pdf_file}")
-    
-    # Použitelný obsah pro RAG
+
     usable_file = output_dir / 'usable_content.json'
     with open(usable_file, 'w', encoding='utf-8') as f:
         json.dump(stats['usable_records'], f, indent=2, ensure_ascii=False)
     print(f"✅ Použitelný obsah ({len(stats['usable_records'])} záznamů): {usable_file}")
-    
-    # Statistiky
+
     stats_file = output_dir / 'stats.json'
     stats_export = {
         'total_records': stats['total_records'],
@@ -577,24 +510,19 @@ def save_outputs(stats: dict, output_dir: Path):
 
 
 def run_json_stats(input_file: Path, output_dir: Path | None = None) -> None:
-    """Programatický entry point — načti ES export, analyzuj, zapiš outputy.
-
-    Args:
-        input_file: cesta k Elasticsearch JSON exportu (50+ MB).
-        output_dir: kam zapsat outputy. Default = složka inputu.
-    """
+    """Load an ES export, analyse it and write scrape outputs (defaults output_dir to input's folder)."""
     if not input_file.exists():
-        raise FileNotFoundError(f"ES export neexistuje: {input_file}")
+        raise FileNotFoundError(f"ES export not found: {input_file}")
 
-    print(f"📂 Načítám soubor: {input_file}")
-    print(f"   Velikost: {input_file.stat().st_size / 1024 / 1024:.1f} MB")
+    print(f"📂 Loading file: {input_file}")
+    print(f"   Size: {input_file.stat().st_size / 1024 / 1024:.1f} MB")
 
     records = load_elasticsearch_records(str(input_file))
-    print(f"   Načteno ES dokumentů: {len(records):,}")
+    print(f"   ES documents loaded: {len(records):,}")
     if not records:
-        raise ValueError(f"Žádné ES dokumenty nenalezeny v {input_file}")
+        raise ValueError(f"No ES documents found in {input_file}")
 
-    print("\n⏳ Analyzuji data...")
+    print("\n⏳ Analysing data...")
     stats = analyze_records(records)
     print_report(stats)
 
@@ -604,12 +532,12 @@ def run_json_stats(input_file: Path, output_dir: Path | None = None) -> None:
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Analyzuj Elasticsearch JSON export -> vygeneruj scrape outputy pro pipeline'
+        description='Analyse Elasticsearch JSON export and emit scrape outputs for the pipeline'
     )
     parser.add_argument('input_file', type=Path,
-                        help='Cesta k ES JSON exportu')
+                        help='Path to the ES JSON export')
     parser.add_argument('--output-dir', type=Path, default=None,
-                        help='Kam zapsat outputy (default = složka inputu)')
+                        help='Where to write outputs (default: input file folder)')
     args = parser.parse_args()
     run_json_stats(args.input_file, args.output_dir)
 

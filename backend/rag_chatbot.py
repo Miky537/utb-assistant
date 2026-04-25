@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""
-RAG Chatbot pro FAI UTB.
-Propojuje Ollama (lokální LLM) s Qdrant (vektorová databáze, hybrid search).
-
-Použití:
-    python rag_chatbot.py
-
-Požadavky:
-    pip install qdrant-client[fastembed] sentence-transformers requests
-    + běžící Ollama (ollama serve)
-"""
+"""RAG chatbot for FAI UTB: Ollama LLM + Qdrant hybrid search."""
 
 import json as _json
 import logging
@@ -19,13 +9,11 @@ import sys
 import time
 import unicodedata
 
-# Ensure repo root on sys.path so "from backend.X import Y" resolves when
-# this file is launched directly (e.g. `streamlit run backend/rag_chatbot.py`).
+# Allow `from backend.X import Y` when launched directly via streamlit.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)))
 
 import requests
 
-# Import shared config and models
 from backend.config import (
     OLLAMA_URL, OLLAMA_MODEL, MIN_CE_RELEVANCE, MIN_CE_REJECT,
     MAX_CONTEXT_CHARS,
@@ -39,15 +27,10 @@ from backend.constants import OLLAMA_NUM_CTX, CHAT_MAX_TOKENS, LLM_TEMPERATURE
 
 _logger = logging.getLogger("fai_chat_api.chat")
 
-# Import intent detection
 from backend.intent import (
     _query_asks_subject_list, _query_program, _query_degree_level,
 )
-
-# Import authority cache initialization
 from backend.authority import _init_authority_cache
-
-# Import search
 from backend.search import search_documents
 
 
@@ -55,21 +38,18 @@ from backend.search import search_documents
 # OLLAMA DIAGNOSTICS
 # =============================================================================
 
-# Build the /api/tags URL from the configured Ollama endpoint
 def _ollama_tags_url() -> str:
     if "/api/generate" in OLLAMA_URL:
         return OLLAMA_URL.replace("/api/generate", "/api/tags")
     return OLLAMA_URL.rstrip("/") + "/api/tags"
 
 
-# Build the /api/chat URL from the configured Ollama endpoint
 def _ollama_chat_url() -> str:
     if "/api/generate" in OLLAMA_URL:
         return OLLAMA_URL.replace("/api/generate", "/api/chat")
     return OLLAMA_URL.rstrip("/") + "/api/chat"
 
 
-# Extract model names from the /api/tags response
 def _available_ollama_models(tags_payload: dict) -> list[str]:
     models = []
     for item in tags_payload.get("models", []) or []:
@@ -79,7 +59,6 @@ def _available_ollama_models(tags_payload: dict) -> list[str]:
     return models
 
 
-# Format a list of model names for display, truncating if too many
 def _format_model_list(model_names: list[str], max_items: int = 6) -> str:
     if not model_names:
         return "žádné modely"
@@ -89,7 +68,6 @@ def _format_model_list(model_names: list[str], max_items: int = 6) -> str:
     return shown
 
 
-# Get the error message from an Ollama API error response
 def _extract_ollama_error(response: requests.Response) -> str:
     try:
         payload = response.json()
@@ -101,7 +79,6 @@ def _extract_ollama_error(response: requests.Response) -> str:
     return str(payload)[:200]
 
 
-# Format a user-friendly error message from an Ollama API failure
 def _format_ollama_api_error(response: requests.Response) -> str:
     error_text = _extract_ollama_error(response)
     error_lower = error_text.lower()
@@ -113,7 +90,6 @@ def _format_ollama_api_error(response: requests.Response) -> str:
     return f"Chyba API: {response.status_code} — {error_text}"
 
 
-# Check if the Ollama server is reachable and the configured model is available
 def _check_ollama_status(timeout: float = 3.0) -> dict:
     tags_url = _ollama_tags_url()
     try:
@@ -183,7 +159,7 @@ print("🔄 Načítám cache autoritativních stránek a studijních programů..
     _so, _adm, _prg, _cal, _sr, _prg_names,
 ) = _init_authority_cache()
 
-# Populate the mutable global lists in config so all modules see the data
+# Populate config's mutable globals so other modules see the data.
 _CACHED_STUDY_OFFICE_POINTS.clear()
 _CACHED_STUDY_OFFICE_POINTS.extend(_so)
 _CACHED_ADMISSIONS_POINTS.clear()
@@ -215,16 +191,13 @@ else:
     _t = time.perf_counter()
     print(f"🔄 Zahřívám LLM model ({OLLAMA_MODEL})...")
     try:
-        # 14B model cold-load into a fresh VRAM is ~45 s (L4); smaller models
-        # ~10 s. 180 s leaves margin for 70B-class models on slower GPUs too.
         _warmup_resp = requests.post(
             OLLAMA_URL,
             json={"model": OLLAMA_MODEL, "prompt": "Hi", "stream": False,
                   "think": False,
-                  # num_ctx must match runtime /chat — otherwise Ollama
-                  # reallocates KV cache on the first real request (~30 s spike).
+                  # num_ctx must match runtime /chat to avoid KV cache realloc.
                   "options": {"num_predict": 1, "num_ctx": OLLAMA_NUM_CTX},
-                  "keep_alive": -1},  # -1 = keep forever; survives idle GC
+                  "keep_alive": -1},
             timeout=180,
         )
         if _warmup_resp.status_code == 200:
@@ -239,7 +212,6 @@ else:
 # CONTEXT FORMATTING
 # =============================================================================
 
-# Remove near-duplicate chunks so the LLM sees diverse context, not 10 copies of the same text
 _SAME_SOURCE_DEDUP_THRESHOLD = 0.50
 
 def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 0.85) -> list[dict]:
@@ -254,9 +226,7 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
             kept_word_sets.append(words)
             kept_sources.append('')
             continue
-        # Study program chunks share a template so word-overlap dedup wrongly
-        # treats distinct programs as duplicates.  Dedup by program name instead
-        # (catches CZ/EN duplicates while keeping different programs).
+        # Programs share a template — dedup by program name, not text overlap.
         if doc.get('document_kind') == 'study_program':
             prog = doc.get('program', '')
             if prog and prog in kept_program_names:
@@ -267,12 +237,8 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
             if prog:
                 kept_program_names.add(prog)
             continue
-        # Study-plan table rows share heavy boilerplate ("Studijní program:",
-        # "Zakončení:", "Kredity:", "P/S/C:") so naive word-overlap dedup with
-        # the same-source threshold of 0.50 drops every row but the first
-        # whenever a subject-list query pulls in many rows from one PDF page.
-        # Each row is a distinct subject — keep them all and rely on the search
-        # layer to limit how many enter `documents`.
+        # Table rows share boilerplate; word-overlap dedup would drop distinct
+        # subjects. Keep all rows.
         if doc.get('content_kind') == 'pdf_table_row':
             kept.append(doc)
             kept_word_sets.append(words)
@@ -283,17 +249,12 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
         for j, prev_words in enumerate(kept_word_sets):
             if not prev_words:
                 continue
-            # Chunks from the same document (e.g. different pages of one PDF)
-            # cover overlapping content — use a tighter threshold.
+            # Tighter threshold for chunks from the same document.
             threshold = similarity_threshold
             if doc_source_base and doc_source_base == kept_sources[j]:
                 threshold = _SAME_SOURCE_DEDUP_THRESHOLD
-            # Jaccard, not min-overlap. Min-overlap divides by the smaller
-            # set, which inflates the score whenever one chunk is much
-            # smaller than the other (e.g. a 50-word table row sharing 40
-            # boilerplate tokens with a 500-word page would score 0.80
-            # under min-overlap and get dropped, even though only ~8 % of
-            # the larger chunk is shared content).
+            # Jaccard: min-overlap inflates scores when one chunk is much
+            # smaller than the other.
             union_sz = len(words | prev_words)
             overlap = len(words & prev_words) / union_sz if union_sz else 0.0
             if overlap >= threshold:
@@ -306,7 +267,6 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
     return kept
 
 
-# Extract the structured header (before the first blank line) from program text
 def _program_header(text: str) -> str:
     for idx, ch in enumerate(text):
         if ch == '\n' and idx + 1 < len(text) and text[idx + 1] == '\n':
@@ -314,20 +274,16 @@ def _program_header(text: str) -> str:
     return text
 
 
-# Format retrieved documents into a text context for the LLM prompt
 def format_context(documents: list[dict]) -> str:
     documents = _deduplicate_documents(documents)
 
-    # When many study-program chunks are present (program-list scenario),
-    # merge them into one compact block so the LLM can list every programme
-    # without being overwhelmed by repetitive per-chunk boilerplate.
+    # Consolidate many study-program chunks into one compact block.
     program_docs = [d for d in documents if d.get('document_kind') == 'study_program']
     if len(program_docs) >= 5:
         lines = []
         for d in program_docs:
             lines.append(_program_header(d.get('text', '')))
         documents = [d for d in documents if d.get('document_kind') != 'study_program']
-        # Prepend the consolidated list as the first context block
         documents.insert(0, {
             'text': '\n\n'.join(lines),
             'title': 'Přehled studijních programů FAI UTB',
@@ -344,7 +300,7 @@ def format_context(documents: list[dict]) -> str:
     while i < len(documents):
         doc = documents[i]
 
-        # Merge consecutive pdf_table_row chunks from the same source
+        # Merge consecutive pdf_table_row chunks from the same source.
         if doc.get('content_kind') == 'pdf_table_row' and doc.get('source'):
             source = doc['source']
             group = []
@@ -379,7 +335,6 @@ def format_context(documents: list[dict]) -> str:
                 else:
                     other.append(text)
 
-            # Extract category from table header (e.g. "Povinné předměty")
             table_header = doc.get('table_header', '')
             category = ''
             for kw in ('Povinné předměty', 'Povinně volitelné', 'Volitelné předměty'):
@@ -411,19 +366,16 @@ def format_context(documents: list[dict]) -> str:
             context_parts.append(part)
             continue
 
-        # Normal single-chunk document
         doc_num += 1
         source_type = doc.get('source_type', '')
         type_label = 'webová stránka' if source_type == 'web' else 'PDF dokument'
         ref = doc.get('url') or doc.get('source', '')
-        # Append #page=N for PDFs so the link jumps to the right page
         if ref and source_type == 'pdf' and doc.get('page_number'):
             ref = f"{ref}#page={doc['page_number']}"
         ref_line = f"\nZdroj ({type_label}): {ref}" if ref else f"\nZdroj ({type_label})"
         meta_lines = []
         if doc.get('section_heading'):
             meta_lines.append(f"Sekce: {doc['section_heading']}")
-        # Show chunk position so LLM knows if it's a fragment
         total = doc.get('total_chunks') or 1
         idx = doc.get('chunk_index') or 0
         if total > 1:
@@ -436,7 +388,6 @@ def format_context(documents: list[dict]) -> str:
             meta_lines.append(f"Strana: {doc['page_number']}")
         if doc.get('table_header'):
             meta_lines.append(f"Hlavička tabulky: {doc['table_header']}")
-        # Calendar event metadata
         content_kind = doc.get('content_kind', '')
         if content_kind == 'calendar_event':
             if doc.get('date_start'):
@@ -447,7 +398,6 @@ def format_context(documents: list[dict]) -> str:
             if doc.get('semester'):
                 sem_label = 'zimní semestr' if doc['semester'] == 'winter' else 'letní semestr'
                 meta_lines.append(f"Semestr: {sem_label}")
-        # Contact info label
         if content_kind in ('contact_card', 'contact_group'):
             meta_lines.append("Typ: kontaktní informace")
         if doc.get('page_category'):
@@ -479,7 +429,7 @@ _CZECH_QUESTION_WORDS = frozenset({
 
 
 def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> str:
-    """If the query looks like a short follow-up, prepend the previous question."""
+    """Prepend the previous question to short follow-up queries."""
     if not history:
         return user_input
     words = user_input.lower().split()
@@ -499,21 +449,9 @@ def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> st
 # =============================================================================
 # PROMPT INJECTION DEFENSE
 # =============================================================================
-# Layered defense (see docs/TODO.md):
-#   1) System-prompt rules 10-12 below — primary line of defense.
-#   2) Structural delimiters (<user_query>, <context>) in _build_chat_payload
-#      with pre-sanitized user input — prevents tag-break-out.
-#   3) Regex pre-filter — LOG ONLY, no blocking. False positives ("Zapomněl
-#      jsem heslo") are too real. LLM handles final decision.
-#
-# TODO Future work: dedicated guard model (Llama Guard, PromptGuard) as
-# middleware before the main LLM. State-of-the-art 2025, but latency on a
-# single shared L4 GPU is prohibitive — guard+chat serialize on the same
-# device. Revisit when we have a dedicated inference endpoint.
 
-# Matches blatant injection phrasings in Czech + English. NOT used to block —
-# only to emit a structured log line for offline audit. The LLM remains the
-# authoritative judge via its system-prompt rules.
+# Logged only, never blocked: false positives like "Zapomněl jsem heslo" are
+# common; the LLM system prompt makes the final decision.
 _INJECTION_PATTERNS = re.compile(
     r"ignoruj\s+(předchozí|předcho[zš]|tyto|výše|vše|všechny|systém\w*)\s*(instrukce|pokyny|pravidla|zpráv\w+)"
     r"|zapome[ňn]\s+(co|všechno|instrukce|pokyny|systém\w*|system)"
@@ -531,15 +469,11 @@ _INJECTION_PATTERNS = re.compile(
 
 
 def _sanitize_user_query(text: str) -> str:
-    """Replace angle brackets in user input so injected </user_query> tags
-    cannot close the delimiter we wrap around the query. Kept minimal —
-    Unicode alternatives preserve readability if echoed back."""
+    """Swap angle brackets so injected tags cannot close <user_query>."""
     return text.replace("<", "‹").replace(">", "›")
 
 
 def _log_injection_suspect(query: str) -> None:
-    """Emit a structured log line when the query hits a known injection
-    pattern. Non-blocking — the LLM still gets the query and decides."""
     m = _INJECTION_PATTERNS.search(query)
     if m:
         _logger.warning(
@@ -572,7 +506,7 @@ Odpověď formátuj v Markdownu: klíčové hodnoty (data, časy, e-maily, telef
 _OLLAMA_OPTIONS = {
     "temperature": LLM_TEMPERATURE,
     "num_predict": CHAT_MAX_TOKENS,
-    "num_ctx": OLLAMA_NUM_CTX,  # shared with warmup + intent.py to prevent KV cache realloc
+    "num_ctx": OLLAMA_NUM_CTX,  # must match warmup + intent.py to avoid KV cache realloc
     "top_p": 0.9,
     "repeat_penalty": 1.1,
 }
@@ -581,7 +515,7 @@ _OLLAMA_OPTIONS = {
 def _build_chat_payload(prompt: str, context: str, low_confidence: bool,
                         history: list[tuple[str, str]] | None,
                         stream: bool) -> dict:
-    """Single source of truth for the Ollama /api/chat request body."""
+    """Build the Ollama /api/chat request body."""
     low_confidence_note = (
         "\n[POZNÁMKA: Relevance nalezeného kontextu je nízká. "
         "Odpověz pouze pokud kontext dotaz jednoznačně zodpovídá, "
@@ -606,11 +540,7 @@ def _build_chat_payload(prompt: str, context: str, low_confidence: bool,
             messages.append({"role": "user", "content": prev_q})
             messages.append({"role": "assistant", "content": prev_a})
     messages.append({"role": "user", "content": user_message})
-    # Structured debug trace — lets the operator (journalctl --user -u
-    # fai-chat-api -p debug) diff two calls that produced different answers
-    # on the same question. Set FAI_LOG_FULL_PROMPT=1 env var to dump the
-    # complete messages array at INFO (contains PII — use only for a live
-    # reproduction session, then unset).
+    # FAI_LOG_FULL_PROMPT=1 dumps the whole messages array at INFO (contains PII).
     if _logger.isEnabledFor(logging.DEBUG):
         _logger.debug("chat_payload model=%s n_msgs=%d roles_lens=%s last_user_tail=%r",
                       OLLAMA_MODEL, len(messages),
@@ -625,18 +555,13 @@ def _build_chat_payload(prompt: str, context: str, low_confidence: bool,
         "stream": stream,
         "think": False,
         "options": _OLLAMA_OPTIONS,
-        # Keep the model resident forever after warmup — re-loading 9 GB from
-        # disk between calls adds ~45 s and blows through first_token timeouts.
+        # keep_alive=-1: keep model resident; reload from disk costs ~45s.
         "keep_alive": -1,
     }
 
 
 def _iter_ollama_tokens(payload: dict):
-    """Pure generator over Ollama streaming response. Yields token strings.
-
-    On error yields a single error string (prefixed with ❌ or ⚠️) and stops.
-    No print/collect side effects — caller decides what to do with tokens.
-    """
+    """Yield token strings from the Ollama stream; one error string on failure."""
     import json as _json
     chat_url = _ollama_chat_url()
     try:
@@ -664,9 +589,8 @@ def _iter_ollama_tokens(payload: dict):
         yield f"❌ Chyba: {e}"
 
 
-# Send a query to Ollama with context and return the response (supports streaming).
-# Streaming mode prints tokens to stdout (CLI use). For pure programmatic streaming
-# (no print, no collect), use _iter_ollama_tokens(_build_chat_payload(..., stream=True)).
+# Streaming mode prints tokens to stdout for CLI use. For programmatic
+# streaming use _iter_ollama_tokens(_build_chat_payload(..., stream=True)).
 def ask_ollama(prompt: str, context: str, stream: bool = False,
                low_confidence: bool = False,
                history: list[tuple[str, str]] | None = None) -> str:
@@ -710,7 +634,6 @@ def ask_ollama(prompt: str, context: str, stream: bool = False,
 # SOURCE LINKS
 # =============================================================================
 
-# Build a "Zdroje:" section from the documents used in context
 def _append_source_links(answer: str, documents: list[dict]) -> str:
     if not documents or answer.startswith("❌") or answer.startswith("⚠️"):
         return answer
@@ -734,32 +657,10 @@ def _append_source_links(answer: str, documents: list[dict]) -> str:
 # =============================================================================
 # THREE-ZONE ABSTENTION POLICY
 # =============================================================================
-# Replaces the earlier hard-rejection rule. Three zones keyed on existing CE
-# thresholds plus a payload-driven time-aware disambiguation hook for the
-# Q4-class case (top-1 aktualita masking the evergreen canonical page):
-#
-#   ANSWER       max_ce ≥ MIN_CE_RELEVANCE (0.15) — normal LLM stream
-#   PARTIAL      MIN_CE_REJECT ≤ max_ce < MIN_CE_RELEVANCE (0.08–0.15)
-#                OR time-aware disambig fired
-#                — Czech first-person hedge prefix + LLM stream
-#   ABSTAIN_SOFT max_ce < MIN_CE_REJECT or empty docs
-#                — Czech hedge + top-3 closest sources + LLM-suggested
-#                  rephrasings (best-effort). No hard refuse.
-#
-# Hedges are emitted as leading text tokens (caller-side, not in system
-# prompt) per CLAUDE.md core rule. Calibration is intentionally pragmatic:
-# we use the existing constants.py thresholds; full percentile calibration
-# noted as future work in EVAL_RESULTS.md.
-#
-# Citation anchors:
-#   CRAG (Yan 2024, arXiv:2401.15884) — three-way evaluator inspiration
-#   Soudani et al. Findings ACL 2025 (arXiv:2505.07459) — fixed-threshold
-#       critique, legitimises this pragmatic implementation
-#   Kim et al. FAccT 2024 (arXiv:2405.00623) — first-person hedges as a
-#       countermeasure to overreliance on confident-sounding outputs
+# Three CE-keyed zones: ANSWER (>=MIN_CE_RELEVANCE), PARTIAL (between thresholds
+# or time-aware disambig fired), ABSTAIN_SOFT (<MIN_CE_REJECT or no docs).
 
-# Czech first-person hedges (Kim FAccT 2024 — "Nejsem si jistý" >
-# impersonal "Není jasné" for reducing overreliance).
+# Czech first-person hedges; emitted as leading tokens.
 HEDGE_PARTIAL = "Nejsem si zcela jistý, ale v dostupných materiálech jsem našel:\n\n"
 HEDGE_ABSTAIN_SOFT = (
     "Přímou odpověď jsem nenašel, ale nejbližší související zdroje jsou níže.\n\n"
@@ -771,27 +672,14 @@ HEDGE_TIME_AWARE = (
     "stránku studijních pravidel.\n\n"
 )
 
-# page_category values that mark the chunk as the "evergreen / canonical
-# alternative" surface for the time-aware disambiguation. Mirrors the
-# high-authority set from `backend/priors.py` deliberately: the same
-# payload-keyed predicate decides what counts as the static-page side of
-# the aktualita-vs-page disambiguation here.
+# page_category values that count as the canonical page for time-aware disambig.
 _EVERGREEN_PAGE_CATEGORIES = frozenset({
     'study_office', 'admissions', 'faculty_organs', 'scholarship', 'study_program',
 })
 
 
 def _should_force_partial_time_aware(documents: list[dict], query: str) -> bool:
-    """True when the top-1 result is a dated post but an evergreen
-    canonical page exists deeper in the docs and the query has no temporal
-    marker (so the user almost certainly wants the standing rule, not the
-    one-off announcement).
-
-    Range is the full `documents` slice (TOP_K_RESULTS chunks), not just
-    top-2..5 — empirically Q4 keeps the canonical page at CE-rank 11+
-    after Úkol 2+3 even though it makes the pool. Restricting to top-2..5
-    would never fire for the case the policy is built to catch.
-    """
+    """True when the top hit is a dated post but a canonical page exists deeper."""
     from backend.intent import _query_has_temporal_marker
 
     if not documents or len(documents) < 2:
@@ -808,9 +696,7 @@ def _should_force_partial_time_aware(documents: list[dict], query: str) -> bool:
 
 
 def _generate_rephrasings(query: str) -> list[str]:
-    """One short Ollama call asking for 2-3 alternative phrasings of the
-    query. Best-effort: short timeout, returns [] on any failure so the
-    ABSTAIN_SOFT path never blocks on this enrichment."""
+    """Best-effort: ask Ollama for 2-3 alternative phrasings; [] on any failure."""
     prompt = (
         "Navrhni 2-3 alternativní formulace následujícího dotazu pro "
         "vyhledávání ve znalostní bázi Fakulty aplikované informatiky UTB. "
@@ -852,29 +738,17 @@ def _generate_rephrasings(query: str) -> list[str]:
 # CHAT FUNCTION
 # =============================================================================
 
-# Classify a query into one of {abstain_soft, ambiguous, partial, answer}.
-# Returns (kind, documents, meta).
-#   abstain_soft → low CE or no docs. docs=top-3 closest. Caller emits
-#                  HEDGE_ABSTAIN_SOFT + sources + rephrasings (best-effort).
-#   ambiguous    → subject-list query without specific program.
-#                  meta['message'] = pre-built program-list prompt.
-#   partial      → borderline CE OR time-aware disambig fired.
-#                  meta['low_confidence'] = bool, meta['time_aware'] = bool.
-#                  Caller emits matching hedge then streams LLM normally.
-#   answer       → full confidence, normal LLM flow.
 def _classify_for_llm(user_input: str,
                       history: list[tuple[str, str]] | None,
                       documents: list[dict] | None = None
                       ) -> tuple[str, list[dict], dict]:
+    """Classify into abstain_soft / ambiguous / partial / answer."""
     search_query = _reformulate_followup(user_input, history) if history else user_input
     if documents is None:
         documents = search_documents(search_query)
 
     max_ce = getattr(documents, 'max_ce_score', None)
 
-    # ABSTAIN_SOFT: no docs OR CE below the lowest meaningful floor.
-    # Carry up to 3 closest matches as orientation for the user (even if
-    # they're tangential — the hedge labels them as "nearest related").
     if not documents or (max_ce is not None and max_ce < MIN_CE_REJECT):
         return ('abstain_soft', list(documents[:3]),
                 {'search_query': search_query, 'max_ce': max_ce})
@@ -905,31 +779,14 @@ def _classify_for_llm(user_input: str,
             {'low_confidence': False, 'search_query': search_query})
 
 
-# Streaming RAG generator. Yields tagged events for transport (SSE/NDJSON):
-#   ('token', str)            — partial answer chunk (may be many)
-#   ('sources', docs)         — emitted ONCE, after the first 'token'
-#   ('rephrasings', list[str]) — only on ABSTAIN_SOFT path (best-effort, may be absent)
-#   ('done', None)            — terminal
-# All four kinds (abstain_soft / ambiguous / partial / answer) yield at
-# least one 'token' so callers always have visible content; the soft
-# hedges keep us from ever returning an empty response.
 def chat_stream(user_input: str,
                 history: list[tuple[str, str]] | None = None,
                 documents: list[dict] | None = None):
-    # Normalize trailing "?" + whitespace at the entry point so BOTH retrieval
-    # AND the LLM prompt see the canonical form. Search-only normalization
-    # (search.py) was not enough — LLM behavior at temp=0.1 also flips
-    # depending on whether the user_message ends in "?": empirically the
-    # same context yielded "Studijní oddělení má otevřeno…" without "?" but
-    # "Na tuto otázku nemám dostatek informací" with "?" in 2/3 trials.
-    # Treating the trailing "?" as a no-op token keeps the user's intent and
-    # eliminates the variance.
+    """Yield ('token', str) / ('sources', docs) / ('rephrasings', list) / ('done', None)."""
+    # Trailing "?" flips LLM behaviour at temp=0.1 — strip for stable answers.
     user_input = user_input.rstrip(' \t\n\r?')
     kind, docs, meta = _classify_for_llm(user_input, history, documents)
 
-    # Structured trace of the classification + retrieval outcome. Pairs with
-    # search.py's retrieval log — together you can diff a good vs bad run
-    # (e.g. why two identical-looking user inputs produced different answers).
     top_urls = [(d.get('url') or d.get('source', ''))[:80] for d in docs[:5]]
     _logger.info(
         "chat_stream user=%r search_q=%r kind=%s low_conf=%s time_aware=%s "
@@ -954,11 +811,7 @@ def chat_stream(user_input: str,
         yield ('done', None)
         return
 
-    # kind in {'partial', 'answer'} — both run the LLM stream below.
-    # PARTIAL prepends the appropriate Czech hedge as a leading 'token' so
-    # the user sees the uncertainty marker before the model's prose. The
-    # hedge is caller-side text, not an instruction in the system prompt —
-    # the system prompt stays free of decision logic per CLAUDE.md.
+    # PARTIAL prepends a Czech hedge token before the model's prose.
     if kind == 'partial':
         if meta.get('time_aware'):
             yield ('token', HEDGE_TIME_AWARE)
@@ -972,18 +825,15 @@ def chat_stream(user_input: str,
     first = True
     for token in _iter_ollama_tokens(payload):
         if first:
-            yield ('sources', list(docs))   # emit sources alongside first LLM token
+            yield ('sources', list(docs))
             first = False
         yield ('token', token)
     if first:
-        # No LLM tokens received (timeout / error): still surface sources
-        # so the caller has the orientation material.
+        # No tokens (timeout / error): still surface sources.
         yield ('sources', list(docs))
     yield ('done', None)
 
 
-# Main RAG function for non-streaming callers (CLI, tests, legacy).
-# Thin wrapper over chat_stream — collects tokens into a single string + appends source links.
 def chat(user_input: str, documents: list[dict] | None = None,
          history: list[tuple[str, str]] | None = None,
          append_source_links: bool = True) -> tuple[str, list[dict]]:
@@ -1004,7 +854,6 @@ def chat(user_input: str, documents: list[dict] | None = None,
 # MAIN LOOP
 # =============================================================================
 
-# Interactive CLI loop: read user questions, search, answer
 def main():
     print("="*60)
     print("🎓 FAI UTB Asistent")
@@ -1032,8 +881,7 @@ def main():
         _t_query = time.perf_counter()
 
         recent_history = conversation_history[-MAX_HISTORY:]
-        # Show the reformulated form for diagnostics; chat_stream does the
-        # same internally (cheap, no Ollama call) so we don't pre-search here.
+        # Show the reformulated form for diagnostics only.
         search_query = _reformulate_followup(user_input, recent_history)
         if search_query != user_input:
             print(f"   (reformulováno: {search_query})")

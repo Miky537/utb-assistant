@@ -1,13 +1,4 @@
-"""Centralized .env loader for CLI scripts and config.py.
-
-Tries (in order):
-1. repo_root/.env       — developer override (local dev, custom secrets)
-2. /etc/fai-chat/env    — production secrets on single-VM Caddy deploy
-
-Uses os.environ.setdefault, so first-loaded wins. Already-set environment
-variables (e.g., from systemd EnvironmentFile or manual export) are never
-overwritten.
-"""
+"""Centralized .env loader. Tries repo_root/.env then /etc/fai-chat/env; uses setdefault so first-loaded wins."""
 import os
 from pathlib import Path
 
@@ -18,7 +9,7 @@ _ENV_PATHS = (_REPO_ROOT / '.env', _PROD_ENV)
 
 
 def load_env() -> None:
-    """Populate os.environ from known .env files. Idempotent, no-op if files missing."""
+    """Populate os.environ from known .env files; no-op if missing."""
     for path in _ENV_PATHS:
         if not path.exists():
             continue
