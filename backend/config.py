@@ -276,7 +276,13 @@ if not QDRANT_URL:
     print("   Spusťte: docker compose up -d qdrant")
     print("   Nebo nastavte QDRANT_URL v .env souboru.")
     sys.exit(1)
-client = QdrantClient(url=QDRANT_URL)
+# Bumped from default 5s — under parallel eval load (--workers 8) the
+# fused-RRF query_points calls (3-4 prefetches each, served sequentially
+# by Qdrant) occasionally exceed the 5s window on contact side-search
+# from multiple in-flight requests. update_pipeline.py uses 300s for the
+# same reason. 30s is a generous ceiling for production single-user load
+# (typical /chat is < 2s) and a working buffer for parallel eval.
+client = QdrantClient(url=QDRANT_URL, timeout=30)
 print(f"   Režim: server ({QDRANT_URL})")
 total_chunks = client.count(collection_name=COLLECTION_NAME).count
 print(f"✅ Načteno {total_chunks} chunků (indexovaných úryvků) z databáze")

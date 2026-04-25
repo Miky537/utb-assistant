@@ -40,6 +40,21 @@ def main():
                         help="Comma-separated heuristic names to disable on the heuristic path (ablation)")
     parser.add_argument("--skip-baseline", action="store_true",
                         help="Skip baseline runs (heuristic-only, for multi-model comparison)")
+    parser.add_argument(
+        "--quick", action="store_true",
+        help="Use the curated quick-eval subsets in backend/eval/quick/ instead "
+             "of the full datasets. Tier-2 sensitivity check, ~3-5 min wall.",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=8,
+        help="Concurrent search calls (ThreadPoolExecutor). Default 8. Set 1 for "
+             "the legacy serial loop (deterministic timings).",
+    )
+    parser.add_argument(
+        "--per-query-out", default="",
+        help="Optional path: dump per-query pass/fail JSON for both heuristic + "
+             "baseline. Used by tools/build_quick_eval.py.",
+    )
     args = parser.parse_args()
 
     disabled = frozenset(n.strip() for n in args.disable.split(",") if n.strip())
@@ -71,16 +86,37 @@ def main():
 
     full_report = ""
 
-    if run_para:
-        EVAL_DIR = os.path.dirname(os.path.abspath(__file__))
-        EN_PARAPHRASES_FILE = os.path.join(EVAL_DIR, "paraphrases_en.json")
+    EVAL_DIR = os.path.dirname(os.path.abspath(__file__))
+    QUICK_DIR = os.path.join(EVAL_DIR, "quick")
+    EN_PARAPHRASES_FILE = os.path.join(EVAL_DIR, "paraphrases_en.json")
+    QUICK_CS_FILE = os.path.join(QUICK_DIR, "paraphrases_cs.json")
+    QUICK_EN_FILE = os.path.join(QUICK_DIR, "paraphrases_en.json")
+    QUICK_SYNTH_FILE = os.path.join(QUICK_DIR, "synthetic.json")
 
+    if args.quick and not os.path.isdir(QUICK_DIR):
+        print(f"❌ --quick requires {QUICK_DIR}/. Run tools/build_quick_eval.py first.")
+        sys.exit(1)
+
+    cs_para_path = QUICK_CS_FILE if args.quick else None  # None → run_paraphrase_eval default (CS)
+    en_para_path = QUICK_EN_FILE if args.quick else EN_PARAPHRASES_FILE
+    synth_path = QUICK_SYNTH_FILE if args.quick else None
+
+    # Aggregated per-query buckets if the caller wants them dumped at the end.
+    per_query_out: dict = {}
+
+    def _stash_per_query(label: str, path_label: str, result: dict) -> None:
+        if args.per_query_out and "per_query" in result:
+            per_query_out.setdefault(label, {})[path_label] = result["per_query"]
+
+    if run_para:
         def _run_para_block(path_or_none, lang_label):
             label = f"PARAPHRASE [{lang_label}]"
             print(f"\n[{heuristic_label}] Running paraphrase evaluation [{lang_label}]...")
             t0 = time.time()
             h = run_paraphrase_eval(verbose=args.verbose, search_fn=heuristic_fn,
-                                    paraphrases_path=path_or_none)
+                                    paraphrases_path=path_or_none,
+                                    max_workers=args.workers)
+            _stash_per_query(label, "heuristic", h)
             print(f"  Done in {time.time()-t0:.0f}s")
             out = ""
             if args.skip_baseline:
@@ -92,28 +128,34 @@ def main():
                 print(f"\n[baseline] Running paraphrase evaluation [{lang_label}]...")
                 t0 = time.time()
                 b = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline,
-                                        paraphrases_path=path_or_none)
+                                        paraphrases_path=path_or_none,
+                                        max_workers=args.workers)
+                _stash_per_query(label, "baseline", b)
                 print(f"  Done in {time.time()-t0:.0f}s")
                 out += print_comparison_report(h, b, f"{label}: {heuristic_label} vs baseline")
                 if args.rewrite:
                     print(f"\n[rewrite] Running paraphrase evaluation [{lang_label}]...")
                     t0 = time.time()
                     r = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_rewrite,
-                                            paraphrases_path=path_or_none)
+                                            paraphrases_path=path_or_none,
+                                            max_workers=args.workers)
                     print(f"  Done in {time.time()-t0:.0f}s")
                     out += "\n" + print_comparison_report(b, r, f"{label}: baseline vs rewrite")
                     out += "\n" + print_comparison_report(h, r, f"{label}: heuristic vs rewrite")
             return out
 
         if run_para_cs:
-            full_report += _run_para_block(None, "CS")
+            full_report += _run_para_block(cs_para_path, "CS")
         if run_para_en:
-            full_report += _run_para_block(EN_PARAPHRASES_FILE, "EN")
+            full_report += _run_para_block(en_para_path, "EN")
 
     if run_synth:
         print(f"\n[{heuristic_label}] Running synthetic recall evaluation...")
         t0 = time.time()
-        h_synth = run_synthetic_eval(verbose=args.verbose, search_fn=heuristic_fn)
+        h_synth = run_synthetic_eval(verbose=args.verbose, search_fn=heuristic_fn,
+                                     synthetic_path=synth_path,
+                                     max_workers=args.workers)
+        _stash_per_query("SYNTHETIC", "heuristic", h_synth)
         print(f"  Done in {time.time()-t0:.0f}s")
 
         if args.skip_baseline:
@@ -124,7 +166,10 @@ def main():
         else:
             print("\n[baseline] Running synthetic recall evaluation...")
             t0 = time.time()
-            b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
+            b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline,
+                                         synthetic_path=synth_path,
+                                         max_workers=args.workers)
+            _stash_per_query("SYNTHETIC", "baseline", b_synth)
             print(f"  Done in {time.time()-t0:.0f}s")
 
             full_report += "\n" + print_comparison_report(h_synth, b_synth, f"SYNTHETIC: {heuristic_label} vs baseline")
@@ -132,11 +177,19 @@ def main():
             if args.rewrite:
                 print("\n[rewrite] Running synthetic recall evaluation...")
                 t0 = time.time()
-                r_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_rewrite)
+                r_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_rewrite,
+                                             synthetic_path=synth_path,
+                                             max_workers=args.workers)
                 print(f"  Done in {time.time()-t0:.0f}s")
 
                 full_report += "\n" + print_comparison_report(b_synth, r_synth, "SYNTHETIC: baseline vs rewrite")
                 full_report += "\n" + print_comparison_report(h_synth, r_synth, "SYNTHETIC: heuristic vs rewrite")
+
+    if args.per_query_out and per_query_out:
+        import json as _json
+        with open(args.per_query_out, "w", encoding="utf-8") as _f:
+            _json.dump(per_query_out, _f, ensure_ascii=False, indent=2)
+        print(f"\nPer-query outcomes saved to {args.per_query_out}")
 
     if args.log and full_report:
         os.makedirs(LOG_DIR, exist_ok=True)

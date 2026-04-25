@@ -1,0 +1,504 @@
+[
+  {
+    "test_number": 1,
+    "test_name": "Děkan FAI — aktuální osoba",
+    "original_query": "Kdo je děkan FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, kdo je vlastně děkanem?"
+      },
+      {
+        "type": "short",
+        "query": "Dekan FAI UTB?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "page_category",
+          "faculty_organs"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 23,
+    "test_name": "Přijímací řízení — jak podat přihlášku",
+    "original_query": "Jak podat přihlášku ke studiu na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak se podává přihláška na FAI?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "prijimaci-rizeni"
+        ]
+      ],
+      "source_must_not_dominate": [
+        "document_kind",
+        "study_program"
+      ]
+    }
+  },
+  {
+    "test_number": 37,
+    "test_name": "Rozvrh hodin — kde najdu",
+    "original_query": "Kde najdu rozvrh hodin pro svůj studijní program?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak mám vědět, kam si najít rozvrh hodin?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_13575"
+          ]
+        ],
+        [
+          [
+            "source",
+            "rozvrhy"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Rozvrhy"
+          ]
+        ],
+        [
+          [
+            "title",
+            "rozvrh"
+          ]
+        ],
+        [
+          [
+            "title",
+            "předzápis"
+          ]
+        ],
+        [
+          [
+            "title",
+            "studijním plán"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 42,
+    "test_name": "Opakování předmětu",
+    "original_query": "Jak funguje opakování předmětu na FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak se dělá opakování na FAI?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "title",
+            "opakov"
+          ]
+        ],
+        [
+          [
+            "title",
+            "studijní a zkušební řád"
+          ]
+        ],
+        [
+          [
+            "title",
+            "Pravidla průběhu studia"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 2,
+    "test_name": "Studijní oddělení — úřední hodiny (answer check)",
+    "original_query": "Jaké jsou úřední hodiny studijního oddělení FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Jakou dobu má studijní oddělení FAI otevřeno?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Hele, jak dlouho má studijní oddělení FAI otevřeno?"
+      },
+      {
+        "type": "short",
+        "query": "Kdy jsou ve studijním oddělení FAI otevření úřední hodiny?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/studijni-oddeleni/uredni-hodiny/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 3,
+    "test_name": "Studijní oddělení — kontakt (answer check)",
+    "original_query": "Jaký je kontakt na studijní oddělení FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak se spojit se studijním oddělením?"
+      },
+      {
+        "type": "misspelled",
+        "query": "Jaký je kontak na studijní odělení FAI?"
+      },
+      {
+        "type": "short",
+        "query": "Kontakt studijní oddělení?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/studijni-oddeleni/kontakty/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 7,
+    "test_name": "SWI Bc. 1. ročník — genitive 'softwarového'",
+    "original_query": "Jaké jsou povinné předměty v 1. ročníku bakalářského studia pro obor softwarové inženýrství?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hele, jak vlastně je s předměty v prvním roce softwarového inženýrství?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Jak vypadá studijní plán 1. ročníku softwarového inženýrství?"
+      }
+    ],
+    "assertions": {
+      "top_doc_must_include": [
+        [
+          "title",
+          "softwarové inženýrství 1.ročník"
+        ],
+        [
+          "source",
+          "#p1"
+        ]
+      ],
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 6,
+    "test_name": "SWI Bc. 1. ročník — nominative",
+    "original_query": "Jaké předměty jsou v 1. ročníku bakalářského studia softwarového inženýrství?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jaké přeměty jsou v 1. ročníku bakalářského studia softwarovýho inženýrství?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co se učíme v prvním ročníku softwarového inženýrství?"
+      }
+    ],
+    "assertions": {
+      "top_doc_must_include": [
+        [
+          "title",
+          "softwarové inženýrství 1.ročník"
+        ],
+        [
+          "source",
+          "#p1"
+        ]
+      ],
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 28,
+    "test_name": "Stipendia — ubytovací",
+    "original_query": "Jak funguje ubytovací stipendium na UTB?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jak funguje ubitovací stipendium na UTB?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "ubytovaci-stipendium"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 5,
+    "test_name": "Přijímací řízení — Bc. podmínky",
+    "original_query": "Jaké jsou podmínky pro přijetí na bakalářské studium na FAI?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jaké jsou pomdínky pro přijetí na bakalářsé studium na FAI?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "/studium/prijimaci-rizeni/bakalarske-studium/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_34620"
+          ]
+        ],
+        [
+          [
+            "title",
+            "prijimaci-rizeni/bakalarske-studium"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 9,
+    "test_name": "SWI Bc. 2. ročník",
+    "original_query": "Jaké předměty jsou ve 2. ročníku bakalářského studia softwarového inženýrství?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Kteří předměty se ve 2. ročníku studia softwarového inženýrství vyučují?"
+      },
+      {
+        "type": "rephrased",
+        "query": "Co je to za předměty, které se ve 2. ročníku studia softwarového inženýrství učí?"
+      }
+    ],
+    "assertions": {
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 13,
+    "test_name": "Studijní oddělení — úřední hodiny",
+    "original_query": "Jaké úřední hodiny má studijní oddělení?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jaké jsou úřední hodiny studijního oddělení?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/studijni-oddeleni/uredni-hodiny/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 14,
+    "test_name": "Magisterské studium — přijímací řízení",
+    "original_query": "Chci se přihlásit na magisterské studium, jaké jsou přijímací zkoušky? Podmínky pro přijetí?",
+    "variants": [
+      {
+        "type": "misspelled",
+        "query": "Jaké jsou přijímací zkošky pro magisterské studium?"
+      },
+      {
+        "type": "short",
+        "query": "Přijímací zkoušky pro magistru?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "/studium/prijimaci-rizeni/magisterske-studium/"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 8,
+    "test_name": "SWI Bc. 1. ročník — typo 'sotftwarového'",
+    "original_query": "Jaké jsou povivnné předměty v 1. ročníku bakalářského studia sotftwarového inženýrství?",
+    "variants": [
+      {
+        "type": "rephrased",
+        "query": "Co se učí ve prvním roce softwarového inženýrství?"
+      },
+      {
+        "type": "short",
+        "query": "Jaký je obsah prvního ročníku softwarového inženýrství?"
+      }
+    ],
+    "assertions": {
+      "primary_must_include": "softwarové inženýrství",
+      "source_must_not_dominate": [
+        "title",
+        "informační technologie"
+      ]
+    }
+  },
+  {
+    "test_number": 16,
+    "test_name": "Zápis předmětů — termín",
+    "original_query": "Kdy probíhá zápis předmětů?",
+    "variants": [
+      {
+        "type": "rephrased",
+        "query": "Zápis na předměty probíhá od jakého data?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "mdocs_33270"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_33568"
+          ]
+        ],
+        [
+          [
+            "source",
+            "mdocs_33449"
+          ]
+        ],
+        [
+          [
+            "title",
+            "předzápisy"
+          ]
+        ],
+        [
+          [
+            "title",
+            "časový plán"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 18,
+    "test_name": "Harmonogram — začátek letního semestru",
+    "original_query": "Kdy začíná letní semestr?",
+    "variants": [
+      {
+        "type": "rephrased",
+        "query": "Jaký je den začátku nového semestru letního?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "source",
+          "mdocs_"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 15,
+    "test_name": "Úřední hodiny — stipendia",
+    "original_query": "Chci řešit stipendia, kdy mám přijít na studijní oddělení?",
+    "variants": [
+      {
+        "type": "short",
+        "query": "Na jaké oddělení jsou stipendia?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/uredni-hodiny/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/kontakty/"
+          ]
+        ],
+        [
+          [
+            "source",
+            "/studium/studijni-oddeleni/stipendia/"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 17,
+    "test_name": "Harmonogram — začátek zimního semestru",
+    "original_query": "Kdy začíná zimní semestr?",
+    "variants": [
+      {
+        "type": "short",
+        "query": "Jaký je začátek zimního období?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "title",
+          "Časový plán"
+        ]
+      ]
+    }
+  }
+]

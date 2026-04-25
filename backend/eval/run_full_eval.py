@@ -18,6 +18,8 @@ import argparse
 import json
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 try:
     sys.stdout.reconfigure(line_buffering=True)
@@ -39,11 +41,18 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(EVAL_DIR)), "test_logs")
 # ---------------------------------------------------------------------------
 
 def run_paraphrase_eval(verbose: bool = False, search_fn=None,
-                        paraphrases_path: str | None = None) -> dict:
+                        paraphrases_path: str | None = None,
+                        max_workers: int = 1) -> dict:
     """Run paraphrase robustness eval. Returns summary dict.
 
     `paraphrases_path` lets callers run the same checker against alternate
     paraphrase files (e.g. paraphrases_en.json); default is the CS file.
+
+    `max_workers` > 1 fans out the search calls through a ThreadPoolExecutor.
+    GPU-bound CE rerank still serialises internally, but the BGE-M3 API +
+    Ollama expand + Qdrant + sparse BM25 phases parallelise — typical
+    speedup 2-4× on the heuristic path. Scoring + stats aggregation are
+    serial; results dict shape is unchanged from the serial run.
     """
     if search_fn is None:
         from backend.search import search_documents
@@ -61,72 +70,107 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
     for vtype in ["informal", "misspelled", "short", "rephrased"]:
         stats[vtype] = {"pass": 0, "fail": 0}
 
-    total_variants = 0
-    total_passed = 0
     failures = []
-    total_search_time = 0.0
-    slowest = (0.0, "")
+    per_query: list[dict] = []
 
-    total_expected = sum(len(e["variants"]) for e in data)
+    # Flatten (entry, variant) pairs once so we can dispatch them through
+    # the pool by index and re-associate on completion.
+    tasks: list[tuple[dict, dict]] = [
+        (entry, variant) for entry in data for variant in entry["variants"]
+    ]
+    total_expected = len(tasks)
+    docs_results: list = [None] * total_expected
+    timings: list[float] = [0.0] * total_expected
     phase_start = time.time()
-    for entry in data:
-        assertions = entry["assertions"]
-        for variant in entry["variants"]:
-            vtype = variant["type"]
-            vquery = variant["query"]
-            total_variants += 1
 
-            _tq = time.time()
-            docs = search_fn(vquery)
-            _tq_el = time.time() - _tq
-            total_search_time += _tq_el
-            if _tq_el > slowest[0]:
-                slowest = (_tq_el, vquery[:60])
-            passed, reasons = check_retrieval(assertions, docs)
+    def _search_one(idx: int) -> int:
+        _, variant = tasks[idx]
+        t0 = time.time()
+        docs_results[idx] = search_fn(variant["query"])
+        timings[idx] = time.time() - t0
+        return idx
 
-            if passed:
-                stats[vtype]["pass"] += 1
-                total_passed += 1
-            else:
-                stats[vtype]["fail"] += 1
-                failures.append({
-                    "test": entry["test_name"],
-                    "type": vtype,
-                    "query": vquery[:60],
-                    "reasons": reasons,
-                })
+    progress_lock = threading.Lock()
+    completed = 0
 
-            if verbose:
-                mark = "PASS" if passed else "FAIL"
-                print(f"    [{mark}] {vtype:12s} {vquery[:55]}")
-            elif total_variants % 20 == 0:
-                pct_done = 100 * total_variants / total_expected
-                cur_pct = 100 * total_passed / total_variants
-                elapsed = time.time() - phase_start
-                avg_ms = 1000 * total_search_time / total_variants
-                eta_s = (elapsed / total_variants) * (total_expected - total_variants)
-                print(
-                    f"    [{total_variants}/{total_expected}] {pct_done:.0f}% done, "
-                    f"pass rate {cur_pct:.1f}%, elapsed {elapsed:.0f}s, "
-                    f"avg {avg_ms:.0f}ms/q, ETA {eta_s:.0f}s",
-                    flush=True,
-                )
+    def _bump_progress() -> None:
+        nonlocal completed
+        with progress_lock:
+            completed += 1
+            done = completed
+        if not verbose and done % 20 == 0:
+            total_search_time = sum(timings[:done] if done == total_expected else timings)
+            elapsed = time.time() - phase_start
+            avg_ms = 1000 * total_search_time / done
+            eta_s = (elapsed / done) * (total_expected - done) if done else 0
+            print(
+                f"    [{done}/{total_expected}] {100*done/total_expected:.0f}% done, "
+                f"elapsed {elapsed:.0f}s, avg {avg_ms:.0f}ms/q (wall+pool), "
+                f"ETA {eta_s:.0f}s",
+                flush=True,
+            )
+
+    workers = max(1, max_workers)
+    if workers == 1:
+        for i in range(total_expected):
+            _search_one(i)
+            _bump_progress()
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(_search_one, i) for i in range(total_expected)]
+            for fut in as_completed(futures):
+                fut.result()  # surface exceptions
+                _bump_progress()
+
+    # Score serially after all retrievals done.
+    total_search_time = sum(timings)
+    slowest = (0.0, "")
+    total_passed = 0
+    for idx, (entry, variant) in enumerate(tasks):
+        vtype = variant["type"]
+        vquery = variant["query"]
+        docs = docs_results[idx]
+        el = timings[idx]
+        if el > slowest[0]:
+            slowest = (el, vquery[:60])
+        passed, reasons = check_retrieval(entry["assertions"], docs)
+        per_query.append({
+            "test": entry["test_name"],
+            "type": vtype,
+            "query": vquery,
+            "passed": passed,
+        })
+        if passed:
+            stats[vtype]["pass"] += 1
+            total_passed += 1
+        else:
+            stats[vtype]["fail"] += 1
+            failures.append({
+                "test": entry["test_name"],
+                "type": vtype,
+                "query": vquery[:60],
+                "reasons": reasons,
+            })
+        if verbose:
+            mark = "PASS" if passed else "FAIL"
+            print(f"    [{mark}] {vtype:12s} {vquery[:55]}")
 
     phase_elapsed = time.time() - phase_start
-    avg_ms = 1000 * total_search_time / total_variants if total_variants else 0
+    avg_ms = 1000 * total_search_time / total_expected if total_expected else 0
     print(
-        f"    [para timing] {phase_elapsed:.0f}s total, "
-        f"avg {avg_ms:.0f}ms/q, slowest {slowest[0]*1000:.0f}ms "
+        f"    [para timing] {phase_elapsed:.0f}s wall, sum-search {total_search_time:.0f}s "
+        f"({workers}w), avg {avg_ms:.0f}ms/q, slowest {slowest[0]*1000:.0f}ms "
         f"({slowest[1]!r})",
         flush=True,
     )
     return {
-        "total": total_variants,
+        "total": total_expected,
         "passed": total_passed,
-        "failed": total_variants - total_passed,
-        "pct": 100 * total_passed / total_variants if total_variants else 0,
+        "failed": total_expected - total_passed,
+        "pct": 100 * total_passed / total_expected if total_expected else 0,
         "by_type": stats,
         "failures": failures,
+        "per_query": per_query,
     }
 
 
@@ -134,45 +178,92 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
 # 2. Synthetic recall evaluation
 # ---------------------------------------------------------------------------
 
-def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
-    """Run synthetic recall eval. Returns summary dict."""
+def run_synthetic_eval(verbose: bool = False, search_fn=None,
+                        synthetic_path: str | None = None,
+                        max_workers: int = 1) -> dict:
+    """Run synthetic recall eval. Returns summary dict.
+
+    `synthetic_path` allows pointing at an alternate question file (e.g.
+    a quick-eval subset). `max_workers > 1` parallelises retrievals via a
+    ThreadPoolExecutor (same caveats as `run_paraphrase_eval`)."""
     if search_fn is None:
         from backend.search import search_documents
         search_fn = search_documents
     from backend.eval.run_synthetic_eval import _source_matches
 
-    if not os.path.exists(SYNTHETIC_FILE):
-        return {"error": f"{SYNTHETIC_FILE} not found"}
+    path = synthetic_path or SYNTHETIC_FILE
+    if not os.path.exists(path):
+        return {"error": f"{path} not found"}
 
-    with open(SYNTHETIC_FILE, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
         questions = json.load(f)
 
     stats = {}
+    failures = []
+    per_query: list[dict] = []
+    n_questions = len(questions)
+    docs_results: list = [None] * n_questions
+    timings: list[float] = [0.0] * n_questions
+    phase_start = time.time()
+
+    def _search_one(idx: int) -> int:
+        question = questions[idx]["question"]
+        t0 = time.time()
+        docs_results[idx] = search_fn(question)
+        timings[idx] = time.time() - t0
+        return idx
+
+    progress_lock = threading.Lock()
+    completed = 0
+
+    def _bump_progress() -> None:
+        nonlocal completed
+        with progress_lock:
+            completed += 1
+            done = completed
+        if not verbose and done % 30 == 0:
+            elapsed = time.time() - phase_start
+            avg_ms = 1000 * sum(timings) / done
+            eta_s = (elapsed / done) * (n_questions - done) if done else 0
+            print(
+                f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, "
+                f"elapsed {elapsed:.0f}s, avg {avg_ms:.0f}ms/q (wall+pool), "
+                f"ETA {eta_s:.0f}s",
+                flush=True,
+            )
+
+    workers = max(1, max_workers)
+    if workers == 1:
+        for i in range(n_questions):
+            _search_one(i)
+            _bump_progress()
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(_search_one, i) for i in range(n_questions)]
+            for fut in as_completed(futures):
+                fut.result()
+                _bump_progress()
+
+    total_search_time = sum(timings)
+    slowest = (0.0, "")
     total_pass = 0
     total_fail = 0
-    failures = []
-
-    n_questions = len(questions)
-    total_search_time = 0.0
-    slowest = (0.0, "")
-    phase_start = time.time()
     for i, entry in enumerate(questions):
         question = entry["question"]
         expected_url = entry.get("source_url", "")
         expected_title = entry.get("source_title", "")
         content_kind = entry.get("content_kind", "unknown")
-
         if content_kind not in stats:
             stats[content_kind] = {"pass": 0, "fail": 0}
-
-        _tq = time.time()
-        docs = search_fn(question)
-        _tq_el = time.time() - _tq
-        total_search_time += _tq_el
-        if _tq_el > slowest[0]:
-            slowest = (_tq_el, question[:60])
+        if timings[i] > slowest[0]:
+            slowest = (timings[i], question[:60])
+        docs = docs_results[i]
         found = any(_source_matches(doc, expected_url, expected_title) for doc in docs)
-
+        per_query.append({
+            "question": question,
+            "content_kind": content_kind,
+            "passed": found,
+        })
         if found:
             stats[content_kind]["pass"] += 1
             total_pass += 1
@@ -184,29 +275,14 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
                 "content_kind": content_kind,
                 "expected": expected_title[:50],
             })
-
         if verbose and not found:
             print(f"    [FAIL] [{content_kind}] {question[:55]}")
-
-        done = i + 1
-        if done % 30 == 0 or (verbose and done % 50 == 0):
-            total_so_far = total_pass + total_fail
-            cur_pct = 100 * total_pass / total_so_far if total_so_far else 0
-            elapsed = time.time() - phase_start
-            avg_ms = 1000 * total_search_time / done
-            eta_s = (elapsed / done) * (n_questions - done)
-            print(
-                f"    [{done}/{n_questions}] {100*done/n_questions:.0f}% done, "
-                f"recall {cur_pct:.1f}%, elapsed {elapsed:.0f}s, "
-                f"avg {avg_ms:.0f}ms/q, ETA {eta_s:.0f}s",
-                flush=True,
-            )
 
     phase_elapsed = time.time() - phase_start
     avg_ms = 1000 * total_search_time / n_questions if n_questions else 0
     print(
-        f"    [synth timing] {phase_elapsed:.0f}s total, "
-        f"avg {avg_ms:.0f}ms/q, slowest {slowest[0]*1000:.0f}ms "
+        f"    [synth timing] {phase_elapsed:.0f}s wall, sum-search {total_search_time:.0f}s "
+        f"({workers}w), avg {avg_ms:.0f}ms/q, slowest {slowest[0]*1000:.0f}ms "
         f"({slowest[1]!r})",
         flush=True,
     )
@@ -218,6 +294,7 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None) -> dict:
         "pct": 100 * total_pass / total if total else 0,
         "by_kind": stats,
         "failures": failures,
+        "per_query": per_query,
     }
 
 

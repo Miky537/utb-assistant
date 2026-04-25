@@ -8,6 +8,7 @@ import functools
 import json
 import logging
 import re
+import threading
 
 import requests
 
@@ -590,18 +591,21 @@ _CONTACT_ANCHORS = [
 ]
 _contact_vecs = None
 
-# Per-call query vector cache
-_last_intent_query: str | None = None
-_last_intent_vec = None
+# Per-call query vector cache. Thread-local because the eval framework
+# (compare_variants.py --workers N) and any future async API surface fan
+# out search() across worker threads — a shared module-level cache would
+# race between (set _last_intent_query → encode → set _last_intent_vec)
+# windows and return another thread's vector to a caller, silently
+# corrupting intent classification on heuristic path.
+_intent_vec_local = threading.local()
 
 
-# Get the dense vector for a query, cached so we don't re-encode the same string
 def _get_intent_vec(query: str):
-    global _last_intent_query, _last_intent_vec
-    if _last_intent_query != query:
-        _last_intent_query = query
-        _last_intent_vec = embedding_model.encode([query])[0]
-    return _last_intent_vec
+    cached_q = getattr(_intent_vec_local, "query", None)
+    if cached_q != query:
+        _intent_vec_local.query = query
+        _intent_vec_local.vec = embedding_model.encode([query])[0]
+    return _intent_vec_local.vec
 
 
 # =============================================================================

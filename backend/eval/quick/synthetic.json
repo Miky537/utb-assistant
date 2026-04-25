@@ -1,0 +1,184 @@
+[
+  {
+    "id": "syn_4ee60f08",
+    "question": "Do kdy končí výuka v závěrečných ročnících bakalářského a magisterského studia v letním semestru akademického roku 2019/2020?",
+    "expected_answer": "2. května 2020",
+    "source_chunk_id": "c66a3815-e078-5e0d-a891-b37c0f1cbdc1",
+    "source_url": "https://fai.utb.cz/?mdocs-file=13285",
+    "source_title": "Časový plán výuky a akcí spojených s výukou na FAI UTB ve Zlíně",
+    "content_kind": "calendar_event",
+    "category": "historical"
+  },
+  {
+    "id": "syn_ea6223b1",
+    "question": "Od kterého data probíhá letní semestr akademického roku 2025/2026?",
+    "expected_answer": "6. února 2026",
+    "source_chunk_id": "d08c8daa-6a09-5bbc-b611-f750b8599643",
+    "source_url": "https://fai.utb.cz/?mdocs-file=33449",
+    "source_title": "programech bakalářského a magisterského studia na Fakultě aplikované informatiky (dále jen FAI ) | a navazuje na Rozhodnutí rektora č. 2/2025 - Rámcový časový plán výuky na UTB ve Zlíně pro akademický",
+    "content_kind": "calendar_event"
+  },
+  {
+    "id": "syn_6760a83e",
+    "question": "Jaké je telefonní číslo Ing. Tomáše Martínka, Ph.D.?",
+    "expected_answer": "+420 576 035 246",
+    "source_chunk_id": "83833446-3b18-5c6f-9aba-37c8549c462e",
+    "source_url": "https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/ustavy/regionalni-vyzkumne-centrum-cebia-tech/zamestnanci/2-vyzkumny-tym-bezpecnostni-vyzkum/",
+    "source_title": "2. výzkumný tým \"Bezpečnostní výzkum\"",
+    "content_kind": "contact_card"
+  },
+  {
+    "id": "syn_42eef10b",
+    "question": "Kdo vede Doctoral Studies Programme Board?",
+    "expected_answer": "prof. Mgr. Roman Jašek, Ph.D., DBA.",
+    "source_chunk_id": "5f733c2e-ea60-5178-a2e9-fc7823bfa33e",
+    "source_url": "https://fai.utb.cz/en/research-and-development/ph-d-studies/doctoral-studies-program-board-information-engineering/doctoral-studies-program-board/",
+    "source_title": "Doctoral Studies Programme Board",
+    "content_kind": "contact_card"
+  },
+  {
+    "id": "syn_5eaff95f",
+    "question": "Kdo vede Student Affairs Office?",
+    "expected_answer": "Ing. Radomír Chlup",
+    "source_chunk_id": "3d508d16-112f-5448-9dac-f62f096d3c8e",
+    "source_url": "https://fai.utb.cz/en/contacts-2/",
+    "source_title": "Contacts",
+    "content_kind": "contact_group"
+  },
+  {
+    "id": "syn_562a3a5c",
+    "question": "Kdo vede studijní oddělení?",
+    "expected_answer": "Ing. Radomír Chlup.",
+    "source_chunk_id": "bbb8eb20-b0c6-58ba-ad46-06e92a210324",
+    "source_url": "https://fai.utb.cz/studium/studijni-oddeleni/kontakty/",
+    "source_title": "Kontakty",
+    "content_kind": "contact_group"
+  },
+  {
+    "id": "syn_8085d9ee",
+    "question": "Kdo je garantem studijního oboru Integrované systémy v budovách - FAI?",
+    "expected_answer": "Ing. Martin Zálešák, CSc.",
+    "source_chunk_id": "0964e552-8d9c-5f6c-91a9-e66d1680f623",
+    "source_url": "https://fai.utb.cz/contacts/ing-martin-zalesak-csc/",
+    "source_title": "Ing. Martin Zálešák, CSc.",
+    "content_kind": "contact_page"
+  },
+  {
+    "id": "syn_ed46dbf0",
+    "question": "Jaké je jméno konference, na které přednášel Ing. Milan Oulehla, Ph.D. o mobilním malware na platformě Android?",
+    "expected_answer": "SECPUBLICA2016",
+    "source_chunk_id": "90692097-7a4b-5f3f-b786-09a2191ad2a6",
+    "source_url": "https://fai.utb.cz/contacts/ing-milan-oulehla-ph-d/",
+    "source_title": "Ing. Milan Oulehla, Ph.D.",
+    "content_kind": "contact_page"
+  },
+  {
+    "id": "syn_f6631b86",
+    "question": "Jaké je datum zahájení habilitace Ing. Jiřího Pechy, Ph.D.?",
+    "expected_answer": "18. listopadu 2019",
+    "source_chunk_id": "01f57028-f4d1-5afb-ab51-65b4f90bb035",
+    "source_url": "https://fai.utb.cz/veda-a-vyzkum/habilitacni-rizeni-a-rizeni-ke-jmenovani-profesorem/ukoncena-rizeni/",
+    "source_title": "Ukončená řízení",
+    "content_kind": "html_table_group"
+  },
+  {
+    "id": "syn_4c449835",
+    "question": "Na kterém dni v týdnu jsou úřední hodiny od 13:00 - 14:30?",
+    "expected_answer": "Úterý, Středa, Pátek.",
+    "source_chunk_id": "d1070be2-119c-5220-b5e3-9d5351d3737d",
+    "source_url": "https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/",
+    "source_title": "Úřední hodiny",
+    "content_kind": "html_table_group"
+  },
+  {
+    "id": "syn_37d6e7e6",
+    "question": "Kdy byl prof. Ing. Jaroslav Balátě DrSc. jmenován?",
+    "expected_answer": "1. prosince 2006",
+    "source_chunk_id": "7a34ec55-6fd0-5a73-b69e-1e5c37930de4",
+    "source_url": "https://fai.utb.cz/veda-a-vyzkum/ph-d-studium/prehled-absolventu-doktorskeho-studia/",
+    "source_title": "Přehled absolventů doktorského studia",
+    "content_kind": "html_table_row"
+  },
+  {
+    "id": "syn_f95030e3",
+    "question": "Jaký je název programu s kódem N1032A020003?",
+    "expected_answer": "",
+    "source_chunk_id": "6b5b6c03-e8fe-51cd-abf8-bf04743e50cc",
+    "source_url": "https://fai.utb.cz/student/pro-zamestnance/akreditace-prehled/",
+    "source_title": "Akreditace - přehled",
+    "content_kind": "html_table_row"
+  },
+  {
+    "id": "syn_fc3e3ba0",
+    "question": "Jaký je titul Ph.D. Filipa Beneše?",
+    "expected_answer": "Automatizace technologických procesů",
+    "source_chunk_id": "55cd6e67-6726-51c6-b1f9-0af15b2dd8b5",
+    "source_url": "https://fai.utb.cz/?mdocs-file=33599",
+    "source_title": "**Státní příslušnost:** Česká republika **Datum narození:** 20/02/1983",
+    "content_kind": "pdf_page"
+  },
+  {
+    "id": "syn_35541755",
+    "question": "Kdy jsou State Final Examinations (FSE) v akademickém roce 2022/23?",
+    "expected_answer": "Pondělí, 11. září 2023.",
+    "source_chunk_id": "5f0bd5b6-b371-5c73-ba06-c20e8f4aee88",
+    "source_url": "https://fai.utb.cz/?mdocs-file=28138",
+    "source_title": "**degree programmes in the academic year 2022/23** | **Organizational** **The Faculty of Applied Informatics, Tomas Bata University in Zlín** | **relevance:**",
+    "content_kind": "pdf_page",
+    "category": "historical"
+  },
+  {
+    "id": "syn_1806d014",
+    "question": "Jaký je počet přijatých studentů do studijního oboru Informační a řídicí technologie?",
+    "expected_answer": "",
+    "source_chunk_id": "0a822d93-d20a-5ada-8771-fb234f06eba0",
+    "source_url": "https://fai.utb.cz/?mdocs-file=1661",
+    "source_title": "**Forma Studijní obor Přijatí Nepřijatí Zapsaní** | **se** | Bezpečnostní technologie,",
+    "content_kind": "pdf_table_row"
+  },
+  {
+    "id": "syn_b6b1488d",
+    "question": "Jaké jsou povinné předměty zimního semestru programu Applied Informatics in Industrial Automation?",
+    "expected_answer": "",
+    "source_chunk_id": "30b78936-0931-5796-916d-70a4fe6fcb85",
+    "source_url": "https://fai.utb.cz/?mdocs-file=21291",
+    "source_title": "**Study Programme: Applied Informatics in Industrial Automation** | **2nd Year** | **Specialization: Industrial Automation**",
+    "content_kind": "pdf_table_row"
+  },
+  {
+    "id": "syn_f6c7d8ed",
+    "question": "Jaký je název fakulty, kde studuji obor Bezpečnostní technologie, systémy a management (Bc.)?",
+    "expected_answer": "Fakulta aplikované informatiky (FAI)",
+    "source_chunk_id": "8c8b3124-5c75-56cb-a3ce-a5df86d7a955",
+    "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-bc/",
+    "source_title": "Studijní program: Bezpečnostní technologie, systémy a management (Bc.)",
+    "content_kind": "study_program"
+  },
+  {
+    "id": "syn_1540e08d",
+    "question": "Do kterého jazyka se výuka v rámci programu Bezpečnostní technologie, systémy a management (Bc.) provádí?",
+    "expected_answer": "Čeština",
+    "source_chunk_id": "8c8b3124-5c75-56cb-a3ce-a5df86d7a955",
+    "source_url": "https://www.utb.cz/vyhledavac-oboru/bezpecnostni-technologie-systemy-a-management-bc/",
+    "source_title": "Studijní program: Bezpečnostní technologie, systémy a management (Bc.)",
+    "content_kind": "study_program"
+  },
+  {
+    "id": "syn_045c4a65",
+    "question": "Jak se nazývá dokument, který uděluje právo účasti na programu Erasmus+?",
+    "expected_answer": "Erasmus Charter for Higher Education.",
+    "source_chunk_id": "5581cd9c-870f-51a6-81b8-c24a50fc08f3",
+    "source_url": "https://fai.utb.cz/en/faculty/international/staff-mobility/outgoing-mobilities/erasmus-staff-training/",
+    "source_title": "Erasmus+ Staff Training",
+    "content_kind": "web_page"
+  },
+  {
+    "id": "syn_9760928c",
+    "question": "Kdo vyhlašuje děkanské volno?",
+    "expected_answer": "",
+    "source_chunk_id": "d425a613-ba02-568e-9783-b18e06a17e82",
+    "source_url": "https://fai.utb.cz/aktuality-akce/dekanske-volno-7-rijna-2022/",
+    "source_title": "Děkanské volno - 7. října 2022",
+    "content_kind": "web_page"
+  }
+]

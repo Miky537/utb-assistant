@@ -1,0 +1,161 @@
+[
+  {
+    "test_number": 102,
+    "test_name": "EN — Student Affairs Office hours",
+    "original_query": "What are the office hours of the Student Affairs Office at FAI?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "When is the study office open?"
+      },
+      {
+        "type": "rephrased",
+        "query": "When can I visit the Student Affairs Office in person?"
+      },
+      {
+        "type": "short",
+        "query": "Student Affairs Office hours?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "url",
+            "studijni-oddeleni/uredni-hodiny"
+          ]
+        ],
+        [
+          [
+            "url",
+            "student-affairs-department"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 107,
+    "test_name": "EN — Academic calendar",
+    "original_query": "When does the winter semester start at FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "When does the fall term begin?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "content_kind",
+            "calendar_event"
+          ]
+        ],
+        [
+          [
+            "url",
+            "harmonogram"
+          ]
+        ],
+        [
+          [
+            "url",
+            "academic-year"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 101,
+    "test_name": "EN — Dean of FAI (basic factual)",
+    "original_query": "Who is the dean of FAI UTB?",
+    "variants": [
+      {
+        "type": "informal",
+        "query": "Hey, who's the dean of FAI?"
+      },
+      {
+        "type": "short",
+        "query": "Dean of FAI?"
+      }
+    ],
+    "assertions": {
+      "source_must_include": [
+        [
+          "page_category",
+          "faculty_organs"
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 106,
+    "test_name": "EN — Tuition fees",
+    "original_query": "What are the tuition fees at FAI UTB for international students?",
+    "variants": [
+      {
+        "type": "rephrased",
+        "query": "What is the annual tuition for a foreign student at FAI?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "url",
+            "tuition"
+          ]
+        ],
+        [
+          [
+            "url",
+            "poplat"
+          ]
+        ],
+        [
+          [
+            "url",
+            "/en/"
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "test_number": 103,
+    "test_name": "EN — Programs taught in English",
+    "original_query": "Which study programs at FAI are taught in English?",
+    "variants": [
+      {
+        "type": "rephrased",
+        "query": "I am an international student, which degree programs can I study in English?"
+      },
+      {
+        "type": "short",
+        "query": "Programs in English at FAI?"
+      }
+    ],
+    "assertions": {
+      "source_any_of": [
+        [
+          [
+            "url",
+            "/en/"
+          ]
+        ],
+        [
+          [
+            "language",
+            "en"
+          ]
+        ]
+      ],
+      "source_must_not_dominate": [
+        "content_kind",
+        "contact_card"
+      ]
+    }
+  }
+]
