@@ -59,6 +59,16 @@ CZECH_STOPWORDS = frozenset({
     "pouze", "ještě", "dále", "velmi", "více", "tedy", "však", "totiž",
     "právě", "vlastně", "takže", "přitom", "tady", "tam", "kde", "kam",
     "jak", "proč", "kdy", "jako",
+    # temporal / "current state" fillers — universal stopwords in factual
+    # queries, both diacritic and stripped forms because callers compare
+    # raw lowercased tokens against this set (no diacritic normalisation
+    # in the lookup path). Surfaced 2026-04-25 by the "Kdo je teď děkan?"
+    # bug: the extra token flipped the query past the h1_query_expansion
+    # < 4 word gate, retrieval lost expansion synonyms, dense embedding
+    # then matched historical PDFs with the previous dean instead of the
+    # current contact page.
+    "teď", "ted", "nyní", "nyni", "dnes", "aktuálně", "aktualne",
+    "momentálně", "momentalne", "současně", "soucasne",
     # other frequent
     "by", "že", "nic", "něco", "někdo", "každý", "všechny", "všech",
 })

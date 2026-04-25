@@ -24,6 +24,7 @@ from backend.constants import (
     REWRITE_QUERY_MAX_TOKENS,
     OLLAMA_NUM_CTX,
     SLANG_EXPANSIONS,
+    CZECH_STOPWORDS,
 )
 from backend.config import (
     embedding_model, _normalize_match_text, _query_has_any, _payload_locator,
@@ -185,6 +186,23 @@ _STUDIJNI_ADJECTIVE_GUARDS = frozenset({
     'skupina', 'skupiny', 'obor', 'obory',
     'rok', 'roky', 'oddeleni',
 })
+
+
+def _meaningful_token_count(query: str) -> int:
+    """Count tokens in `query` that aren't Czech stopwords.
+
+    Used to decide whether the query is short enough that h1_query_expansion
+    (an LLM synonym call) is worth the latency. The previous gate used
+    `len(query.split())` which counted function words and adverbs equally,
+    so a 3-word query like "Kdo je děkan?" triggered expansion but
+    "Kdo je teď děkan?" — same intent, one filler token added — fell off
+    the gate and lost the synonyms that surface the canonical contact
+    page over historical PDFs (2026-04-25 dean-query bug).
+    """
+    if not query:
+        return 0
+    tokens = re.split(r'\W+', query.lower())
+    return sum(1 for t in tokens if t and t not in CZECH_STOPWORDS)
 
 
 # Expand common Czech student slang into canonical multi-word terms.

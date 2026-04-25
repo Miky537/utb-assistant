@@ -37,6 +37,7 @@ from backend.intent import (
     expand_query, rewrite_query, _prepare_bm25_query, _slang_expand,
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
+    _meaningful_token_count,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
@@ -295,8 +296,11 @@ def search_documents(
     _t_search = time.perf_counter()
 
     # ── Embedding (production: with query expansion) ──────────────────────
+    # Gate keys on meaningful (non-stopword) token count, not raw word
+    # count: a temporal filler like "teď" / "nyní" added to a 3-word
+    # factual query shouldn't push it past the expansion threshold.
     _t = time.perf_counter()
-    if "h1_query_expansion" not in disabled and len(query.split()) < 4:
+    if "h1_query_expansion" not in disabled and _meaningful_token_count(query) < 4:
         expansion = expand_query(query)
         dense_query = query + "\n" + expansion if expansion != query else query
     else:
