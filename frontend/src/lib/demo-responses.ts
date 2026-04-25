@@ -4,6 +4,10 @@ export interface DemoResponse {
   keywords: string[]
   answer: string
   sources: Source[]
+  // Optional alternative phrasings; emitted as a 'rephrasings' stream event
+  // by MockChatApi so the abstention chips path can be exercised without a
+  // real backend.
+  rephrasings?: string[]
 }
 
 export const demoResponses: DemoResponse[] = [
@@ -192,18 +196,28 @@ Kontakt: koordinátor zahraničních mobilit FAI — erasmus@fai.utb.cz`,
 
 export const fallbackResponse: DemoResponse = {
   keywords: [],
-  answer: `Na tuto konkrétní otázku zatím nemám odpověď — toto je **demo verze** chatbota s omezenou znalostní bází.
+  answer: `Přímou odpověď jsem nenašel, ale nejbližší související zdroje jsou níže.
 
-Mohu vám pomoci s těmito tématy:
-- **Přijímací řízení** — podmínky, přihlášky, termíny
-- **Poplatky** — školné, překročení studia
-- **Harmonogram** — semestry, zkouškové období
-- **Studijní oddělení** — kontakt, úřední hodiny
-- **Studijní programy** — Bc., NMgr., Ph.D.
-- **Erasmus+** — zahraniční mobility
-
-Zkuste některé z těchto témat.`,
-  sources: [],
+Toto je **demo verze** chatbota s omezenou znalostní bází.`,
+  sources: [
+    {
+      title: 'Studijní oddělení FAI',
+      url: 'https://fai.utb.cz/studium/studijni-oddeleni/',
+    },
+    {
+      title: 'Přijímací řízení — FAI UTB',
+      url: 'https://fai.utb.cz/studium/prijimaci-rizeni/',
+    },
+    {
+      title: 'Harmonogram akademického roku',
+      url: 'https://fai.utb.cz/studium/harmonogram/',
+    },
+  ],
+  rephrasings: [
+    'Jaké jsou podmínky přijímacího řízení na FAI?',
+    'Kde najdu úřední hodiny studijního oddělení?',
+    'Jaké studijní programy FAI nabízí?',
+  ],
 }
 
 function normalizeText(text: string): string {

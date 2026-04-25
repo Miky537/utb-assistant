@@ -1,7 +1,7 @@
 import { AnimatePresence } from 'motion/react'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { Bot } from 'lucide-react'
-import { isLoadingAtom, messagesAtom, errorAtom, streamingMessageAtom } from '@/store/chat-atoms'
+import { isLoadingAtom, messagesAtom, errorAtom, streamingMessageAtom, sendMessageAction } from '@/store/chat-atoms'
 import { Avatar, AvatarFallback } from '@/ui/avatar'
 import { MessageBubble } from './MessageBubble'
 import { TypingIndicator } from './TypingIndicator'
@@ -13,6 +13,7 @@ export function MessageList() {
   const streaming = useAtomValue(streamingMessageAtom)
   const isLoading = useAtomValue(isLoadingAtom)
   const error = useAtomValue(errorAtom)
+  const sendMessage = useSetAtom(sendMessageAction)
 
   // Render streaming bubble even before first token arrives — typing indicator
   // appears inside it (empty content). Once tokens flow, bubble fills in place.
@@ -27,8 +28,13 @@ export function MessageList() {
     role: 'assistant',
     content: streaming.content,
     sources: streaming.sources,
+    rephrasings: streaming.rephrasings,
     createdAt: Date.now(),
   } : null
+
+  const handleRephrasing = (text: string): void => {
+    void sendMessage(text)
+  }
 
   return (
     <div
@@ -40,12 +46,12 @@ export function MessageList() {
       <div className="flex flex-col gap-4 px-4 py-4">
         <AnimatePresence initial={false}>
           {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} />
+            <MessageBubble key={m.id} message={m} onRephrasingSelect={handleRephrasing} />
           ))}
         </AnimatePresence>
 
         {streamingMessage && streamingMessage.content.length > 0 && (
-          <MessageBubble key={streamingMessage.id} message={streamingMessage} />
+          <MessageBubble key={streamingMessage.id} message={streamingMessage} onRephrasingSelect={handleRephrasing} />
         )}
 
         {showTyping && (

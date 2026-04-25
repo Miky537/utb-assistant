@@ -7,6 +7,8 @@ export interface Message {
   role: Role
   content: string
   sources?: Source[]
+  // LLM-suggested alternative phrasings emitted on the ABSTAIN_SOFT path.
+  rephrasings?: string[]
   createdAt: number
   // Set when stream was interrupted mid-answer (network drop, backend timeout, etc.).
   // UI shows a "(přerušeno)" badge but keeps the partial text.

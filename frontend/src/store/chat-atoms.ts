@@ -13,6 +13,7 @@ export interface StreamingMessage {
   id: string
   content: string
   sources: Source[]
+  rephrasings?: string[]
   streamError?: string
 }
 export const streamingMessageAtom = atom<StreamingMessage | null>(null)
@@ -90,6 +91,11 @@ export const sendMessageAction = atom(null, async (get, set, text: string) => {
           ...curr,
           sources: chunk.sources,
         })
+      } else if (chunk.type === 'rephrasings') {
+        set(streamingMessageAtom, (curr) => curr && {
+          ...curr,
+          rephrasings: chunk.items,
+        })
       } else if (chunk.type === 'error') {
         streamError = chunk.message
         // Don't break — backend may still send 'done' after error event.
@@ -108,6 +114,7 @@ export const sendMessageAction = atom(null, async (get, set, text: string) => {
         role: 'assistant',
         content: streaming.content,
         sources: streaming.sources,
+        rephrasings: streaming.rephrasings,
         createdAt: Date.now(),
         streamError,
       }

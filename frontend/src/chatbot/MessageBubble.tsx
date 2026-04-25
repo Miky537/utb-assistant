@@ -5,17 +5,20 @@ import remarkGfm from 'remark-gfm'
 import { Bot, ChevronDown, User } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/ui/avatar'
 import { SourceChip } from './SourceChip'
+import { RephrasingChips } from './RephrasingChips'
 import { cn } from '@/lib/cn'
 import type { Message } from '@/types/chat'
 
 interface MessageBubbleProps {
   message: Message
+  onRephrasingSelect?: (text: string) => void
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProps) {
   const isUser = message.role === 'user'
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const hasSources = !isUser && !!message.sources && message.sources.length > 0
+  const hasRephrasings = !isUser && !!message.rephrasings && message.rephrasings.length > 0
 
   return (
     <motion.div
@@ -101,6 +104,13 @@ export function MessageBubble({ message }: MessageBubbleProps) {
               )}
             </AnimatePresence>
           </div>
+        )}
+
+        {hasRephrasings && onRephrasingSelect && (
+          <RephrasingChips
+            items={message.rephrasings!}
+            onSelect={onRephrasingSelect}
+          />
         )}
 
         {!isUser && message.streamError && (

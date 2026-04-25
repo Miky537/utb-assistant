@@ -23,6 +23,7 @@ export interface ChatResponse {
 export type StreamChunk =
   | { type: 'token'; text: string }
   | { type: 'sources'; sources: Source[] }
+  | { type: 'rephrasings'; items: string[] }
   | { type: 'done' }
   | { type: 'error'; message: string }
 

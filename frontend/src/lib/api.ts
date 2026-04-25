@@ -34,6 +34,9 @@ class MockChatApi implements ChatApi {
       // Empty answer edge case — still emit sources so UI shows them.
       yield { type: 'sources', sources: match.sources }
     }
+    if (match.rephrasings && match.rephrasings.length > 0) {
+      yield { type: 'rephrasings', items: match.rephrasings }
+    }
     yield { type: 'done' }
   }
 }
