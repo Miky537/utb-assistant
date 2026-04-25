@@ -145,7 +145,7 @@ _CACHED_STUDY_RULES_POINTS:       list[_AuthorityPoint] = []
 # =============================================================================
 
 # Strip diacritics and lowercase for fuzzy matching
-@functools.lru_cache(maxsize=4096)
+@functools.lru_cache(maxsize=65536)
 def _normalize_match_text(text: str) -> str:
     normalized = unicodedata.normalize('NFKD', text or '')
     normalized = ''.join(ch for ch in normalized if not unicodedata.combining(ch))

@@ -339,7 +339,7 @@ def _extract_program(title: str) -> str:
     return ""
 
 
-@functools.lru_cache(maxsize=32)
+@functools.lru_cache(maxsize=1024)
 # Find which FAI study programme the user is asking about (fuzzy token matching)
 def _query_program(query: str) -> str:
     q_tokens = {t for t in re.split(r'\W+', _normalize_match_text(query)) if t}

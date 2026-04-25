@@ -288,7 +288,14 @@ def _deduplicate_documents(documents: list[dict], similarity_threshold: float = 
             threshold = similarity_threshold
             if doc_source_base and doc_source_base == kept_sources[j]:
                 threshold = _SAME_SOURCE_DEDUP_THRESHOLD
-            overlap = len(words & prev_words) / min(len(words), len(prev_words))
+            # Jaccard, not min-overlap. Min-overlap divides by the smaller
+            # set, which inflates the score whenever one chunk is much
+            # smaller than the other (e.g. a 50-word table row sharing 40
+            # boilerplate tokens with a 500-word page would score 0.80
+            # under min-overlap and get dropped, even though only ~8 % of
+            # the larger chunk is shared content).
+            union_sz = len(words | prev_words)
+            overlap = len(words & prev_words) / union_sz if union_sz else 0.0
             if overlap >= threshold:
                 is_dup = True
                 break
@@ -463,7 +470,7 @@ def format_context(documents: list[dict]) -> str:
 # CONVERSATION HISTORY
 # =============================================================================
 
-MAX_HISTORY = 3
+MAX_HISTORY = 6
 
 _CZECH_QUESTION_WORDS = frozenset({
     'jak', 'kde', 'co', 'kdo', 'kdy', 'kolik', 'jake', 'jaky',
