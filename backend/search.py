@@ -79,6 +79,7 @@ def _point_to_doc(point) -> dict:
         'program': point.payload.get('program', ''),
         'academic_year': point.payload.get('academic_year', ''),
         'table_header': point.payload.get('table_header', ''),
+        'table_section': point.payload.get('table_section', ''),
         'page_category': point.payload.get('page_category', ''),
         'chunk_index': point.payload.get('chunk_index', 0),
         'total_chunks': point.payload.get('total_chunks', 1),

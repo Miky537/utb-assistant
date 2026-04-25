@@ -300,12 +300,69 @@ def format_context(documents: list[dict]) -> str:
             'document_kind': '_merged_program_list',
         })
 
+    # Pre-group same-URL chunks regardless of CE-rank order so a multi-section
+    # canonical page (e.g. /uredni-hodiny/ split by audience) renders as ONE
+    # [Zdroj] block with sub-section labels rather than N competing tables.
+    # Gate: every member must carry section_heading or table_section.
+    _MERGE_SECTION_CAP = 6
+    _MERGE_BLOCK_MAX_CHARS = MAX_CONTEXT_CHARS // 2
+    url_groups: dict[str, list[int]] = {}
+    for idx, d in enumerate(documents):
+        url = d.get('url', '')
+        sec = d.get('section_heading') or d.get('table_section', '')
+        if not url or not sec:
+            continue
+        if d.get('content_kind') == 'pdf_table_row':
+            continue
+        url_groups.setdefault(url, []).append(idx)
+    mergeable_urls = {u: idxs[:_MERGE_SECTION_CAP] for u, idxs in url_groups.items() if len(idxs) >= 2}
+    merged_indices: set[int] = set()
+
     context_parts = []
     char_budget = MAX_CONTEXT_CHARS
     doc_num = 0
     i = 0
     while i < len(documents):
+        if i in merged_indices:
+            i += 1
+            continue
         doc = documents[i]
+
+        url = doc.get('url', '')
+        if url in mergeable_urls and i == mergeable_urls[url][0]:
+            members = [documents[j] for j in mergeable_urls[url]]
+            doc_num += 1
+            source_type = doc.get('source_type', '')
+            type_label  = 'webová stránka' if source_type == 'web' else 'PDF dokument'
+            ref_line = f"\nZdroj ({type_label}): {url}"
+
+            def _strip_prefix(text: str) -> str:
+                # Chunker prepends "Typ:/Název:/Cesta:/Sekce:" lines before a blank line.
+                parts = text.split('\n\n', 1)
+                return (parts[1] if len(parts) == 2 else text).strip()
+
+            def _build_block(ms: list[dict]) -> str:
+                sections = []
+                for d in ms:
+                    sec = d.get('table_section') or d.get('section_heading', '')
+                    sections.append(f"\n[Sekce: {sec}]\n{_strip_prefix(d.get('text', ''))}")
+                return f"[Zdroj]\nNázev: {doc['title']}{ref_line}{''.join(sections)}"
+
+            part = _build_block(members)
+            while len(part) > _MERGE_BLOCK_MAX_CHARS and len(members) > 1:
+                members = members[:-1]
+                part = _build_block(members)
+
+            char_budget -= len(part)
+            if char_budget < 0 and context_parts:
+                break
+            context_parts.append(part)
+            for j in mergeable_urls[url][:len(members)]:
+                merged_indices.add(j)
+            # Members beyond the cap or trimmed for budget keep falling through to
+            # per-chunk rendering below — they remain visible, just unmerged.
+            i += 1
+            continue
 
         # Merge consecutive pdf_table_row chunks from the same source.
         if doc.get('content_kind') == 'pdf_table_row' and doc.get('source'):
