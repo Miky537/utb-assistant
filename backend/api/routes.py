@@ -36,6 +36,7 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
     """NDJSON streaming endpoint. One JSON object per line:
         {"type":"token","text":"..."}
         {"type":"sources","sources":[...]}
+        {"type":"rephrasings","items":["...","..."]}   # only on ABSTAIN_SOFT path
         {"type":"done"}
         {"type":"error","message":"..."}
     """
@@ -94,6 +95,15 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
                     yield (json.dumps({
                         "type": "sources",
                         "sources": [s.model_dump() for s in docs_to_sources(payload)],
+                    }) + "\n").encode()
+                elif event_type == 'rephrasings':
+                    # Best-effort enrichment from the ABSTAIN_SOFT path (LLM-
+                    # suggested alternative phrasings rendered as chips by the
+                    # frontend). Frontends that don't know this event type can
+                    # safely ignore it — protocol is forward-compatible.
+                    yield (json.dumps({
+                        "type": "rephrasings",
+                        "items": list(payload),
                     }) + "\n").encode()
                 elif event_type == 'done':
                     yield (json.dumps({"type": "done"}) + "\n").encode()

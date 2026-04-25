@@ -25,6 +25,10 @@ class Source(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     sources: list[Source]
+    # Optional alternative phrasings emitted on the ABSTAIN_SOFT path
+    # (`{"type":"rephrasings","items":[…]}` on the wire). Empty list when
+    # the response landed in ANSWER / PARTIAL / AMBIGUOUS zones.
+    rephrasings: list[str] = Field(default_factory=list)
 
 
 class HealthResponse(BaseModel):

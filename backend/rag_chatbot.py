@@ -725,15 +725,136 @@ def _append_source_links(answer: str, documents: list[dict]) -> str:
 
 
 # =============================================================================
+# THREE-ZONE ABSTENTION POLICY
+# =============================================================================
+# Replaces the earlier hard-rejection rule. Three zones keyed on existing CE
+# thresholds plus a payload-driven time-aware disambiguation hook for the
+# Q4-class case (top-1 aktualita masking the evergreen canonical page):
+#
+#   ANSWER       max_ce ≥ MIN_CE_RELEVANCE (0.15) — normal LLM stream
+#   PARTIAL      MIN_CE_REJECT ≤ max_ce < MIN_CE_RELEVANCE (0.08–0.15)
+#                OR time-aware disambig fired
+#                — Czech first-person hedge prefix + LLM stream
+#   ABSTAIN_SOFT max_ce < MIN_CE_REJECT or empty docs
+#                — Czech hedge + top-3 closest sources + LLM-suggested
+#                  rephrasings (best-effort). No hard refuse.
+#
+# Hedges are emitted as leading text tokens (caller-side, not in system
+# prompt) per CLAUDE.md core rule. Calibration is intentionally pragmatic:
+# we use the existing constants.py thresholds; full percentile calibration
+# noted as future work in EVAL_RESULTS.md.
+#
+# Citation anchors:
+#   CRAG (Yan 2024, arXiv:2401.15884) — three-way evaluator inspiration
+#   Soudani et al. Findings ACL 2025 (arXiv:2505.07459) — fixed-threshold
+#       critique, legitimises this pragmatic implementation
+#   Kim et al. FAccT 2024 (arXiv:2405.00623) — first-person hedges as a
+#       countermeasure to overreliance on confident-sounding outputs
+
+# Czech first-person hedges (Kim FAccT 2024 — "Nejsem si jistý" >
+# impersonal "Není jasné" for reducing overreliance).
+HEDGE_PARTIAL = "Nejsem si zcela jistý, ale v dostupných materiálech jsem našel:\n\n"
+HEDGE_ABSTAIN_SOFT = (
+    "Přímou odpověď jsem nenašel, ale nejbližší související zdroje jsou níže.\n\n"
+)
+HEDGE_TIME_AWARE = (
+    "Pro váš dotaz jsem našel jak aktuální informaci, tak obecné pravidlo. "
+    "Níže najdete obě perspektivy — pokud hledáte aktuální stav, podívejte se "
+    "na aktualitu; pokud hledáte trvale platné informace, podívejte se na "
+    "stránku studijních pravidel.\n\n"
+)
+
+# page_category values that mark the chunk as the "evergreen / canonical
+# alternative" surface for the time-aware disambiguation. Mirrors the
+# high-authority set from `backend/priors.py` deliberately: the same
+# payload-keyed predicate decides what counts as the static-page side of
+# the aktualita-vs-page disambiguation here.
+_EVERGREEN_PAGE_CATEGORIES = frozenset({
+    'study_office', 'admissions', 'faculty_organs', 'scholarship', 'study_program',
+})
+
+
+def _should_force_partial_time_aware(documents: list[dict], query: str) -> bool:
+    """True when the top-1 result is a dated post but an evergreen
+    canonical page exists deeper in the docs and the query has no temporal
+    marker (so the user almost certainly wants the standing rule, not the
+    one-off announcement).
+
+    Range is the full `documents` slice (TOP_K_RESULTS chunks), not just
+    top-2..5 — empirically Q4 keeps the canonical page at CE-rank 11+
+    after Úkol 2+3 even though it makes the pool. Restricting to top-2..5
+    would never fire for the case the policy is built to catch.
+    """
+    from backend.intent import _query_has_temporal_marker
+
+    if not documents or len(documents) < 2:
+        return False
+    if documents[0].get('post_type') != 'post':
+        return False
+    if _query_has_temporal_marker(query):
+        return False
+    return any(
+        d.get('post_type') == 'page'
+        and d.get('page_category') in _EVERGREEN_PAGE_CATEGORIES
+        for d in documents[1:]
+    )
+
+
+def _generate_rephrasings(query: str) -> list[str]:
+    """One short Ollama call asking for 2-3 alternative phrasings of the
+    query. Best-effort: short timeout, returns [] on any failure so the
+    ABSTAIN_SOFT path never blocks on this enrichment."""
+    prompt = (
+        "Navrhni 2-3 alternativní formulace následujícího dotazu pro "
+        "vyhledávání ve znalostní bázi Fakulty aplikované informatiky UTB. "
+        "Vrať POUZE JSON pole stringů, žádný jiný text.\n\n"
+        f"Dotaz: {query}\nJSON:"
+    )
+    payload = {
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "think": False,
+        "options": {
+            "temperature": 0.3,
+            "num_predict": 120,
+            "stop": ["\n\n"],
+            "num_ctx": OLLAMA_NUM_CTX,
+        },
+        "keep_alive": -1,
+    }
+    try:
+        resp = requests.post(OLLAMA_URL, json=payload, timeout=8)
+        if resp.status_code != 200:
+            return []
+        raw = (resp.json().get("response") or "").strip()
+        start = raw.find("[")
+        end = raw.rfind("]")
+        if start == -1 or end <= start:
+            return []
+        items = _json.loads(raw[start:end + 1])
+        out = [str(s).strip() for s in items if isinstance(s, str) and s.strip()]
+        return out[:3]
+    except Exception as e:
+        _logger.debug("rephrasings fallback for %r: %s: %s",
+                      query[:60], type(e).__name__, e)
+        return []
+
+
+# =============================================================================
 # CHAT FUNCTION
 # =============================================================================
 
-# Classify a query into one of {reject, empty, ambiguous, llm}.
+# Classify a query into one of {abstain_soft, ambiguous, partial, answer}.
 # Returns (kind, documents, meta).
-#   reject     → off-topic (max_ce < REJECT). docs=[], meta has no extras.
-#   empty      → no documents found. docs=[].
-#   ambiguous  → subject-list query without specific program. meta['message'] = pre-built prompt.
-#   llm        → normal flow, caller should call ask_ollama. meta['low_confidence'] = bool.
+#   abstain_soft → low CE or no docs. docs=top-3 closest. Caller emits
+#                  HEDGE_ABSTAIN_SOFT + sources + rephrasings (best-effort).
+#   ambiguous    → subject-list query without specific program.
+#                  meta['message'] = pre-built program-list prompt.
+#   partial      → borderline CE OR time-aware disambig fired.
+#                  meta['low_confidence'] = bool, meta['time_aware'] = bool.
+#                  Caller emits matching hedge then streams LLM normally.
+#   answer       → full confidence, normal LLM flow.
 def _classify_for_llm(user_input: str,
                       history: list[tuple[str, str]] | None,
                       documents: list[dict] | None = None
@@ -743,10 +864,13 @@ def _classify_for_llm(user_input: str,
         documents = search_documents(search_query)
 
     max_ce = getattr(documents, 'max_ce_score', None)
-    if max_ce is not None and max_ce < MIN_CE_REJECT:
-        return ('reject', [], {'search_query': search_query})
-    if not documents:
-        return ('empty', [], {'search_query': search_query})
+
+    # ABSTAIN_SOFT: no docs OR CE below the lowest meaningful floor.
+    # Carry up to 3 closest matches as orientation for the user (even if
+    # they're tangential — the hedge labels them as "nearest related").
+    if not documents or (max_ce is not None and max_ce < MIN_CE_REJECT):
+        return ('abstain_soft', list(documents[:3]),
+                {'search_query': search_query, 'max_ce': max_ce})
 
     if _query_asks_subject_list(user_input) and not _query_program(user_input):
         programmes = {d.get('program') for d in documents if d.get('program')}
@@ -762,14 +886,26 @@ def _classify_for_llm(user_input: str,
         return ('ambiguous', documents, {'message': msg, 'search_query': search_query})
 
     low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
-    return ('llm', documents, {'low_confidence': low_confidence, 'search_query': search_query})
+    time_aware = _should_force_partial_time_aware(documents, user_input)
+    if low_confidence or time_aware:
+        return ('partial', documents, {
+            'search_query': search_query,
+            'low_confidence': low_confidence,
+            'time_aware': time_aware,
+        })
+
+    return ('answer', documents,
+            {'low_confidence': False, 'search_query': search_query})
 
 
 # Streaming RAG generator. Yields tagged events for transport (SSE/NDJSON):
-#   ('token', str)       — partial answer chunk (may be many)
-#   ('sources', docs)    — emitted ONCE, after the first 'token' (so reject paths don't ghost sources)
-#   ('done', None)       — terminal
-# For reject/empty/ambiguous paths: yields a single 'token' with the canned answer.
+#   ('token', str)            — partial answer chunk (may be many)
+#   ('sources', docs)         — emitted ONCE, after the first 'token'
+#   ('rephrasings', list[str]) — only on ABSTAIN_SOFT path (best-effort, may be absent)
+#   ('done', None)            — terminal
+# All four kinds (abstain_soft / ambiguous / partial / answer) yield at
+# least one 'token' so callers always have visible content; the soft
+# hedges keep us from ever returning an empty response.
 def chat_stream(user_input: str,
                 history: list[tuple[str, str]] | None = None,
                 documents: list[dict] | None = None):
@@ -788,37 +924,53 @@ def chat_stream(user_input: str,
     # search.py's retrieval log — together you can diff a good vs bad run
     # (e.g. why two identical-looking user inputs produced different answers).
     top_urls = [(d.get('url') or d.get('source', ''))[:80] for d in docs[:5]]
-    _logger.info("chat_stream user=%r search_q=%r kind=%s hist_len=%d n_docs=%d top_urls=%s",
-                 user_input[:100], (meta.get('search_query') or user_input)[:100],
-                 kind, len(history) if history else 0, len(docs), top_urls)
+    _logger.info(
+        "chat_stream user=%r search_q=%r kind=%s low_conf=%s time_aware=%s "
+        "hist_len=%d n_docs=%d top_urls=%s",
+        user_input[:100], (meta.get('search_query') or user_input)[:100],
+        kind, meta.get('low_confidence', False), meta.get('time_aware', False),
+        len(history) if history else 0, len(docs), top_urls,
+    )
 
-    if kind == 'reject':
-        yield ('token', "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.")
-        yield ('sources', [])
+    if kind == 'abstain_soft':
+        yield ('token', HEDGE_ABSTAIN_SOFT)
+        yield ('sources', list(docs))
+        rephrasings = _generate_rephrasings(user_input)
+        if rephrasings:
+            yield ('rephrasings', rephrasings)
         yield ('done', None)
         return
-    if kind == 'empty':
-        yield ('token', "Na tuto otázku nemám v databázi dostatek informací.")
-        yield ('sources', [])
-        yield ('done', None)
-        return
+
     if kind == 'ambiguous':
         yield ('token', meta['message'])
         yield ('sources', list(docs))
         yield ('done', None)
         return
 
-    # kind == 'llm'
+    # kind in {'partial', 'answer'} — both run the LLM stream below.
+    # PARTIAL prepends the appropriate Czech hedge as a leading 'token' so
+    # the user sees the uncertainty marker before the model's prose. The
+    # hedge is caller-side text, not an instruction in the system prompt —
+    # the system prompt stays free of decision logic per CLAUDE.md.
+    if kind == 'partial':
+        if meta.get('time_aware'):
+            yield ('token', HEDGE_TIME_AWARE)
+        else:
+            yield ('token', HEDGE_PARTIAL)
+
     context = format_context(docs)
-    payload = _build_chat_payload(user_input, context, meta['low_confidence'], history, stream=True)
+    payload = _build_chat_payload(
+        user_input, context, meta.get('low_confidence', False), history, stream=True,
+    )
     first = True
     for token in _iter_ollama_tokens(payload):
         if first:
-            yield ('sources', list(docs))   # emit sources alongside first token, not before
+            yield ('sources', list(docs))   # emit sources alongside first LLM token
             first = False
         yield ('token', token)
     if first:
-        # No tokens received (shouldn't happen, but be safe): still emit sources so caller has them.
+        # No LLM tokens received (timeout / error): still surface sources
+        # so the caller has the orientation material.
         yield ('sources', list(docs))
     yield ('done', None)
 
@@ -873,59 +1025,33 @@ def main():
         _t_query = time.perf_counter()
 
         recent_history = conversation_history[-MAX_HISTORY:]
+        # Show the reformulated form for diagnostics; chat_stream does the
+        # same internally (cheap, no Ollama call) so we don't pre-search here.
         search_query = _reformulate_followup(user_input, recent_history)
         if search_query != user_input:
             print(f"   (reformulováno: {search_query})")
-        documents = search_documents(search_query)
 
-        max_ce = getattr(documents, 'max_ce_score', None)
-        low_confidence = max_ce is not None and max_ce < MIN_CE_RELEVANCE
-        if max_ce is not None and max_ce < MIN_CE_REJECT:
-            answer = "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia."
-            sources = []
-            print(f"\n🤖 Asistent: {answer}  (max_ce={max_ce:.2f})")
-        elif not documents:
-            answer = "Na tuto otázku nemám v databázi dostatek informací."
-            sources = []
-            print(f"\n🤖 Asistent: {answer}")
-        elif _query_asks_subject_list(search_query) and not _query_program(search_query):
-            programmes = {d.get('program') for d in documents if d.get('program')}
-            if len(programmes) < 2:
-                programmes = set(_FAI_PROGRAMS)
-            if programmes:
-                prog_list = '\n'.join(f"- {p}" for p in sorted(programmes))
-                answer = (
-                    f"Na FAI existuje více studijních programů. "
-                    f"Upřesněte prosím, který program máte na mysli:\n{prog_list}"
-                )
-                sources = documents
-                print(f"\n🤖 Asistent: {answer}")
-            else:
-                context = format_context(documents)
-                _ctx_chars = len(context)
-                print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")
-                _t = time.perf_counter()
-                print(f"\n🤖 Asistent: ", end="", flush=True)
-                answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence, history=recent_history)
-                if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
-                    print(answer)
-                print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
-                sources = documents
-        else:
-            context = format_context(documents)
-            _ctx_chars = len(context)
-            print(f"   📤 Kontext: {_ctx_chars} znaků (~{_ctx_chars//4} tokenů)")
-            if os.getenv("DEBUG_CONTEXT"):
-                for _i, _d in enumerate(documents, 1):
-                    _snippet = (_d.get('text') or '')[:120].replace('\n', ' ')
-                    print(f"   [{_i}] {_d.get('title','')[:60]}  |  {_snippet}")
-            _t = time.perf_counter()
-            print(f"\n🤖 Asistent: ", end="", flush=True)
-            answer = ask_ollama(user_input, context, stream=True, low_confidence=low_confidence, history=recent_history)
-            if not answer or answer.startswith("❌") or answer.startswith("⚠️") or answer.startswith("Chyba"):
-                print(answer)
-            print(f"   ⏱ LLM generation: {time.perf_counter()-_t:.2f}s")
-            sources = documents
+        print("\n🤖 Asistent: ", end="", flush=True)
+        _t = time.perf_counter()
+        answer_parts: list[str] = []
+        sources: list[dict] = []
+        rephrasings: list[str] = []
+        for event_type, payload in chat_stream(user_input, recent_history):
+            if event_type == 'token':
+                print(payload, end="", flush=True)
+                answer_parts.append(payload)
+            elif event_type == 'sources':
+                sources = payload
+            elif event_type == 'rephrasings':
+                rephrasings = payload
+        print()
+        print(f"   ⏱ LLM/response: {time.perf_counter()-_t:.2f}s")
+        answer = "".join(answer_parts)
+
+        if rephrasings:
+            print("\n💡 Zkuste přeformulovat dotaz:")
+            for r in rephrasings:
+                print(f"   • {r}")
 
         conversation_history.append((user_input, answer))
         print(f"   ⏱ QUERY TOTAL: {time.perf_counter()-_t_query:.2f}s")
