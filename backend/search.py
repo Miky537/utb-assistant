@@ -3,7 +3,6 @@
 Hybrid search (dense + BM25 with RRF fusion) and cross-encoder reranking for the RAG chatbot.
 """
 
-import datetime
 import logging
 import re
 import time
@@ -14,17 +13,9 @@ VERBOSE = True
 _retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
 
 from backend.constants import (
-    RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, PAGE_TYPE_BOOST,
-    STALE_POST_AGE_YEARS, STALE_POST_PENALTY,
+    RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, ALPHA_PRIOR,
 )
-
-# Cutoff date (ISO string) for the recency penalty — anything before this
-# date on a `post_type='post'` chunk gets STALE_POST_PENALTY in the RRF
-# re-sort. Computed once at module load; a restart refreshes it, which is
-# the typical deploy cadence. `timedelta` avoids Feb-29 edge cases.
-_STALE_POST_CUTOFF_ISO = (
-    datetime.date.today() - datetime.timedelta(days=365 * STALE_POST_AGE_YEARS)
-).isoformat()
+from backend.priors import _compute_authority_prior
 from qdrant_client.models import SearchParams, QuantizationSearchParams
 
 from backend.config import (
@@ -46,7 +37,6 @@ from backend.intent import (
     expand_query, rewrite_query, _prepare_bm25_query, _slang_expand,
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
-    _query_has_temporal_marker,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
@@ -92,19 +82,18 @@ def _retrieval_core(
     sparse_lemma_vec,
     n_results: int,
     collection_name: str = None,
-    apply_page_boost: bool = False,
     dense_vec_stripped: list[float] | None = None,
     sparse_vec_stripped=None,
     sparse_lemma_vec_stripped=None,
 ) -> tuple[list, dict | None]:
     """
-    Universal retrieval: archive filter → 3 prefetches → RRF fusion → CE rerank.
+    Universal retrieval: archive filter → 3 prefetches → RRF fusion →
+    authority-prior re-sort → CE rerank.
 
-    `apply_page_boost` (production path only): when the query has no temporal
-    marker (no "prazdnin"/"vanoc"/"vikend"/...), nudge `post_type='page'`
-    chunks up the RRF order by `PAGE_TYPE_BOOST` so evergreen static pages
-    enter the CE rerank pool ahead of news aktuality with strong keyword
-    overlap. CE then makes the final relevance call from the enriched pool.
+    The authority prior (see `backend/priors.py`) is a query-independent
+    payload signal applied to every candidate uniformly across heuristic /
+    baseline / rewrite paths. Same shape that the deleted `PAGE_TYPE_BOOST`
+    + `STALE_POST_PENALTY` had — both are now subsumed by the prior.
 
     Returns:
         candidates: list of ScoredPoint from RRF fusion
@@ -185,43 +174,25 @@ def _retrieval_core(
     )
     candidates = results.points
 
-    # Post-RRF score adjustments (both deterministic, payload-only, no
-    # query-specific logic):
-    #
-    # (a) Page-type boost: lift evergreen static pages above news aktuality
-    #     when the query has no temporal marker. `page` chunks enter the CE
-    #     rerank pool ahead of less-relevant news posts; CE then makes the
-    #     final call from the enriched pool. We intentionally DO NOT boost
-    #     CE — a CE boost of the same magnitude regressed para -7.6 pp /
-    #     synth -10.2 pp in compare_variants because every page-typed chunk
-    #     dominated regardless of relevance.
-    #
-    # (b) Recency penalty: demote `post_type='post'` chunks older than
-    #     STALE_POST_AGE_YEARS years. Addresses cases where a news aktualita
-    #     from e.g. 2020 ("Akademický rok 2020/2021 začíná 21. září 2020")
-    #     outscores the current calendar PDF on CE because it contains the
-    #     direct query-stem phrase but misrepresents the current state.
-    #     Only touches dated posts — PDFs, static pages, contact cards are
-    #     unaffected. Magnitude half the page boost so it's a tie-break
-    #     nudge, not a hard cutoff — a strongly relevant old post can
-    #     still surface.
+    # Authority-prior re-sort. Each candidate's RRF score is multiplied by
+    # `1 + ALPHA_PRIOR * (prior - 0.5)`, where `prior ∈ [0.1, 1.0]` is a
+    # weighted geometric mean of payload signals (post_type, content_kind,
+    # URL depth, recency, page_category) plus an archive penalty. With
+    # ALPHA_PRIOR=0.30 the multiplier ranges from ~0.88 (low-authority,
+    # stale post) to ~1.15 (canonical static page) — bounded by design so
+    # CE rerank still owns the final ranking and a strongly relevant
+    # low-prior chunk can still surface above a weakly matched evergreen.
     if candidates:
-        _do_page_boost = apply_page_boost and not _query_has_temporal_marker(query)
-
-        def _rrf_adjust(pt):
-            p = pt.payload
-            adj = 0.0
-            if _do_page_boost and p.get('post_type') == 'page':
-                adj += PAGE_TYPE_BOOST
-            if p.get('post_type') == 'post':
-                pub = (p.get('published_at') or '')[:10]
-                if pub and pub < _STALE_POST_CUTOFF_ISO:
-                    adj += STALE_POST_PENALTY
-            return adj
-
         candidates = [
             pt for _, pt in sorted(
-                ((getattr(pt, 'score', 0.0) + _rrf_adjust(pt), pt) for pt in candidates),
+                (
+                    (
+                        getattr(pt, 'score', 0.0)
+                        * (1.0 + ALPHA_PRIOR * (_compute_authority_prior(pt.payload or {}) - 0.5)),
+                        pt,
+                    )
+                    for pt in candidates
+                ),
                 key=lambda x: -x[0],
             )
         ]
@@ -305,7 +276,6 @@ def search_documents(
     _t = time.perf_counter()
     base_candidates, ce_scores = _retrieval_core(
         query, dense_vec, sparse_vec, sparse_lemma_vec, n_results,
-        apply_page_boost=True,
         dense_vec_stripped=dense_vec_stripped,
         sparse_vec_stripped=sparse_vec_stripped,
         sparse_lemma_vec_stripped=sparse_lemma_vec_stripped,

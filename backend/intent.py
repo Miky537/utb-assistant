@@ -173,6 +173,19 @@ _ORDINAL_LEMMA_TO_DIGIT = {
 }
 
 
+# Tokens that mark `studijni` as the adjective ("studijní program", etc.)
+# rather than the noun shorthand ("Kde je studijní" → studijní oddělení).
+# When any of these co-occurs in the query, the slang expansion for
+# `studijni` is suppressed — otherwise the expansion would inject
+# "studijni oddeleni" into queries that legitimately ask about study
+# programmes / plans, polluting both BM25 extras and the dense embedding.
+_STUDIJNI_ADJECTIVE_GUARDS = frozenset({
+    'program', 'plan', 'plany', 'povinnosti',
+    'skupina', 'skupiny', 'obor', 'obory',
+    'rok', 'roky', 'oddeleni',
+})
+
+
 # Expand common Czech student slang into canonical multi-word terms.
 # Triggered by the presence of a slang word as a standalone token in the
 # diacritic-stripped query; expansion terms are appended to BM25 extras AND
@@ -183,8 +196,11 @@ def _slang_expand(query: str) -> list[str]:
     tokens = set(re.split(r'\W+', normalized))
     extras: list[str] = []
     for slang, expansion in SLANG_EXPANSIONS.items():
-        if slang in tokens:
-            extras.extend(expansion)
+        if slang not in tokens:
+            continue
+        if slang == 'studijni' and tokens & _STUDIJNI_ADJECTIVE_GUARDS:
+            continue
+        extras.extend(expansion)
     return extras
 
 

@@ -81,9 +81,14 @@ CZECH_STOPWORDS = frozenset({
 #
 # IMPORTANT: any change to this dict (add/remove/rename) must bump
 # SLANG_EXPANSION_VERSION below and record a new EVAL_RESULTS.md row.
-SLANG_EXPANSION_VERSION = 1
+SLANG_EXPANSION_VERSION = 2
 SLANG_EXPANSIONS = {
     'statnice': ['statni zaverecne zkousky', 'szz', 'statni', 'zaverecne', 'zkousky'],
+    # 'studijni' alone is ambiguous (adjective in "studijni program/plan/obor"
+    # vs. noun shorthand in "Kde je studijni" → studijní oddělení). Anti-trigger
+    # guards in `intent._slang_expand` skip the expansion when adjacent tokens
+    # mark the adjective sense.
+    'studijni': ['studijni oddeleni', 'studium@fai.utb.cz'],
 }
 # `deadline` anglicismus was trialed here on 2026-04-24 but reverted.
 # Rationale: the `statnice` pattern works because `statnice` alone has
@@ -179,27 +184,35 @@ ADMIN_WEB_PREFETCH_LIMIT   = 200  # admin web-page search candidates
 ADMIN_SPARSE_PREFETCH_LIMIT = 120 # admin sparse search candidates
 CALENDAR_SOURCE_CAP        = 5    # max calendar chunks per source
 
-# Additive RRF score boost for `post_type='page'` chunks on queries without a
-# temporal marker. Magnitude is intentionally smaller than the typical fused
-# 3-prefetch RRF max (~3/60 ≈ 0.05) so the boost acts as a tie-break-style
-# nudge: an evergreen static page wins ties with a similarly-scored news post,
-# but a strongly relevant news post still beats a marginal page. Larger values
-# (e.g. 0.15) would put every `page` above every `post` regardless of true
-# relevance and could push relevant news out of the top-RERANK_TOP_N pool,
-# hiding it from CE entirely. Escalate stepwise (0.03 → 0.05 → 0.10) only if
-# diagnose evidence shows it's needed, and re-run compare_variants between
-# steps to bound the regression on the eval set.
-PAGE_TYPE_BOOST            = 0.10  # additive RRF score boost for post_type='page' chunks
-
-# Additive RRF penalty for news aktuality older than STALE_POST_AGE_YEARS.
-# Applied only to chunks with post_type='post' AND a parseable published_at —
-# static pages, PDFs and anything without a date are untouched. Mirrors
-# PAGE_TYPE_BOOST sign-wise: both operate on payload metadata in the same
-# post-RRF sort, no query-specific logic. Magnitude half of the page boost
-# so a strongly relevant but stale post can still beat a marginal evergreen;
-# the goal is a tie-break nudge, not a hard cutoff.
-STALE_POST_AGE_YEARS       = 3
-STALE_POST_PENALTY         = -0.05
+# Authority + recency prior — query-independent payload signal folded
+# multiplicatively into RRF scores. Replaces PAGE_TYPE_BOOST and
+# STALE_POST_PENALTY (deleted 2026-04-25): those were two narrow tie-break
+# nudges; this is one structural prior firing for every candidate.
+#
+# `prior` is a weighted geometric mean of per-payload factors (computed in
+# `backend/priors.py`):
+#     prior = post_type^w_pt
+#           * content_kind^w_ck
+#           * url_depth^w_ud
+#           * recency^w_rec
+#           * page_category^w_cat
+# scaled by an archive penalty, clipped to [0.1, 1.0]. Weights below sum
+# to 1.0 — change one and rebalance the others, otherwise the implicit
+# baseline (geom-mean = 0.5 for unknown signals) shifts.
+#
+# `prior` is folded into the RRF score as
+#     adjusted = score * (1.0 + ALPHA_PRIOR * (prior - 0.5))
+# so prior=0.5 is a no-op, prior=1.0 boosts by +ALPHA_PRIOR/2 (~+15 % at
+# default 0.30), prior=0.1 demotes by ~−12 %. Magnitude bounded by design
+# so a strongly relevant but low-prior chunk (e.g. fresh news on a
+# matching keyword) still beats a marginal evergreen.
+PRIOR_WEIGHT_POST_TYPE    = 0.30
+PRIOR_WEIGHT_CONTENT_KIND = 0.25
+PRIOR_WEIGHT_URL_DEPTH    = 0.20
+PRIOR_WEIGHT_RECENCY      = 0.15
+PRIOR_WEIGHT_CATEGORY     = 0.10
+ALPHA_PRIOR               = 0.30
+RECENCY_HALF_LIFE_DAYS    = 730
 
 # =============================================================================
 # RELEVANCE  THRESHOLDS
