@@ -292,8 +292,13 @@ def get_or_create_collection(client: QdrantClient, collection_name: str):
                 "dense": VectorParams(size=DENSE_SIZE, distance=Distance.COSINE)
             },
             sparse_vectors_config={
-                "sparse":       SparseVectorParams(index=SparseIndexParams()),
-                "sparse_lemma": SparseVectorParams(index=SparseIndexParams()),
+                "sparse":          SparseVectorParams(index=SparseIndexParams()),
+                "sparse_lemma":    SparseVectorParams(index=SparseIndexParams()),
+                # TF-injection BM25F variant: sparse encoding of a per-chunk
+                # text where title / section heading / URL breadcrumb / parent
+                # slug are repeated, inflating BM25 TF on those high-authority
+                # fields. See `chunking._build_weighted_text` for the layout.
+                "sparse_weighted": SparseVectorParams(index=SparseIndexParams()),
             },
             quantization_config=ScalarQuantization(
                 scalar=ScalarQuantizationConfig(
@@ -370,15 +375,21 @@ def process_documents(
                     chunk_text_value = prepend_context(chunk_text_value, _desc)
                     ctx_applied += 1
 
+            # Field-weighted text for the sparse_weighted vector. Falls back
+            # to the regular text when chunking didn't compute one (legacy
+            # path or branches the future may add) so indexing stays robust.
+            weighted_text_value = chunk_info.get('text_weighted') or chunk_text_value
+
             meta = _chunk_metadata(doc, local_index, total_chunks, chunk_info.get('meta', {}))
             content_hash = hash_payload({
                 'schema': CHUNK_SCHEMA_VERSION,
                 'text': chunk_text_value,
+                'text_weighted': weighted_text_value,
                 'meta': meta,
             })
 
             all_chunk_ids.add(chunk_id)
-            all_chunks.append((chunk_id, chunk_text_value, meta, content_hash))
+            all_chunks.append((chunk_id, chunk_text_value, weighted_text_value, meta, content_hash))
 
     web_chunks = sum(1 for cid, *_ in all_chunks if cid.startswith('web_'))
     pdf_chunks = sum(1 for cid, *_ in all_chunks if cid.startswith('pdf_'))
@@ -390,7 +401,7 @@ def process_documents(
         print(f"   S kontextovým popisem: {ctx_applied} ({100*ctx_applied/max(1,len(all_chunks)):.1f}%)")
 
     to_upsert = [
-        (cid, txt, meta, h) for cid, txt, meta, h in all_chunks
+        (cid, txt, wtxt, meta, h) for cid, txt, wtxt, meta, h in all_chunks
         if existing_hashes.get(cid) != h
     ]
     skipped = len(all_chunks) - len(to_upsert)
@@ -408,16 +419,23 @@ def process_documents(
 
     for i in batch_range:
         batch = to_upsert[i:i + BATCH_SIZE]
-        _, batch_texts, _, _ = zip(*batch)
+        _, batch_texts, batch_weighted_texts, _, _ = zip(*batch)
         batch_texts_list = list(batch_texts)
+        batch_weighted_list = list(batch_weighted_texts)
         lemmatized_texts = [lemmatize_text(t) for t in batch_texts_list]
 
         dense_embs = dense_model.encode(batch_texts_list, batch_size=BATCH_SIZE).tolist()
         sparse_embs = list(sparse_model.embed(batch_texts_list))
         sparse_lemma_embs = list(sparse_model.embed(lemmatized_texts))
+        # sparse_weighted is BM25 over the field-repeated text, no
+        # lemmatization. Query side uses the raw user query (matched against
+        # the index-side TF-injected fields). simplemma is hardcoded to
+        # `lang='cs'` so a lemmatised weighted vector would silently mangle
+        # EN content — see backend/docs/TODO.md (detect_language broken).
+        sparse_weighted_embs = list(sparse_model.embed(batch_weighted_list))
 
         points = []
-        for j, (chunk_id, text, meta, content_hash) in enumerate(batch):
+        for j, (chunk_id, text, _wtxt, meta, content_hash) in enumerate(batch):
             if chunk_id in existing_hashes:
                 updated += 1
             else:
@@ -425,6 +443,7 @@ def process_documents(
 
             sp = sparse_embs[j]
             sp_lemma = sparse_lemma_embs[j]
+            sp_weighted = sparse_weighted_embs[j]
             points.append(PointStruct(
                 id=stable_uuid(chunk_id),
                 vector={
@@ -436,6 +455,10 @@ def process_documents(
                     "sparse_lemma": SparseVector(
                         indices=sp_lemma.indices.tolist(),
                         values=sp_lemma.values.tolist()
+                    ),
+                    "sparse_weighted": SparseVector(
+                        indices=sp_weighted.indices.tolist(),
+                        values=sp_weighted.values.tolist()
                     ),
                 },
                 payload={

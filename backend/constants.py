@@ -265,4 +265,4 @@ AUTHORITY_CACHE_VERSION = 7  # bumped: revert stopword removal
 # =============================================================================
 
 INDEXING_BATCH_SIZE     = 32   # chunks per Qdrant upsert batch (32 fits 4GB VRAM with e5-large)
-CHUNK_SCHEMA_VERSION   = 7    # bumped: revert stopword removal
+CHUNK_SCHEMA_VERSION   = 8    # bumped: text_weighted + sparse_weighted vector (Úkol 2 BM25F)

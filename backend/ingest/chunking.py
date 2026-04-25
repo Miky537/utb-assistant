@@ -314,6 +314,57 @@ def _parent_context_cs(url: str) -> str:
     return _URL_SLUG_CS.get(parent, parent.replace('-', ' ').replace('_', ' '))
 
 
+# Per-field repetition multipliers for the weighted-text leg (BM25F-style
+# TF inflation). Title is the strongest authority signal on web pages and
+# the only reliable token-level marker for short canonical chunks
+# (úřední hodiny, kontakty, ...) where the body is mostly tabular. Section
+# heading and URL breadcrumb give the chunk topical scope when the title
+# is generic; parent slug is a 1-token specialisation of the breadcrumb
+# that tends to be the noun students actually type.
+_WEIGHTED_REPS_TITLE          = 3
+_WEIGHTED_REPS_HEADING        = 2
+_WEIGHTED_REPS_URL_BREADCRUMB = 2
+_WEIGHTED_REPS_PARENT_SLUG    = 2
+
+
+def _build_weighted_text(doc: dict, body: str, section_heading: str = '') -> str:
+    """Build the field-weighted variant of a chunk's text for sparse-BM25
+    indexing.
+
+    Pragmatic substitute for true BM25F (Robertson & Zaragoza 2009, sec.
+    4.5) which Qdrant's BM25 implementation does not natively support —
+    the index is single-field per sparse vector. The substitute repeats
+    high-authority fields in the leading text so they inflate BM25 TF
+    scores; an evergreen page like `/studium/studijni-oddeleni/uredni-hodiny/`
+    whose body is mostly an HTML table can then surface against query
+    tokens that only appear in the title or URL slug.
+
+    Query side: callers pass the raw user query; the weighting is in the
+    index, not in the query.
+    """
+    title = (doc.get('title') or '').strip()
+    parts: list[str] = []
+    if title:
+        parts.extend([title] * _WEIGHTED_REPS_TITLE)
+
+    heading = (section_heading or doc.get('section_heading') or '').strip()
+    if heading and heading != title:
+        parts.extend([heading] * _WEIGHTED_REPS_HEADING)
+
+    url = doc.get('url') or doc.get('source') or ''
+    crumb = _url_breadcrumb(url)
+    if crumb:
+        parts.extend([crumb] * _WEIGHTED_REPS_URL_BREADCRUMB)
+
+    parent_cs = _parent_context_cs(url)
+    if parent_cs and parent_cs.lower() not in (heading.lower(), title.lower()):
+        parts.extend([parent_cs] * _WEIGHTED_REPS_PARENT_SLUG)
+
+    if body:
+        parts.append(body)
+    return ' '.join(parts)
+
+
 # Build a text prefix (title, programme, year) prepended to each chunk for better embeddings
 def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
     lines = []
@@ -443,9 +494,11 @@ def _build_document_chunks(doc: dict) -> list[dict]:
 
     # ── Prebuilt chunks (e.g. scraped study programs) — no further splitting ─
     if doc.get('_prebuilt_chunk'):
+        body = doc.get('text', '')
         return [{
             'suffix': 'chunk_0',
-            'text': doc.get('text', ''),
+            'text': body,
+            'text_weighted': _build_weighted_text(doc, body),
             'meta': {'content_kind': doc.get('document_kind', 'content')},
         }]
 
@@ -459,6 +512,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
             raw_chunks.append({
                 'suffix': f'event_{i}',
                 'text': event['text'],
+                'text_weighted': _build_weighted_text(doc, event['text']),
                 'meta': {
                     'content_kind': 'calendar_event',
                     'event_type': event['event_type'],
@@ -482,6 +536,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                     raw_chunks.append({
                         'suffix': chunk_info['suffix'],
                         'text': chunk_text_val,
+                        'text_weighted': _build_weighted_text(doc, chunk_text_val),
                         'meta': chunk_info['meta'],
                     })
             return raw_chunks
@@ -500,6 +555,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 raw_chunks.append({
                     'suffix': f'group_{group_index}',
                     'text': chunk_value,
+                    'text_weighted': _build_weighted_text(doc, card),
                     'meta': {
                         'content_kind': 'contact_group',
                         'row_index': group_index + 1,
@@ -516,6 +572,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 raw_chunks.append({
                     'suffix': f'card_{card_index}',
                     'text': chunk_value,
+                    'text_weighted': _build_weighted_text(doc, card),
                     'meta': {'content_kind': 'contact_card', 'row_index': card_index + 1},
                 })
         return raw_chunks
@@ -555,6 +612,9 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                     raw_chunks.append({
                         'suffix': f'sec{sec_index}_chunk_{chunk_index}',
                         'text': chunk_value,
+                        'text_weighted': _build_weighted_text(
+                            doc, chunk, section_heading=sec_heading,
+                        ),
                         'meta': chunk_meta,
                     })
         used_sections = bool(raw_chunks)
@@ -596,6 +656,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                     raw_chunks.append({
                         'suffix': f'chunk_{chunk_index}',
                         'text': chunk_value,
+                        'text_weighted': _build_weighted_text(doc, chunk),
                         'meta': chunk_meta,
                     })
 
@@ -630,9 +691,20 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 keep_pipes=True,
             )
             if group_text:
+                # Weighted text uses the anchor sentence + rows so the
+                # title/breadcrumb repetition lands before the natural-Czech
+                # sentence and the table content. table_section is treated as
+                # the heading signal here (closest analogue to a section
+                # heading on table chunks).
+                weighted_body = '\n'.join(
+                    part for part in (anchor, rows_body) if part
+                )
                 raw_chunks.append({
                     'suffix': f"table_{table.get('table_index', 0)}_group",
                     'text': group_text,
+                    'text_weighted': _build_weighted_text(
+                        doc, weighted_body, section_heading=table_section,
+                    ),
                     'meta': {
                         'content_kind': 'html_table_group',
                         'table_index': table.get('table_index', 0),
@@ -656,7 +728,14 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 if kind == 'pdf_table_row' and _is_study_plan_table(header_text):
                     sp_text = _format_study_plan_row(row_body, doc, header_text)
                     if sp_text:
-                        raw_chunks.append({'suffix': suffix, 'text': sp_text, 'meta': meta})
+                        raw_chunks.append({
+                            'suffix': suffix,
+                            'text': sp_text,
+                            'text_weighted': _build_weighted_text(
+                                doc, sp_text, section_heading=table_section,
+                            ),
+                            'meta': meta,
+                        })
                         continue
 
                 row_text = clean_text(
@@ -665,7 +744,14 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                     keep_pipes=True,
                 )
                 if row_text:
-                    raw_chunks.append({'suffix': suffix, 'text': row_text, 'meta': meta})
+                    raw_chunks.append({
+                        'suffix': suffix,
+                        'text': row_text,
+                        'text_weighted': _build_weighted_text(
+                            doc, row_body, section_heading=table_section,
+                        ),
+                        'meta': meta,
+                    })
 
     if raw_chunks:
         return raw_chunks
@@ -681,6 +767,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
             raw_chunks.append({
                 'suffix': f'chunk_{chunk_index}',
                 'text': chunk_value,
+                'text_weighted': _build_weighted_text(doc, chunk),
                 'meta': {'content_kind': doc.get('document_kind', 'content')},
             })
 
