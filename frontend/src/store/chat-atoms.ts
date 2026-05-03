@@ -14,6 +14,9 @@ export interface StreamingMessage {
   content: string
   sources: Source[]
   rephrasings?: string[]
+  // Pre-LLM banner; kept separate from `content` so the typing indicator
+  // (gated on `content.length === 0`) stays visible until real tokens arrive.
+  hedge?: string
   streamError?: string
 }
 export const streamingMessageAtom = atom<StreamingMessage | null>(null)
@@ -86,6 +89,8 @@ export const sendMessageAction = atom(null, async (get, set, text: string) => {
           ...curr,
           content: curr.content + chunk.text,
         })
+      } else if (chunk.type === 'hedge') {
+        set(streamingMessageAtom, (curr) => curr && { ...curr, hedge: chunk.text })
       } else if (chunk.type === 'sources') {
         set(streamingMessageAtom, (curr) => curr && {
           ...curr,
@@ -115,6 +120,7 @@ export const sendMessageAction = atom(null, async (get, set, text: string) => {
         content: streaming.content,
         sources: streaming.sources,
         rephrasings: streaming.rephrasings,
+        hedge: streaming.hedge,
         createdAt: Date.now(),
         streamError,
       }

@@ -603,14 +603,15 @@ def search_documents(
                     print(f"   ⏱ source expansion: +{len(_expansion)} chunks from existing sources")
 
         if ce_scores:
-            # Sort: authority first, then CE bands of 0.1 (so newer year wins
-            # on tiny CE differences), then group same source together so
-            # format_context can merge consecutive pdf_table_row chunks.
+            # Sort: authority first, then CE bands of 0.1, then newer year
+            # (so within a band the most recent academic year surfaces first),
+            # then group same source together so format_context can merge
+            # consecutive pdf_table_row chunks.
             diverse.sort(key=lambda pt: (
                 0 if pt.id in _authority_ids else 1,
                 round(-ce_scores.get(pt.id, -999) * 10),
-                pt.payload.get('source', ''),
                 -_payload_year_start(pt.payload or {}),
+                pt.payload.get('source', ''),
             ))
     else:
         # ce_pipeline disabled: sort by CE desc (or retrieval), take top n_results.

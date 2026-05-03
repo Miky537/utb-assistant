@@ -14,6 +14,7 @@ from backend.constants import (
     PRIOR_WEIGHT_RECENCY,
     PRIOR_WEIGHT_CATEGORY,
     RECENCY_HALF_LIFE_DAYS,
+    RECENCY_HALF_LIFE_DAYS_CALENDAR,
 )
 
 
@@ -56,6 +57,9 @@ _ARCHIVE_PENALTY = 0.5
 
 _TODAY = datetime.date.today()
 
+# Non-post chunks for which academic_year_start serves as a pseudo published_at.
+_RECENCY_PSEUDO_DATE_KINDS = frozenset({'calendar_event', 'pdf_table_row'})
+
 
 def _is_en_content(payload: dict) -> bool:
     # `language` field is unreliable on the EN mirror — some chunks under
@@ -90,17 +94,29 @@ def _url_depth_factor(url: str) -> float:
 
 
 def _recency_factor(payload: dict, today: datetime.date) -> float:
-    if payload.get('post_type') != 'post':
-        return 1.0
-    raw = (payload.get('published_at') or '')[:10]
-    if not raw:
+    if payload.get('post_type') == 'post':
+        raw = (payload.get('published_at') or '')[:10]
+        if not raw:
+            return _DEFAULT_FACTOR
+        try:
+            pub_date = datetime.date.fromisoformat(raw)
+        except ValueError:
+            return _DEFAULT_FACTOR
+        age_days = max(0, (today - pub_date).days)
+        return math.exp(-age_days / RECENCY_HALF_LIFE_DAYS)
+    # Pseudo-date for whitelisted kinds: academic_year_start=YYYY as 1-Sep-YYYY
+    # with a shorter half-life so historic calendars decay faster than aktuality.
+    if payload.get('content_kind') not in _RECENCY_PSEUDO_DATE_KINDS:
+        return _DEFAULT_FACTOR
+    year = payload.get('academic_year_start')
+    if not year:
         return _DEFAULT_FACTOR
     try:
-        pub_date = datetime.date.fromisoformat(raw)
-    except ValueError:
+        pub_date = datetime.date(int(year), 9, 1)
+    except (ValueError, TypeError):
         return _DEFAULT_FACTOR
     age_days = max(0, (today - pub_date).days)
-    return math.exp(-age_days / RECENCY_HALF_LIFE_DAYS)
+    return math.exp(-age_days / RECENCY_HALF_LIFE_DAYS_CALENDAR)
 
 
 def _category_factor(payload: dict) -> float:

@@ -9,6 +9,8 @@ export interface Message {
   sources?: Source[]
   // LLM-suggested alternative phrasings emitted on the ABSTAIN_SOFT path.
   rephrasings?: string[]
+  // Pre-LLM banner (PARTIAL / ABSTAIN_SOFT / TIME_AWARE), rendered above content.
+  hedge?: string
   createdAt: number
   // Set when stream was interrupted mid-answer (network drop, backend timeout, etc.).
   // UI shows a "(přerušeno)" badge but keeps the partial text.

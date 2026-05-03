@@ -15,8 +15,8 @@ export function MessageList() {
   const error = useAtomValue(errorAtom)
   const sendMessage = useSetAtom(sendMessageAction)
 
-  // Render streaming bubble even before first token arrives — typing indicator
-  // appears inside it (empty content). Once tokens flow, bubble fills in place.
+  // Typing indicator stays visible until real LLM tokens fill `content`.
+  // Hedge banner arrives earlier (separate field) and does NOT collapse it.
   const showTyping = isLoading && (!streaming || streaming.content.length === 0)
 
   const scrollRef = useAutoScroll<HTMLDivElement>(
@@ -29,8 +29,12 @@ export function MessageList() {
     content: streaming.content,
     sources: streaming.sources,
     rephrasings: streaming.rephrasings,
+    hedge: streaming.hedge,
     createdAt: Date.now(),
   } : null
+
+  const streamingHasContent = !!streamingMessage &&
+    (streamingMessage.content.length > 0 || !!streamingMessage.hedge)
 
   const handleRephrasing = (text: string): void => {
     void sendMessage(text)
@@ -50,7 +54,7 @@ export function MessageList() {
           ))}
         </AnimatePresence>
 
-        {streamingMessage && streamingMessage.content.length > 0 && (
+        {streamingMessage && streamingHasContent && (
           <MessageBubble key={streamingMessage.id} message={streamingMessage} onRephrasingSelect={handleRephrasing} />
         )}
 

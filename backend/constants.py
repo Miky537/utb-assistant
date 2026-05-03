@@ -76,6 +76,13 @@ SLANG_URL_ALIASES = {
     'https://fai.utb.cz/student/statni-zaverecne-zkousky/statni-zaverecne-zkousky-szz/': ['statnice'],
 }
 
+# Token prefix (diacritic-stripped, matches inflected forms via startswith)
+# -> diacritic-bearing word spliced in after it by _expand_truncated_query.
+# Anti-trigger reuses _STUDIJNI_ADJECTIVE_GUARDS (intent.py).
+SHORTHAND_INSERTIONS = {
+    'studijni': 'oddělení',
+}
+
 # BGE-M3 takes raw text with no prefix; kept empty for legacy call sites.
 E5_QUERY_PREFIX      = ""
 E5_PASSAGE_PREFIX    = ""
@@ -106,7 +113,7 @@ EXPAND_QUERY_TIMEOUT = 60    # seconds
 EXPAND_QUERY_MAX_TOKENS = 60
 REWRITE_QUERY_TIMEOUT = 60   # seconds
 REWRITE_QUERY_MAX_TOKENS = 100
-CHAT_MAX_TOKENS         = 600  # ~450 Czech words
+CHAT_MAX_TOKENS         = 4096  # headroom for long structured tables
 LLM_TEMPERATURE         = 0.3
 
 # Shared by ALL Ollama calls; differing values cause GPU KV cache reallocation.
@@ -137,13 +144,14 @@ PRIOR_WEIGHT_URL_DEPTH    = 0.20
 PRIOR_WEIGHT_RECENCY      = 0.15
 PRIOR_WEIGHT_CATEGORY     = 0.10
 ALPHA_PRIOR               = 0.30
-RECENCY_HALF_LIFE_DAYS    = 730
+RECENCY_HALF_LIFE_DAYS    = 730   # post_type='post' (aktuality)
+RECENCY_HALF_LIFE_DAYS_CALENDAR = 365  # calendar_event / pdf_table_row via academic_year_start
 
 # =============================================================================
 # RELEVANCE  THRESHOLDS
 # =============================================================================
 
-MIN_CE_RELEVANCE  = 0.15   # below -> low-confidence warning
+MIN_CE_RELEVANCE  = 0.30   # below -> low-confidence warning
 MIN_CE_REJECT     = 0.15   # below -> hard rejection
 CE_CONTEXT_MARGIN = 0.30   # margin from best CE score
 CE_EXTRA_MARGIN   = 0.40   # wider margin for authority pages

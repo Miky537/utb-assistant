@@ -84,6 +84,10 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
                         first_token_logged = True
                         timeout = INACTIVITY_TIMEOUT_S
                     yield (json.dumps({"type": "token", "text": payload}) + "\n").encode()
+                elif event_type == 'hedge':
+                    # Pre-LLM banner; does NOT flip first_token timeout — caller
+                    # must keep waiting for the actual model output.
+                    yield (json.dumps({"type": "hedge", "text": payload}) + "\n").encode()
                 elif event_type == 'sources':
                     yield (json.dumps({
                         "type": "sources",

@@ -20,8 +20,11 @@ export interface ChatResponse {
 }
 
 // Streaming events from /chat NDJSON. Backend sends one JSON object per line.
+// 'hedge' = pre-LLM banner (PARTIAL/ABSTAIN/TIME_AWARE); arrives before any
+// 'token' and must NOT collapse the typing indicator.
 export type StreamChunk =
   | { type: 'token'; text: string }
+  | { type: 'hedge'; text: string }
   | { type: 'sources'; sources: Source[] }
   | { type: 'rephrasings'; items: string[] }
   | { type: 'done' }

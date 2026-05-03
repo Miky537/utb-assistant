@@ -44,22 +44,32 @@ export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProp
       </Avatar>
 
       <div className={cn('flex max-w-[85%] flex-col gap-1.5', isUser ? 'items-end' : 'items-start')}>
-        <div
-          className={cn(
-            'rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-sm',
-            isUser
-              ? 'rounded-br-sm bg-utb-primary text-white'
-              : 'rounded-bl-sm bg-muted text-foreground',
-          )}
-        >
-          {isUser ? (
-            <p className="whitespace-pre-wrap">{message.content}</p>
-          ) : (
-            <div className="prose prose-sm max-w-none [&_a]:text-utb-primary [&_a]:underline [&_code]:rounded [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs [&_p]:my-1 [&_ul]:my-1 [&_ul]:pl-5 [&_strong]:text-utb-primary-dark">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
-            </div>
-          )}
-        </div>
+        {!isUser && message.hedge && (
+          <div
+            className="rounded-2xl rounded-bl-sm border-l-2 border-utb-accent bg-utb-accent/15 px-4 py-2 text-xs italic text-muted-foreground shadow-sm whitespace-pre-wrap"
+            role="note"
+          >
+            {message.hedge.trim()}
+          </div>
+        )}
+        {(isUser || message.content.length > 0) && (
+          <div
+            className={cn(
+              'rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-sm',
+              isUser
+                ? 'rounded-br-sm bg-utb-primary text-white'
+                : 'rounded-bl-sm bg-muted text-foreground',
+            )}
+          >
+            {isUser ? (
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            ) : (
+              <div className="prose prose-sm max-w-none [&_a]:text-utb-primary [&_a]:underline [&_code]:rounded [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs [&_p]:my-1 [&_ul]:my-1 [&_ul]:pl-5 [&_strong]:text-utb-primary-dark">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+              </div>
+            )}
+          </div>
+        )}
 
         {hasSources && (
           <div className="w-full">
