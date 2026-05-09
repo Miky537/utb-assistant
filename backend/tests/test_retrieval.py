@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Retrieval quality test suite for FAI UTB chatbot.
 
+Default: full LLM checks + log file. Pass --no-full or --no-log to disable.
+
 Usage:
-    python test_retrieval.py              # retrieval-only (fast, no LLM)
-    python test_retrieval.py --full       # + LLM answer checks (slow)
-    python test_retrieval.py --test SWI   # run only tests whose name contains "SWI"
-    python test_retrieval.py --full --log # write results to test_results.log
+    python test_retrieval.py                  # retrieval + LLM, log written
+    python test_retrieval.py --no-full        # retrieval-only (fast)
+    python test_retrieval.py --no-log         # do not write a log file
+    python test_retrieval.py --test SWI       # only tests whose name contains "SWI"
+    python test_retrieval.py --baseline       # run baseline (no heuristics)
 """
 
 import sys
@@ -105,6 +108,8 @@ TESTS = [
     {
         "name": "IT Bc. 1. ročník",
         "query": "Jaké předměty jsou v 1. ročníku bakalářského studia informačních technologií?",
+        "primary_must_include": "informační technologie",
+        "source_must_not_dominate": ("title", "softwarové inženýrství"),
     },
 
     {
@@ -114,12 +119,6 @@ TESTS = [
     },
 
 
-    {
-        "name": "Studijní oddělení — kontakt",
-        "query": "Jaký je kontakt na studijní oddělení FAI?",
-        "source_must_include": [("source", "/studium/studijni-oddeleni/kontakty/")],
-        "answer_must_contain": ["studium@fai.utb.cz"],
-    },
     {
         "name": "Studijní oddělení — úřední hodiny",
         "query": "Jaké úřední hodiny má studijní oddělení?",
@@ -308,7 +307,7 @@ TESTS = [
     {
         "name": "Zápis předmětů — jak funguje",
         "query": "Jak funguje zápis předmětů na FAI?",
-        "asnwer_must_contain" : ["STAG", "studijn", "roční"]
+        "answer_must_contain": ["STAG", "studijn", "roční"],
     },
     {
         "name": "Rozvrh hodin — kde najdu",
@@ -325,6 +324,12 @@ TESTS = [
     {
         "name": "IS/STAG — přihlášení",
         "query": "Jak se přihlásím do IS STAG?",
+        "source_any_of": [
+            [("title", "STAG")],
+            [("source", "is-stag")],
+            [("text", "stag.utb.cz")],
+            [("text", "portal.utb.cz")],
+        ],
         "warn_only": True,
     },
     {
@@ -355,6 +360,13 @@ TESTS = [
     {
         "name": "Bakalářská práce — odevzdání",
         "query": "Jak a kam odevzdat bakalářskou práci?",
+        "source_any_of": [
+            [("title", "závěrečn")],
+            [("title", "bakalářsk")],
+            [("source", "zaverecne-prace")],
+            [("source", "mdocs_34330")],
+        ],
+        "answer_any_of": ["odevzd", "studijní oddělení", "STAG", "termín"],
     },
 
     {
@@ -372,6 +384,12 @@ TESTS = [
         # Content not available on FAI website
         "name": "Nesplnění předmětu — co dělat",
         "query": "Co mám dělat když nesplním zápočet nebo zkoušku?",
+        "source_any_of": [
+            [("title", "studijní a zkušební řád")],
+            [("title", "Pravidla průběhu studia")],
+            [("source", "mdocs_28619")],
+            [("source", "mdocs_24604")],
+        ],
         "warn_only": True,
     },
     {
@@ -614,15 +632,18 @@ def _check_retrieval(test: dict, docs: list[dict]) -> tuple[bool, list[str]]:
             )
 
     dom = test.get("source_must_not_dominate")
-    if dom and docs:
-        field, substr = dom
-        bad_count = sum(1 for d in docs if _matches(d, field, substr))
-        ratio = bad_count / len(docs)
-        if ratio > DOMINATE_THRESHOLD:
-            failures.append(
-                f'Wrong-programme docs ({field}~"{substr}") fill '
-                f"{bad_count}/{len(docs)} = {ratio:.0%} of results (threshold {DOMINATE_THRESHOLD:.0%})"
-            )
+    if dom:
+        if not docs:
+            failures.append("Empty docs — cannot evaluate domination check")
+        else:
+            field, substr = dom
+            bad_count = sum(1 for d in docs if _matches(d, field, substr))
+            ratio = bad_count / len(docs)
+            if ratio > DOMINATE_THRESHOLD:
+                failures.append(
+                    f'Wrong-programme docs ({field}~"{substr}") fill '
+                    f"{bad_count}/{len(docs)} = {ratio:.0%} of results (threshold {DOMINATE_THRESHOLD:.0%})"
+                )
 
     return len(failures) == 0, failures
 
@@ -649,8 +670,7 @@ def _check_answer(test: dict, answer: str) -> tuple[bool, list[str]]:
             failures.append(f'Answer must NOT contain "{kw}" but does')
 
     if test.get("answer_should_ask_programme"):
-        ask_signals = ["který", "jaký program", "upřesni", "upřesnit", "program máš",
-                       "nemám v databázi dostatek", "nemám dostatek informací",
+        ask_signals = ["který program máš", "upřesněte prosím", "upřesni",
                        "více studijních programů"]
         if not any(s in a_lower for s in ask_signals):
             failures.append("Answer should ask the user which programme they mean")

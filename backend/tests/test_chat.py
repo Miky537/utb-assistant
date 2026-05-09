@@ -111,9 +111,9 @@ def test_normal_llm_call():
 def test_low_confidence_flag_propagation():
     """When max_ce is between REJECT and RELEVANCE, payload contains low-confidence note.
 
-    NOTE: With current MIN_CE_REJECT == MIN_CE_RELEVANCE == 0.15, this branch is not
-    reachable — chat() rejects first. We monkey-patch RELEVANCE higher to exercise the
-    branch and lock its behaviour for refactor.
+    NOTE: With current MIN_CE_REJECT=0.15 and MIN_CE_RELEVANCE=0.30, max_ce=0.20 already
+    exercises the partial-confidence branch. We still monkey-patch RELEVANCE explicitly
+    so the test stays correct if either threshold drifts.
     """
     docs = _mock_docs([
         {"text": "weak match", "title": "x", "url": "http://x"},
