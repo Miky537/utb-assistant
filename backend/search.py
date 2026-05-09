@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hybrid search (dense + BM25, RRF fusion) and cross-encoder reranking."""
 
+import datetime
 import logging
 import re
 import time
@@ -35,7 +36,7 @@ from backend.intent import (
     expand_query, rewrite_query, _prepare_bm25_query, _slang_expand,
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
-    _meaningful_token_count,
+    _query_academic_year, _meaningful_token_count,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start
@@ -553,7 +554,10 @@ def search_documents(
                 or (pt.id not in _extra_scored_ids
                     and ce_scores.get(pt.id, -999) >= max(_ce_floor, CE_ABS_FLOOR))
                 or (_query_asks_semester_dates(query)
-                    and pt.payload.get('content_kind') == 'calendar_event')
+                    and pt.payload.get('content_kind') == 'calendar_event'
+                    and (_query_academic_year(query) > 0
+                         or _payload_year_start(pt.payload or {})
+                            >= datetime.date.today().year - 1))
             ]
 
         if not diverse and _pre_ce_diverse:
