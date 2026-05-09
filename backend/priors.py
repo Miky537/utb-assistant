@@ -152,5 +152,13 @@ def _compute_authority_prior(payload: dict, today: datetime.date | None = None) 
 
     if payload.get('is_archive'):
         geom *= _ARCHIVE_PENALTY
+    # Canonical pages in study-office/admissions/scholarship/etc. categories
+    # are the architectural answer to "where does this question belong"; the
+    # geometric-mean factors don't reach 1.0 for them on their own (depth
+    # alone caps url_factor below 1.0). The 1.20 bump gets clipped at the
+    # 1.0 ceiling — the point is to push them up to it, not past it.
+    if (payload.get('page_category') in _HIGH_AUTHORITY_CATEGORIES
+            and payload.get('post_type') == 'page'):
+        geom *= 1.20
 
     return max(0.1, min(1.0, geom))
