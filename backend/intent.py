@@ -400,16 +400,17 @@ def _query_asks_subject_list(query: str) -> bool:
     # "zápis předmětů" is enrollment, not a subject-list query.
     if _query_has_any(query, ('zapis predm', 'predzapis predm', 'zapis do predm')):
         return False
+    normalized = _normalize_match_text(query)
+    if 'povin' in normalized and 'predm' in normalized:
+        return True
     if _query_has_any(query, (
         'jake jsou predmety',
         'jake predmety',
         'seznam predmetu',
         'povinne predmety',
         'predmety v',
-        'povin',
     )):
         return True
-    normalized = _normalize_match_text(query)
     return (
         _query_program(query) != '' and
         _query_study_year(query) > 0 and
