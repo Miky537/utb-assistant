@@ -33,12 +33,10 @@ BASELINE_CACHE = os.path.join(LOG_DIR, "rank_baseline_cache.json")
 
 
 HEURISTIC_NAMES = [
-    # HIGH separability (14)
     "h1_query_expansion",
     "h3_contact_side_search",
     "h5_admin_contact_ce",
     "ce_pipeline",
-    "orgpage_injection",
 ]
 
 

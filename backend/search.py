@@ -38,7 +38,7 @@ from backend.intent import (
     _meaningful_token_count,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
-from backend.authority import _payload_year_start, _ORG_PAGE_CATEGORIES
+from backend.authority import _payload_year_start
 
 
 def _build_ce_input(payload: dict, text: str, max_chars: int) -> str:
@@ -506,24 +506,6 @@ def search_documents(
         if pt.id in _authority_ids and pt.id not in _diverse_id_set:
             diverse.append(pt)
             _diverse_id_set.add(pt.id)
-
-    # Drop news posts only when an org page outscores the median post.
-    org_page_point = next(
-        (pt for pt in ranked_points
-         if pt.payload.get('page_category') in _ORG_PAGE_CATEGORIES),
-        None,
-    ) if "orgpage_injection" not in disabled else None
-    if org_page_point is not None:
-        _org_ce = ce_scores.get(org_page_point.id, -999) if ce_scores else -999
-        _post_ces = [ce_scores.get(pt.id, -999) for pt in diverse
-                     if pt.payload.get('post_type') == 'post'] if ce_scores else []
-        _median_post_ce = sorted(_post_ces)[len(_post_ces) // 2] if _post_ces else -999
-        if _org_ce >= _median_post_ce:
-            diverse = [pt for pt in diverse if pt.payload.get('post_type') != 'post']
-        if org_page_point.id not in {pt.id for pt in diverse}:
-            if len(diverse) >= n_results:
-                diverse.pop()
-            diverse.insert(0, org_page_point)
 
     if "ce_pipeline" not in disabled:
         # Batch-score unscored diverse chunks + same-source expansion in one
