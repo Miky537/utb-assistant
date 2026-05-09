@@ -143,7 +143,7 @@ PRIOR_WEIGHT_CONTENT_KIND = 0.25
 PRIOR_WEIGHT_URL_DEPTH    = 0.20
 PRIOR_WEIGHT_RECENCY      = 0.15
 PRIOR_WEIGHT_CATEGORY     = 0.10
-ALPHA_PRIOR               = 0.30
+ALPHA_PRIOR               = 0.45
 RECENCY_HALF_LIFE_DAYS    = 730   # post_type='post' (aktuality)
 RECENCY_HALF_LIFE_DAYS_CALENDAR = 365  # calendar_event / pdf_table_row via academic_year_start
 
