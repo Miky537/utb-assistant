@@ -13,6 +13,7 @@ _retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
 
 from backend.constants import (
     RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, ALPHA_PRIOR,
+    SUBJECT_LIST_BYPASS_MAX,
 )
 from backend.priors import _compute_authority_prior
 from qdrant_client.models import SearchParams, QuantizationSearchParams
@@ -433,8 +434,12 @@ def search_documents(
         else:
             _parent_norm = _normalize_match_text(_q_program)
             _spec_norm = ''
-        # Year marker matches both "1. ročník" and "1.ročník" forms.
-        _year_re = re.compile(rf"\b{_q_year}\.\s*rocnik", re.IGNORECASE)
+        # Year marker matches both "1. ročník" / "1.ročník" forms (CS) and
+        # "1st year" / "1 year" / "first year" (EN — student types in EN).
+        _year_re_cs = re.compile(rf"\b{_q_year}\.\s*rocnik", re.IGNORECASE)
+        _year_re_en = re.compile(
+            rf"\b{_q_year}(?:st|nd|rd|th)?\s*year", re.IGNORECASE,
+        )
         # Subject code (e.g. AB1XX, AP7AK) — drops fallback chunks where
         # _format_study_plan_row failed and only header text was indexed.
         _subject_code_re = re.compile(r'A[A-Z]\d[A-Z]+:')
@@ -444,7 +449,8 @@ def search_documents(
             prog_norm = _normalize_match_text(pt.payload.get('program', ''))
             text_norm = _normalize_match_text(text_raw)
             if (_parent_norm in prog_norm
-                    and _year_re.search(text_norm)
+                    and (_year_re_cs.search(text_norm)
+                         or _year_re_en.search(text_norm))
                     and (not _spec_norm or _spec_norm in text_norm)
                     and _subject_code_re.search(text_raw)):
                 matched_pts.append(pt)
@@ -458,6 +464,13 @@ def search_documents(
             if latest_year:
                 matched_pts = [pt for pt in matched_pts
                                if pt.payload.get('academic_year', '') == latest_year]
+        # Hard cap on pinned chunks — over-broad triggers (e.g. multi-program
+        # match, spec-less queries) can otherwise pin 50+ rows at CE=1.0 and
+        # flood the LLM context. Keep the lowest chunk_index rows so the
+        # natural curriculum order survives.
+        if len(matched_pts) > SUBJECT_LIST_BYPASS_MAX:
+            matched_pts.sort(key=lambda pt: pt.payload.get('chunk_index', 0))
+            matched_pts = matched_pts[:SUBJECT_LIST_BYPASS_MAX]
         existing_ids = {pt.id for pt in all_candidates}
         for pt in matched_pts:
             sp_authority_ids.add(pt.id)

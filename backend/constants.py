@@ -133,6 +133,7 @@ CONTACT_RESULT_LIMIT       = 5
 ADMIN_WEB_PREFETCH_LIMIT   = 200
 ADMIN_SPARSE_PREFETCH_LIMIT = 120
 CALENDAR_SOURCE_CAP        = 5    # max calendar chunks per source
+SUBJECT_LIST_BYPASS_MAX    = 25   # max pdf_table_row chunks pinned by subject-list bypass
 
 # Authority + recency prior folded multiplicatively into RRF scores.
 # prior is a weighted geometric mean of payload factors (see backend/priors.py),
