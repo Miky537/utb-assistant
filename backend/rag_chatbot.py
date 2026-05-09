@@ -18,9 +18,6 @@ from backend.config import (
     OLLAMA_URL, OLLAMA_MODEL, MIN_CE_RELEVANCE, MIN_CE_REJECT,
     MAX_CONTEXT_CHARS,
     _FAI_PROGRAMS,
-    _CACHED_STUDY_OFFICE_POINTS, _CACHED_ADMISSIONS_POINTS,
-    _CACHED_PROGRAM_POINTS, _CACHED_ACADEMIC_CALENDAR_POINTS,
-    _CACHED_STUDY_RULES_POINTS,
     _startup_t0,
 )
 from backend.constants import (
@@ -35,7 +32,7 @@ from backend.intent import (
     _STUDIJNI_ADJECTIVE_GUARDS,
 )
 from backend.config import _normalize_match_text
-from backend.authority import _init_authority_cache
+from backend.authority import _load_program_names
 from backend.search import search_documents
 
 
@@ -155,30 +152,14 @@ def _check_ollama_status(timeout: float = 3.0) -> dict:
 
 
 # =============================================================================
-# AUTHORITY CACHE INIT
+# PROGRAMME NAME LOADER
 # =============================================================================
 
 _t = time.perf_counter()
-print("🔄 Načítám cache autoritativních stránek a studijních programů...")
-(
-    _so, _adm, _prg, _cal, _sr, _prg_names,
-) = _init_authority_cache()
-
-# Populate config's mutable globals so other modules see the data.
-_CACHED_STUDY_OFFICE_POINTS.clear()
-_CACHED_STUDY_OFFICE_POINTS.extend(_so)
-_CACHED_ADMISSIONS_POINTS.clear()
-_CACHED_ADMISSIONS_POINTS.extend(_adm)
-_CACHED_PROGRAM_POINTS.clear()
-_CACHED_PROGRAM_POINTS.extend(_prg)
-_CACHED_ACADEMIC_CALENDAR_POINTS.clear()
-_CACHED_ACADEMIC_CALENDAR_POINTS.extend(_cal)
-_CACHED_STUDY_RULES_POINTS.clear()
-_CACHED_STUDY_RULES_POINTS.extend(_sr)
+print("🔄 Načítám seznam studijních programů...")
 _FAI_PROGRAMS.clear()
-_FAI_PROGRAMS.extend(_prg_names)
-
-print(f"✅ Cache připravena ({len(_FAI_PROGRAMS)} studijních programů)  ⏱ {time.perf_counter()-_t:.1f}s")
+_FAI_PROGRAMS.extend(_load_program_names())
+print(f"✅ Načteno {len(_FAI_PROGRAMS)} studijních programů  ⏱ {time.perf_counter()-_t:.1f}s")
 print(f"🚀 Celková inicializace: {time.perf_counter()-_startup_t0:.1f}s")
 
 # LLM connectivity check & warm-up

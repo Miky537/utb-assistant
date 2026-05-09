@@ -11,7 +11,6 @@ import time
 import unicodedata
 import warnings
 from pathlib import Path
-from typing import NamedTuple
 
 # Fix Windows console encoding for Unicode output
 if sys.platform == "win32" and sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
@@ -113,24 +112,11 @@ class _SearchResults(list):
     max_ce_score: float | None = None
 
 
-class _AuthorityPoint(NamedTuple):
-    id:      int
-    payload: dict
-    score:   float = 0.0
-
-
 # =============================================================================
 # MUTABLE GLOBAL STATE (populated during init)
 # =============================================================================
 
 _FAI_PROGRAMS: list[str] = []  # study programme names, loaded from DB at startup
-
-_AUTHORITY_CACHE_FILE = Path(__file__).parent / ".authority_cache.json"
-_CACHED_STUDY_OFFICE_POINTS:      list[_AuthorityPoint] = []
-_CACHED_ADMISSIONS_POINTS:        list[_AuthorityPoint] = []
-_CACHED_PROGRAM_POINTS:           list[_AuthorityPoint] = []
-_CACHED_ACADEMIC_CALENDAR_POINTS: list[_AuthorityPoint] = []
-_CACHED_STUDY_RULES_POINTS:       list[_AuthorityPoint] = []
 
 
 # =============================================================================

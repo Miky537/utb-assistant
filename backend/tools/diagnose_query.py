@@ -38,7 +38,7 @@ from backend.authority import (
     _payload_year_start,
 )
 from backend.search import search_documents
-from backend import rag_chatbot  # noqa: F401  -- triggers authority cache init
+from backend import rag_chatbot  # noqa: F401  -- populates _FAI_PROGRAMS at import
 from qdrant_client.models import FusionQuery, Fusion, Prefetch, SparseVector
 
 print()
