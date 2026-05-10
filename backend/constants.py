@@ -147,6 +147,13 @@ ALPHA_PRIOR               = 0.45
 RECENCY_HALF_LIFE_DAYS    = 365   # post_type='post' (aktuality)
 RECENCY_HALF_LIFE_DAYS_CALENDAR = 365  # calendar_event / pdf_table_row via academic_year_start
 
+# WP-category-keyed multiplicative demote (applied OUTSIDE the geometric mean).
+# Sourced from terms.category[].name on web docs; see priors._news_category_factor.
+NEWS_CATEGORY_AGE_THRESHOLD_DAYS     = 540  # 18 m — generic Aktuality a akce posts
+CALENDAR_CATEGORY_AGE_THRESHOLD_DAYS = 365  # 12 m — year-bound Kalendář / Důležitá data
+NEWS_CATEGORY_DEMOTE_FACTOR     = 0.5   # soft floor for stale aktuality
+CALENDAR_CATEGORY_DEMOTE_FACTOR = 0.3   # hard floor for stale calendar items
+
 # =============================================================================
 # RELEVANCE  THRESHOLDS
 # =============================================================================

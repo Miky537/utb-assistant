@@ -14,6 +14,10 @@ from backend.constants import (
     PRIOR_WEIGHT_RECENCY,
     RECENCY_HALF_LIFE_DAYS,
     RECENCY_HALF_LIFE_DAYS_CALENDAR,
+    NEWS_CATEGORY_AGE_THRESHOLD_DAYS,
+    CALENDAR_CATEGORY_AGE_THRESHOLD_DAYS,
+    NEWS_CATEGORY_DEMOTE_FACTOR,
+    CALENDAR_CATEGORY_DEMOTE_FACTOR,
 )
 
 
@@ -67,8 +71,6 @@ _NEWS_CATEGORIES = frozenset({'Aktuality a akce', 'News and Events'})
 _CALENDAR_CATEGORIES = frozenset({
     'Kalendář', 'Calendar', 'Důležitá data', 'Important dates',
 })
-_NEWS_AGE_THRESHOLD_DAYS = 540    # 18 months — generic news loses topical value
-_CALENDAR_AGE_THRESHOLD_DAYS = 365  # year-bound calendar entries stale after 1 y
 
 
 def _is_en_content(payload: dict) -> bool:
@@ -135,10 +137,10 @@ def _news_category_factor(payload: dict, today: datetime.date) -> float:
     age = _payload_age_days(payload, today)
     if age is None:
         return _DEFAULT_FACTOR
-    if cats_set & _CALENDAR_CATEGORIES and age > _CALENDAR_AGE_THRESHOLD_DAYS:
-        return 0.3
-    if cats_set & _NEWS_CATEGORIES and age > _NEWS_AGE_THRESHOLD_DAYS:
-        return 0.5
+    if cats_set & _CALENDAR_CATEGORIES and age > CALENDAR_CATEGORY_AGE_THRESHOLD_DAYS:
+        return CALENDAR_CATEGORY_DEMOTE_FACTOR
+    if cats_set & _NEWS_CATEGORIES and age > NEWS_CATEGORY_AGE_THRESHOLD_DAYS:
+        return NEWS_CATEGORY_DEMOTE_FACTOR
     return _DEFAULT_FACTOR
 
 
@@ -206,6 +208,11 @@ def _compute_authority_prior(payload: dict, today: datetime.date | None = None) 
             and payload.get('post_type') in {'page', 'contacts'}):
         geom *= 1.20
 
+    # _news_category_factor is multiplied AFTER the canonical bonus on purpose:
+    # if a curator ever republishes a study-office page under wp_categories
+    # 'Aktuality a akce' (currently disjoint — news lives on post_type='post'
+    # and routes via /aktuality-akce/, not under /studium/...), staleness
+    # should still demote it. The two factors compose: 1.20 × 0.5 = 0.60.
     geom *= _news_category_factor(payload, today)
 
     return max(0.1, min(1.0, geom))
