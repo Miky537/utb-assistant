@@ -39,6 +39,7 @@ from backend.intent import (
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_academic_year, _meaningful_token_count,
+    _query_asks_admin_contact,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start
@@ -313,7 +314,11 @@ def search_documents(
     _T_emit('rrf_ce_core_total', (time.perf_counter()-_t) * 1000.0)
     if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
-    if "h3_contact_side_search" not in disabled:
+    # Sprint 7 F1: gate contact_side_search on intent. The side-search adds
+    # ~1.7 s mean (Sprint-6 latency report); skip when the query has no
+    # contact / admin-entity / office-hours / admin-howto intent — primary
+    # RRF still surfaces contact pages on lexical match alone.
+    if "h3_contact_side_search" not in disabled and _query_asks_admin_contact(query):
         _t = time.perf_counter()
         contact_filter = qdrant_models.Filter(must=[
             qdrant_models.FieldCondition(

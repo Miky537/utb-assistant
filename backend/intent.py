@@ -582,6 +582,22 @@ def _query_asks_contact(query: str) -> bool:
     return _query_has_any(query, ('studium@fai.utb.cz', 'it@fai.utb.cz', 'kontakt'))
 
 
+def _query_asks_admin_contact(query: str) -> bool:
+    """Gate signal for the contact-page side-search in search.py.
+
+    True when the query's intent plausibly benefits from a content_kind=='contact_page'
+    side-fetch — i.e. asks for contact info, mentions an admin entity, asks office
+    hours, or uses an administrative-howto frame. Composed from intent anchors and
+    intent dictionaries; no URL- or keyword-targeting.
+    """
+    return (
+        _query_asks_contact(query)
+        or _query_targets_study_office(query)
+        or _query_asks_office_hours(query)
+        or _query_is_administrative_howto(query)
+    )
+
+
 @functools.lru_cache(maxsize=32)
 def _query_mentions_temporary_period(query: str) -> bool:
     return _query_has_any(query, (
