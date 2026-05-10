@@ -36,6 +36,9 @@ for q in queries:
         pt = d.get('post_type', '')
         pub = (d.get('published_at') or '')[:10]
         title = (d.get('title') or '')[:60]
+        wp_cats = d.get('wp_categories', []) or []
+        cats_short = ','.join(wp_cats)[:50]
         print(f"  [{i}] score={score:.3f}  ck={ck}  pc={pc}  pt={pt}  pub={pub}")
+        print(f"      wp_cats=[{cats_short}]")
         print(f"      src={src}")
         print(f"      title={title}")

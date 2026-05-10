@@ -90,6 +90,9 @@ def _point_to_doc(point) -> dict:
         'date_start': point.payload.get('date_start', ''),
         'date_end': point.payload.get('date_end', ''),
         'semester': point.payload.get('semester', ''),
+        'wp_categories': point.payload.get('wp_categories', []),
+        'wp_tags': point.payload.get('wp_tags', []),
+        'org_structure': point.payload.get('org_structure', []),
     }
 
 
