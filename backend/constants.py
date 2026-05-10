@@ -140,10 +140,9 @@ SUBJECT_LIST_BYPASS_MAX    = 25   # max pdf_table_row chunks pinned by subject-l
 # clipped to [0.1, 1.0]. Weights below sum to 1.0.
 # adjusted = score * (1.0 + ALPHA_PRIOR * (prior - 0.5))
 PRIOR_WEIGHT_POST_TYPE    = 0.30
-PRIOR_WEIGHT_CONTENT_KIND = 0.25
-PRIOR_WEIGHT_URL_DEPTH    = 0.20
+PRIOR_WEIGHT_CONTENT_KIND = 0.30
+PRIOR_WEIGHT_URL_DEPTH    = 0.25
 PRIOR_WEIGHT_RECENCY      = 0.15
-PRIOR_WEIGHT_CATEGORY     = 0.10
 ALPHA_PRIOR               = 0.45
 RECENCY_HALF_LIFE_DAYS    = 365   # post_type='post' (aktuality)
 RECENCY_HALF_LIFE_DAYS_CALENDAR = 365  # calendar_event / pdf_table_row via academic_year_start

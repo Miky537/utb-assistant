@@ -12,7 +12,6 @@ from backend.constants import (
     PRIOR_WEIGHT_CONTENT_KIND,
     PRIOR_WEIGHT_URL_DEPTH,
     PRIOR_WEIGHT_RECENCY,
-    PRIOR_WEIGHT_CATEGORY,
     RECENCY_HALF_LIFE_DAYS,
     RECENCY_HALF_LIFE_DAYS_CALENDAR,
 )
@@ -119,11 +118,6 @@ def _recency_factor(payload: dict, today: datetime.date) -> float:
     return math.exp(-age_days / RECENCY_HALF_LIFE_DAYS_CALENDAR)
 
 
-def _category_factor(payload: dict) -> float:
-    _ = _HIGH_AUTHORITY_CATEGORIES
-    return 1.0
-
-
 def _compute_authority_prior(payload: dict, today: datetime.date | None = None) -> float:
     """Weighted geometric mean of payload-derived factors, clipped to [0.1, 1.0]."""
     if today is None:
@@ -138,7 +132,6 @@ def _compute_authority_prior(payload: dict, today: datetime.date | None = None) 
     ck_factor   = _safe_factor(_CONTENT_KIND_FACTOR, payload.get('content_kind', ''))
     url_factor  = _url_depth_factor(payload.get('url') or payload.get('source') or '')
     rec_factor  = _recency_factor(payload, today)
-    cat_factor  = _category_factor(payload)
 
     eps = 1e-6
     log_sum = (
@@ -146,7 +139,6 @@ def _compute_authority_prior(payload: dict, today: datetime.date | None = None) 
         + PRIOR_WEIGHT_CONTENT_KIND * math.log(max(ck_factor,  eps))
         + PRIOR_WEIGHT_URL_DEPTH    * math.log(max(url_factor, eps))
         + PRIOR_WEIGHT_RECENCY      * math.log(max(rec_factor, eps))
-        + PRIOR_WEIGHT_CATEGORY     * math.log(max(cat_factor, eps))
     )
     geom = math.exp(log_sum)
 
