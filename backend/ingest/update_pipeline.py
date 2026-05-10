@@ -152,6 +152,20 @@ def load_web_content(content_file: Path) -> list[dict]:
         html_tables = item.get('html_tables', [])
         html_headings = item.get('html_headings', [])
         page_cat = _page_category(url)
+        # WordPress taxonomies preserved by json_statistics.extract_usable_content.
+        # `terms` is normally a pruned dict {taxonomy: [{'name': ...}, ...]} but
+        # tolerate dict-or-list-or-missing for older usable_content.json files.
+        raw_terms = item.get('terms')
+        terms = raw_terms if isinstance(raw_terms, dict) else {}
+        def _term_names(taxonomy: str) -> list[str]:
+            entries = terms.get(taxonomy)
+            if not isinstance(entries, list):
+                return []
+            return [e['name'] for e in entries
+                    if isinstance(e, dict) and e.get('name')]
+        wp_categories = _term_names('category')
+        wp_tags = _term_names('post_tag')
+        org_structure = _term_names('organization_structure') if post_type == 'contacts' else []
         doc = {
             'id': f"web_{item.get('id', 'unknown')}",
             'source': url or 'unknown',
@@ -174,6 +188,12 @@ def load_web_content(content_file: Path) -> list[dict]:
             'is_archive': _is_archive_page(url, title),
             'is_low_priority': _is_low_priority_page(url, title, page_cat),
         }
+        if wp_categories:
+            doc['wp_categories'] = wp_categories
+        if wp_tags:
+            doc['wp_tags'] = wp_tags
+        if org_structure:
+            doc['org_structure'] = org_structure
         if html_tables:
             doc['tables'] = html_tables
             doc['narrative_text'] = full_text

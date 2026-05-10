@@ -309,6 +309,26 @@ def extract_usable_content(record: dict) -> dict | None:
             if isinstance(lang, dict) and lang.get('slug') == 'en':
                 result['language'] = 'en'
 
+        # Preserve the raw `terms` dict so `update_pipeline.load_web_content`
+        # can extract `wp_categories`, `wp_tags`, `org_structure` for the
+        # `_news_category_factor` / canonical priors. Pruned to the subkeys
+        # that priors / search actually consume — keeps usable_content.json
+        # from ballooning with bookkeeping fields (term_id, parent, facet…).
+        pruned: dict[str, list[dict]] = {}
+        for taxonomy in ('category', 'post_tag', 'organization_structure'):
+            entries = terms.get(taxonomy)
+            if not isinstance(entries, list):
+                continue
+            slim = [
+                {'name': e['name']}
+                for e in entries
+                if isinstance(e, dict) and e.get('name')
+            ]
+            if slim:
+                pruned[taxonomy] = slim
+        if pruned:
+            result['terms'] = pruned
+
     if result['title']:
         readable_title = result['title'].replace('_', ' ').replace('-', ' ')
         result['content_parts'].append(('title', readable_title))

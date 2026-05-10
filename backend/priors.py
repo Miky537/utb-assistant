@@ -59,6 +59,17 @@ _TODAY = datetime.date.today()
 # Non-post chunks for which academic_year_start serves as a pseudo published_at.
 _RECENCY_PSEUDO_DATE_KINDS = frozenset({'calendar_event', 'pdf_table_row'})
 
+# WordPress category names that mark generic news / time-bound calendar items.
+# Sourced from the ES export `terms.category[].name`; both CS and EN mirror
+# names included so the EN /en/ category labels also demote correctly when a
+# chunk slips past _is_en_content (e.g. mixed-language facet).
+_NEWS_CATEGORIES = frozenset({'Aktuality a akce', 'News and Events'})
+_CALENDAR_CATEGORIES = frozenset({
+    'Kalendář', 'Calendar', 'Důležitá data', 'Important dates',
+})
+_NEWS_AGE_THRESHOLD_DAYS = 540    # 18 months — generic news loses topical value
+_CALENDAR_AGE_THRESHOLD_DAYS = 365  # year-bound calendar entries stale after 1 y
+
 
 def _is_en_content(payload: dict) -> bool:
     # `language` field is unreliable on the EN mirror — some chunks under
@@ -90,6 +101,45 @@ def _url_depth_factor(url: str) -> float:
     parts = [p for p in path.strip('/').split('/') if p and not p.isdigit()]
     depth = len(parts)
     return 1.0 / (1.0 + _URL_DEPTH_SLOPE * depth)
+
+
+def _payload_age_days(payload: dict, today: datetime.date) -> int | None:
+    """Days since published_at (or modified_at as fallback). None when neither parses."""
+    for key in ('published_at', 'modified_at'):
+        raw = (payload.get(key) or '')[:10]
+        if not raw:
+            continue
+        try:
+            d = datetime.date.fromisoformat(raw)
+        except ValueError:
+            continue
+        return max(0, (today - d).days)
+    return None
+
+
+def _news_category_factor(payload: dict, today: datetime.date) -> float:
+    """Demote stale news/calendar items keyed on WordPress `terms.category[].name`.
+
+    Calendar entries decay faster (1 y hard floor) than generic aktuality
+    (18 m soft floor) because year-bound dates lose topical relevance the
+    moment a new academic year starts; news items can stay loosely relevant
+    for ~1.5 years (e.g. last-year admissions deadlines still partially apply).
+
+    Keyed on payload metadata (`wp_categories` from `terms.category[].name`),
+    not on URL substrings or query keywords — Core-rule compliant.
+    """
+    cats = payload.get('wp_categories') or []
+    if not cats:
+        return _DEFAULT_FACTOR
+    cats_set = set(cats)
+    age = _payload_age_days(payload, today)
+    if age is None:
+        return _DEFAULT_FACTOR
+    if cats_set & _CALENDAR_CATEGORIES and age > _CALENDAR_AGE_THRESHOLD_DAYS:
+        return 0.3
+    if cats_set & _NEWS_CATEGORIES and age > _NEWS_AGE_THRESHOLD_DAYS:
+        return 0.5
+    return _DEFAULT_FACTOR
 
 
 def _recency_factor(payload: dict, today: datetime.date) -> float:
@@ -149,8 +199,13 @@ def _compute_authority_prior(payload: dict, today: datetime.date | None = None) 
     # geometric-mean factors don't reach 1.0 for them on their own (depth
     # alone caps url_factor below 1.0). The 1.20 bump gets clipped at the
     # 1.0 ceiling — the point is to push them up to it, not past it.
+    # post_type='contacts' is included because _POST_TYPE_FACTOR already
+    # treats contacts at 1.0 (same as pages) — contact-page canonicals
+    # like /organy-fakulty/dekan/ should reach the same ceiling.
     if (payload.get('page_category') in _HIGH_AUTHORITY_CATEGORIES
-            and payload.get('post_type') == 'page'):
+            and payload.get('post_type') in {'page', 'contacts'}):
         geom *= 1.20
+
+    geom *= _news_category_factor(payload, today)
 
     return max(0.1, min(1.0, geom))

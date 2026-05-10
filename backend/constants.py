@@ -186,4 +186,4 @@ BGE_M3_API_BATCH_SIZE   = 32  # max_length=1024 fits 32 on GPU
 # =============================================================================
 
 INDEXING_BATCH_SIZE     = 32   # 32 chunks fits 4GB VRAM with e5-large
-CHUNK_SCHEMA_VERSION   = 8
+CHUNK_SCHEMA_VERSION   = 9
