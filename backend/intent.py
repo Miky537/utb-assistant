@@ -376,12 +376,20 @@ def _query_study_year(query: str) -> int:
 
 @functools.lru_cache(maxsize=32)
 def _query_degree_level(query: str) -> str:
+    """Czech stems + degree abbreviations. Abbrev path uses word-boundary
+    regex (\\b) to avoid substring matches inside unrelated tokens; the
+    diacritic-stripped 'mgr'/'bc'/'phd' on their own as substrings would
+    otherwise hit "embargo", "embc-cache", etc.
+    """
     normalized = _normalize_match_text(query)
-    if any(token in normalized for token in ('magister', 'magist', 'navazujic', 'navaz')):
+    if (any(t in normalized for t in ('magister', 'magist', 'navazujic', 'navaz'))
+            or re.search(r'\bn?mgr\b', normalized)):
         return 'masters'
-    if any(token in normalized for token in ('bakalar', 'bakal', ' bc ', ' bc.')):
+    if (any(t in normalized for t in ('bakalar', 'bakal'))
+            or re.search(r'\bbc\b', normalized)):
         return 'bachelors'
-    if any(token in normalized for token in ('doktor', 'dokt', 'phd', 'ph.d')):
+    if (any(t in normalized for t in ('doktor', 'dokt'))
+            or re.search(r'\b(?:phd|ph\.d)\b', normalized)):
         return 'doctoral'
     return ''
 
