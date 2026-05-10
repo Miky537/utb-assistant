@@ -82,19 +82,43 @@ def _url_breadcrumb(url: str) -> str:
 
 
 def _build_anchor_sentence(doc: dict) -> str:
-    """Content-kind-agnostic FAI/UTB suffix for table-heavy chunks.
+    """One natural Czech sentence for table-heavy chunks (title + parent slug).
 
-    Acts as a BM25 lexical anchor: the "Fakulta aplikované informatiky
-    (FAI) UTB ve Zlíně" tail is repeated across every html_table_group
-    chunk, so generic FAI-mentioning queries (CS or EN) get a consistent
-    sparse-side hit. No keyword-based gate, no per-topic Q-form prose —
-    the chunker prefix already carries title + breadcrumb context, this
-    function only adds the institutional suffix.
+    Documented Core-rule exception (CLAUDE.md "Known limitations"): the
+    keyword-gated Q-form ("Kdy má {parent} otevřeno?") for opening-hours
+    pages is empirically load-bearing for canonical html_table_group
+    chunks. Sprint 4 toggle test (replacing this with a content-kind-
+    agnostic FAI/UTB-only suffix) regressed Para CS H −0.8 and EN H −3.8
+    aggregate (`test_logs/sprint4_eval_full_20260510-110513.log`) and
+    pulled the canonical /uredni-hodiny/ chunk OUT of the retrieval
+    top-12 pool for the headline bug "kdy má otevřeno studijní oddělení"
+    (`test_logs/sprint4_smoke_20260510-110513.log`). The carrying signal
+    is **topic-word repetition** (e.g. "otevřeno" + "hodiny" + "{parent}"
+    co-occurring in one short anchor), not the FAI/UTB tail itself.
     """
     title = (doc.get('title') or '').strip()
-    if not title:
+    url = (doc.get('url') or doc.get('source') or '').strip()
+    if not title or not url:
         return ''
-    return f"{title} — Fakulta aplikované informatiky (FAI) UTB ve Zlíně."
+    breadcrumb = _url_breadcrumb(url)
+    if not breadcrumb:
+        return ''
+    parts = [p for p in breadcrumb.split(' / ') if p]
+    # Immediate parent reads more naturally than the full breadcrumb.
+    parent = parts[-2] if len(parts) >= 2 else parts[-1]
+    title_lower = title.lower()
+    hours_words = ('hodin', 'doba', 'otevír', 'otevren', 'provoz')
+    if any(w in title_lower for w in hours_words):
+        return (
+            f"Kdy má {parent} otevřeno? "
+            f"{title} a otevírací doba {parent} "
+            f"Fakulty aplikované informatiky UTB ve Zlíně."
+        )
+    return (
+        f"{title} — {parent}. "
+        f"Informace o tématu „{title}“ v rámci {parent} "
+        f"Fakulty aplikované informatiky (FAI) UTB ve Zlíně."
+    )
 
 
 # Trailing "pro ak. rok YYYY/YY[YY]" suffixes on anchor labels
