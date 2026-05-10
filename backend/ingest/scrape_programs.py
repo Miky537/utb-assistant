@@ -187,6 +187,12 @@ def build_program_chunks() -> list[dict]:
                 f"{p['program']} — {p['specialization']}" if p["specialization"]
                 else p["program"] or p["name"]
             ),
+            "degree_level": {
+                "Bc.": "bachelors",
+                "Mgr.": "masters",
+                "Ing.": "masters",
+                "Ph.D.": "doctoral",
+            }.get(p["degree"], ""),
             "_prebuilt_chunk": True,
         })
 

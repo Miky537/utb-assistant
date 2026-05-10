@@ -59,7 +59,7 @@ from backend.ingest.text_utils import (
     _normalize_tags, _is_document_wrapper,
     _extract_academic_year, _academic_year_start, _extract_program_name,
     _page_category, _is_archive_page, _is_low_priority_page,
-    lemmatize_text,
+    lemmatize_text, _derive_degree_level,
 )
 from backend.ingest.pdf_extraction import load_pdfs
 from backend.ingest.chunking import _build_document_chunks, _chunk_metadata, prepend_context
@@ -184,6 +184,7 @@ def load_web_content(content_file: Path) -> list[dict]:
             'academic_year_start': _academic_year_start(academic_year),
             'program': _extract_program_name(title, full_text),
             'page_category': page_cat,
+            'degree_level': _derive_degree_level(url=url, title=title, body_text=full_text),
             'is_news': page_cat == 'news' or post_type == 'post',
             'is_archive': _is_archive_page(url, title),
             'is_low_priority': _is_low_priority_page(url, title, page_cat),

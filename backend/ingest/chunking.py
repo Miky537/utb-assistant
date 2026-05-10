@@ -670,6 +670,7 @@ def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: 
         'is_low_priority',
         'tag_text',
         'page_category',
+        'degree_level',
         'wp_categories',
         'wp_tags',
         'org_structure',

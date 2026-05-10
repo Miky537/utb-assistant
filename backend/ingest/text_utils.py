@@ -806,3 +806,60 @@ def _parse_calendar_events(raw_text: str, academic_year: str) -> list[dict]:
             })
 
     return events
+
+
+# Maps a string to one of {'bachelors', 'masters', 'doctoral', ''}.
+# Inputs are checked in priority order (URL slug > title > body text).
+# Body-text scan is restricted to the first 800 chars to avoid false positives
+# from cross-references like "po ukončení bakalářského studia se mohou hlásit
+# na navazující magisterské, případně doktorské".
+_DEGREE_URL_PATTERNS = (
+    ('bachelors', r'/bakalarske-studium/'),
+    ('masters',   r'/magisterske-studium/'),
+    ('doctoral',  r'/doktorske-studium/'),
+    ('doctoral',  r'/ph-?d-studium/'),
+)
+_DEGREE_TITLE_PATTERNS = (
+    # Long forms first to avoid 'magisterské' matching inside 'bakalářské nebo magisterské'.
+    ('doctoral',  r'\b(doktorsk\w*|ph\.?d\.?|doctoral)\b'),
+    ('masters',   r'\b(magistersk\w*|navazujic\w*\s+magistersk\w*|n?mgr\.|master)\b'),
+    ('bachelors', r'\b(bakalarsk\w*|bc\.|bachelor)\b'),
+)
+
+
+def _derive_degree_level(url: str = '', title: str = '',
+                         body_text: str = '') -> str:
+    """Return 'bachelors' | 'masters' | 'doctoral' | '' from doc-level signals.
+
+    Deterministic, payload-keyed. Empty string when no clean signal — better
+    than guessing for generic pages (study office, fees, calendar, news).
+    """
+    # 1. URL slug — most reliable.
+    url_norm = (url or '').lower()
+    for level, pattern in _DEGREE_URL_PATTERNS:
+        if re.search(pattern, url_norm):
+            return level
+
+    # 2. Title — reliable for cover pages; ambiguous when title contains both
+    # ("bakalářské a magisterské studium"). When ambiguous, fall through.
+    title_norm = _normalize_for_match(title or '')
+    title_hits = set()
+    for level, pattern in _DEGREE_TITLE_PATTERNS:
+        if re.search(pattern, title_norm):
+            title_hits.add(level)
+    if len(title_hits) == 1:
+        return next(iter(title_hits))
+
+    # 3. Body text first 800 chars — last resort for PDFs whose page-1 lifted
+    # title is body content. Only fires when title was unambiguous (no hits)
+    # to avoid overriding a deliberately empty title-level signal.
+    if not title_hits:
+        body_norm = _normalize_for_match((body_text or '')[:800])
+        body_hits = set()
+        for level, pattern in _DEGREE_TITLE_PATTERNS:
+            if re.search(pattern, body_norm):
+                body_hits.add(level)
+        if len(body_hits) == 1:
+            return next(iter(body_hits))
+
+    return ''

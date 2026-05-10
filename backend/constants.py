@@ -154,6 +154,13 @@ CALENDAR_CATEGORY_AGE_THRESHOLD_DAYS = 365  # 12 m — year-bound Kalendář / D
 NEWS_CATEGORY_DEMOTE_FACTOR     = 0.5   # soft floor for stale aktuality
 CALENDAR_CATEGORY_DEMOTE_FACTOR = 0.3   # hard floor for stale calendar items
 
+# Multiplicative penalty applied to CE score when chunk's degree_level
+# mismatches query intent. Only applies when BOTH are non-empty (chunks
+# without degree_level are unaffected — generic admin pages, news, etc.).
+# 0.45 keeps a high-CE chunk (>=0.7) above CE_ABS_FLOOR while pulling
+# mid-CE cross-degree directives below the context margin.
+DEGREE_LEVEL_DEMOTE_FACTOR = 0.45
+
 # =============================================================================
 # RELEVANCE  THRESHOLDS
 # =============================================================================
@@ -193,4 +200,4 @@ BGE_M3_API_BATCH_SIZE   = 32  # max_length=1024 fits 32 on GPU
 # =============================================================================
 
 INDEXING_BATCH_SIZE     = 32   # 32 chunks fits 4GB VRAM with e5-large
-CHUNK_SCHEMA_VERSION   = 9
+CHUNK_SCHEMA_VERSION   = 10

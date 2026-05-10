@@ -85,6 +85,7 @@ def _point_to_doc(point) -> dict:
         'table_header': point.payload.get('table_header', ''),
         'table_section': point.payload.get('table_section', ''),
         'page_category': point.payload.get('page_category', ''),
+        'degree_level': point.payload.get('degree_level', ''),
         'chunk_index': point.payload.get('chunk_index', 0),
         'total_chunks': point.payload.get('total_chunks', 1),
         'section_heading': point.payload.get('section_heading', ''),
@@ -521,6 +522,33 @@ def search_documents(
                 ce_scores[pt.id] = float(s)
             _T_emit('ce_side_search_scoring', (time.perf_counter()-_t) * 1000.0)
             if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
+
+    # Soft demote: chunks whose degree_level mismatches query intent.
+    # Operates on ce_scores so it composes with the CE_ABS_FLOOR pruning
+    # below — high-CE matches survive even with a mismatch (rare, but
+    # protects against derivation false positives).
+    # Skips authority-pinned chunks (subject_list_bypass) to keep curriculum
+    # rows stable.
+    from backend.intent import _query_degree_level
+    from backend.constants import DEGREE_LEVEL_DEMOTE_FACTOR
+    q_degree = _query_degree_level(query)
+    if q_degree and ce_scores and "h_degree_level" not in disabled:
+        demoted = 0
+        for pt in all_candidates:
+            if pt.id in sp_authority_ids:
+                continue
+            pl_degree = (pt.payload or {}).get('degree_level', '')
+            if pl_degree and pl_degree != q_degree:
+                if pt.id in ce_scores:
+                    ce_scores[pt.id] *= DEGREE_LEVEL_DEMOTE_FACTOR
+                    demoted += 1
+        if VERBOSE and demoted:
+            print(f"   degree_level penalty: demoted {demoted} chunks "
+                  f"(query={q_degree!r}, factor={DEGREE_LEVEL_DEMOTE_FACTOR})")
+        _retrieval_logger.info(
+            "degree_level_penalty q_degree=%s demoted=%d factor=%.2f",
+            q_degree, demoted, DEGREE_LEVEL_DEMOTE_FACTOR,
+        )
 
     # CE score desc with year tie-breaking inside each 0.1 CE band so newer
     # documents (e.g. 2025/2026 harmonogram) win over older versions.

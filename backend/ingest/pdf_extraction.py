@@ -10,7 +10,7 @@ from urllib.parse import urlparse, unquote
 from backend.ingest.text_utils import (
     clean_text, _extract_academic_year, _academic_year_start,
     _extract_program_name, detect_language, _is_calendar_pdf,
-    _parse_calendar_events,
+    _parse_calendar_events, _derive_degree_level,
 )
 
 try:
@@ -511,6 +511,21 @@ def _process_one_pdf(args: tuple) -> list[dict]:
             'academic_year_start': _academic_year_start(academic_year),
             'section_heading': _extract_section_heading(page.get('narrative_text', '') or page_text),
         })
+
+    # Propagate page-1's degree_level to later pages — same pattern as
+    # academic_year. Cover pages of admission directives reliably carry
+    # "bakalářské/magisterské/doktorské studijní programy"; continuation
+    # pages (page 2+) lift body text as title and lose the signal.
+    if docs:
+        page1 = docs[0]
+        page1_degree = _derive_degree_level(
+            url=page1.get('url', ''),
+            title=page1.get('title', ''),
+            body_text=page1.get('text', ''),
+        )
+        if page1_degree:
+            for doc in docs:
+                doc['degree_level'] = page1_degree
 
     # Propagate page-1's academic year to later pages.
     if docs:
