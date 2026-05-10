@@ -81,20 +81,26 @@ def _url_breadcrumb(url: str) -> str:
                       for p in parts)
 
 
-def _build_anchor_sentence(doc: dict) -> str:
-    """One natural Czech sentence for table-heavy chunks (title + parent slug).
+def _build_anchor_sentence(doc: dict, content_kind: str = 'html_table_group') -> str:
+    """One natural Czech sentence keying off title + URL breadcrumb.
 
-    Documented Core-rule exception (CLAUDE.md "Known limitations"): the
-    keyword-gated Q-form ("Kdy má {parent} otevřeno?") for opening-hours
-    pages is empirically load-bearing for canonical html_table_group
-    chunks. Sprint 4 toggle test (replacing this with a content-kind-
-    agnostic FAI/UTB-only suffix) regressed Para CS H −0.8 and EN H −3.8
-    aggregate (`test_logs/sprint4_eval_full_20260510-110513.log`) and
-    pulled the canonical /uredni-hodiny/ chunk OUT of the retrieval
-    top-12 pool for the headline bug "kdy má otevřeno studijní oddělení"
-    (`test_logs/sprint4_smoke_20260510-110513.log`). The carrying signal
-    is **topic-word repetition** (e.g. "otevřeno" + "hodiny" + "{parent}"
-    co-occurring in one short anchor), not the FAI/UTB tail itself.
+    `content_kind` selects the variant:
+
+    * `'web_page'` / `'html_text'` (Sprint 8) — pure descriptive form
+      (`{title} — {parent}. Informace o tématu …`). Title + breadcrumb-
+      derived parent only; no Q-form, no keyword check, no URL/title
+      substring trigger. Payload-keyed by content-kind shape.
+
+    * `'html_table_group'` (default, Sprint 4/5) — documented Core-rule
+      exception (CLAUDE.md "Known limitations"): keyword-gated Q-form
+      ("Kdy má {parent} otevřeno?") for opening-hours canonicals,
+      descriptive otherwise. Sprint 4 toggle test
+      (`test_logs/sprint4_eval_full_20260510-110513.log`) showed the
+      Q-form is empirically load-bearing — replacing it regressed
+      Para CS H −0.8 / EN H −3.8 and pulled `/uredni-hodiny/` out of
+      top-12 for the headline "kdy má otevřeno" bug. The carrying
+      signal is topic-word repetition (`otevřeno` + `hodiny` + parent),
+      not the FAI/UTB tail.
     """
     title = (doc.get('title') or '').strip()
     url = (doc.get('url') or doc.get('source') or '').strip()
@@ -106,6 +112,12 @@ def _build_anchor_sentence(doc: dict) -> str:
     parts = [p for p in breadcrumb.split(' / ') if p]
     # Immediate parent reads more naturally than the full breadcrumb.
     parent = parts[-2] if len(parts) >= 2 else parts[-1]
+    if content_kind in ('web_page', 'html_text'):
+        return (
+            f"{title} — {parent}. "
+            f"Informace o tématu „{title}“ v rámci {parent} "
+            f"Fakulty aplikované informatiky (FAI) UTB ve Zlíně."
+        )
     title_lower = title.lower()
     hours_words = ('hodin', 'doba', 'otevír', 'otevren', 'provoz')
     if any(w in title_lower for w in hours_words):
@@ -443,6 +455,13 @@ def _build_document_chunks(doc: dict) -> list[dict]:
     doc_year = doc.get('academic_year_start', 0)
     content_sections = doc.get('content_sections')
     used_sections = False
+    # Sprint 8: descriptive title+breadcrumb anchor for web_page chunks.
+    # Prepended to the *first* chunk only — repeating across long pages
+    # would dilute the signal. Gate on source_type so PDFs are unaffected.
+    web_anchor = (
+        _build_anchor_sentence(doc, content_kind='web_page')
+        if doc.get('source_type') == 'web' else ''
+    )
     if content_sections and not doc.get('tables'):
         for sec_index, section in enumerate(content_sections):
             sec_heading = section.get('heading', '')
@@ -458,8 +477,9 @@ def _build_document_chunks(doc: dict) -> list[dict]:
             sec_year_label = _extract_academic_year(sec_text)
             sec_year_start = _academic_year_start(sec_year_label) if sec_year_label else 0
             for chunk_index, chunk in enumerate(chunk_text(sec_text, chunk_size=SECTION_CHUNK_SIZE)):
+                anchor_here = web_anchor if (sec_index == 0 and chunk_index == 0) else ''
                 chunk_value = clean_text(
-                    '\n\n'.join(part for part in (sec_prefix, chunk) if part),
+                    '\n\n'.join(part for part in (sec_prefix, anchor_here, chunk) if part),
                     preserve_lines=True,
                     keep_pipes=True,
                 )
@@ -494,6 +514,7 @@ def _build_document_chunks(doc: dict) -> list[dict]:
             for chunk_index, chunk in enumerate(chunk_text(narrative_text)):
                 body_parts = (
                     prefix,
+                    web_anchor if chunk_index == 0 else '',
                     link_summary if chunk_index == 0 else '',
                     chunk,
                 )
