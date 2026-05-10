@@ -76,6 +76,30 @@ tunnel) still must supply the key.
 - VM stop to save cost: `gcloud compute instances stop fai-vm` — all services
   come up automatically on next boot.
 
+## Ollama keep_alive
+
+The production code path (`backend/intent.py`, `backend/rag_chatbot.py` —
+5 call sites) sends `keep_alive=-1` with every Ollama request, so the
+model never unloads while the FastAPI service is alive. Sprint-6 latency
+report measured a +47 s TTFT delta when the model has to cold-load from
+disk — never observed in production end-to-end traces.
+
+`deploy/systemd/ollama-override.conf` adds a server-side default
+(`OLLAMA_KEEP_ALIVE=24h`) as belt-and-suspenders against external callers
+(curl probes, ad-hoc scripts) that omit the per-request override.
+`vm_bootstrap.sh` installs it as `/etc/systemd/system/ollama.service.d/override.conf`
+and restarts the unit. Verify after deploy:
+
+```bash
+systemctl show ollama -p Environment | grep OLLAMA_KEEP_ALIVE
+# Environment=OLLAMA_KEEP_ALIVE=24h
+```
+
+To verify the production code path itself stays warm, restart Ollama,
+issue two end-to-end `/chat` calls back-to-back, and compare TTFT —
+query 2 should be warm even without an explicit keep_alive header,
+because query 1's `-1` already pinned the model.
+
 ## Files
 
 | Path | Purpose |
@@ -83,6 +107,7 @@ tunnel) still must supply the key.
 | `systemd/fai-chat-api.service` | uvicorn → FastAPI on `127.0.0.1:8080` |
 | `systemd/qdrant-docker.service` | Qdrant in docker with bind mount |
 | `systemd/bge-m3.service` | Reference unit for the embedding server |
+| `systemd/ollama-override.conf` | systemd drop-in, sets `OLLAMA_KEEP_ALIVE=24h` |
 | `caddy/Caddyfile` | TLS + SPA + reverse proxy + header injection |
 | `caddy/override.conf` | systemd drop-in so Caddy reads `/etc/fai-chat/env` |
 | `env/.env.example` | Template for `/etc/fai-chat/env` |

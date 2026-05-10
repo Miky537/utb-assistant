@@ -83,7 +83,10 @@ echo "[10/12] systemd units"
 cp "$APP_DIR/deploy/systemd/"*.service /etc/systemd/system/
 mkdir -p /etc/systemd/system/caddy.service.d
 cp "$APP_DIR/deploy/caddy/override.conf" /etc/systemd/system/caddy.service.d/
+mkdir -p /etc/systemd/system/ollama.service.d
+cp "$APP_DIR/deploy/systemd/ollama-override.conf" /etc/systemd/system/ollama.service.d/override.conf
 systemctl daemon-reload
+systemctl restart ollama   # pick up OLLAMA_KEEP_ALIVE drop-in
 systemctl enable --now qdrant-docker
 systemctl enable --now bge-m3   # embedding server, listens on 127.0.0.1:8000
 systemctl enable fai-chat-api   # start after secrets are filled in
