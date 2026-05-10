@@ -34,6 +34,7 @@ from backend.intent import (
 from backend.config import _normalize_match_text
 from backend.authority import _load_program_names
 from backend.search import search_documents
+from backend._timing import emit as _T_emit
 
 
 # =============================================================================
@@ -864,7 +865,9 @@ def _classify_for_llm(user_input: str,
     if documents is None:
         documents = search_documents(search_query)
 
+    _t = time.perf_counter()
     documents = _reorder_canonical_first(documents)
+    _T_emit('reorder_canonical_first', (time.perf_counter() - _t) * 1000.0)
 
     max_ce = getattr(documents, 'max_ce_score', None)
 
@@ -938,16 +941,21 @@ def chat_stream(user_input: str,
         else:
             yield ('hedge', HEDGE_PARTIAL)
 
+    _t_fmt = time.perf_counter()
     context = format_context(docs)
+    _T_emit('format_context', (time.perf_counter() - _t_fmt) * 1000.0)
     payload = _build_chat_payload(
         user_input, context, meta.get('low_confidence', False), history, stream=True,
     )
     first = True
+    _t_ollama = time.perf_counter()
     for token in _iter_ollama_tokens(payload):
         if first:
+            _T_emit('ollama_ttft', (time.perf_counter() - _t_ollama) * 1000.0)
             yield ('sources', list(docs))
             first = False
         yield ('token', token)
+    _T_emit('ollama_generate_total', (time.perf_counter() - _t_ollama) * 1000.0)
     if first:
         # No tokens (timeout / error): still surface sources.
         yield ('sources', list(docs))

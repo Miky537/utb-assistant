@@ -16,6 +16,7 @@ from backend.constants import (
     SUBJECT_LIST_BYPASS_MAX,
 )
 from backend.priors import _compute_authority_prior
+from backend._timing import emit as _T_emit
 from qdrant_client.models import SearchParams, QuantizationSearchParams
 
 from backend.config import (
@@ -195,6 +196,7 @@ def _retrieval_core(
         ))
 
     rrf_limit = n_results * RRF_LIMIT_MULTIPLIER
+    _t_qd = time.perf_counter()
     results = client.query_points(
         collection_name=collection_name,
         prefetch=prefetches,
@@ -203,9 +205,11 @@ def _retrieval_core(
         with_payload=True,
         search_params=_QUANTIZATION_SEARCH,
     )
+    _T_emit('qdrant_query', (time.perf_counter() - _t_qd) * 1000.0)
     candidates = results.points
 
     # Authority-prior re-sort: multiply RRF score by 1 + ALPHA_PRIOR*(prior-0.5).
+    _t_pr = time.perf_counter()
     if candidates:
         candidates = [
             pt for _, pt in sorted(
@@ -220,9 +224,11 @@ def _retrieval_core(
                 key=lambda x: -x[0],
             )
         ]
+    _T_emit('authority_prior', (time.perf_counter() - _t_pr) * 1000.0)
 
     ce_scores: dict | None = None
     if _RERANKER_AVAILABLE and candidates:
+        _t_ce = time.perf_counter()
         pool = candidates[:RERANK_TOP_N]
         pairs = [
             (query, _build_ce_input(pt.payload or {}, pt.payload.get('text', '') or '', RERANKER_TEXT_CHARS))
@@ -230,6 +236,7 @@ def _retrieval_core(
         ]
         raw_scores = reranker.predict(pairs, show_progress_bar=False)
         ce_scores = {pt.id: float(s) for pt, s in zip(pool, raw_scores)}
+        _T_emit('ce_rerank_primary', (time.perf_counter() - _t_ce) * 1000.0)
 
     return candidates, ce_scores
 
@@ -261,6 +268,7 @@ def search_documents(
     if _slang_terms:
         dense_query = dense_query + "\n" + ' '.join(_slang_terms)
     dense_vec = embedding_model.encode([dense_query])[0].tolist()
+    _T_emit('query_expand_and_embed_dense', (time.perf_counter()-_t) * 1000.0)
     if VERBOSE: print(f"   ⏱ query expand + dense embed: {time.perf_counter()-_t:.2f}s")
 
     _t = time.perf_counter()
@@ -271,6 +279,7 @@ def search_documents(
     # Weighted leg uses the raw query — index-side TF-injection already
     # carries the field weights; BM25 extras here would dilute the match.
     sparse_weighted_vec = list(sparse_model.embed([query]))[0]
+    _T_emit('embed_sparse', (time.perf_counter()-_t) * 1000.0)
     if VERBOSE: print(f"   ⏱ BM25 embed: {time.perf_counter()-_t:.2f}s")
 
     # Diacritic-stripped parallel streams. Reuse the expanded `dense_query`
@@ -289,6 +298,7 @@ def search_documents(
         sparse_vec_stripped = list(sparse_model.embed([bm25_query_stripped]))[0]
         sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
         sparse_weighted_vec_stripped = list(sparse_model.embed([query_stripped]))[0]
+        _T_emit('embed_sparse_stripped', (time.perf_counter()-_t) * 1000.0)
         if VERBOSE: print(f"   ⏱ stripped embed: {time.perf_counter()-_t:.2f}s")
 
     _t = time.perf_counter()
@@ -300,6 +310,7 @@ def search_documents(
         sparse_lemma_vec_stripped=sparse_lemma_vec_stripped,
         sparse_weighted_vec_stripped=sparse_weighted_vec_stripped,
     )
+    _T_emit('rrf_ce_core_total', (time.perf_counter()-_t) * 1000.0)
     if VERBOSE: print(f"   ⏱ RRF + CE core ({len(base_candidates)} candidates): {time.perf_counter()-_t:.2f}s")
 
     if "h3_contact_side_search" not in disabled:
@@ -385,6 +396,7 @@ def search_documents(
             search_params=_QUANTIZATION_SEARCH,
         )
         contact_points = contact_results.points
+        _T_emit('contact_side_search', (time.perf_counter()-_t) * 1000.0)
         if VERBOSE: print(f"   ⏱ contact search: {time.perf_counter()-_t:.2f}s")
     else:
         contact_points = []
@@ -480,6 +492,7 @@ def search_documents(
             if pt.id not in existing_ids:
                 all_candidates.append(pt)
                 existing_ids.add(pt.id)
+        _T_emit('subject_list_bypass', (time.perf_counter()-_t) * 1000.0)
         if VERBOSE: print(f"   ⏱ subject-list bypass ({_q_program!r} y{_q_year}): {len(sp_authority_ids)} rows pinned (from {len(sp_points)} pre-filter) in {time.perf_counter()-_t:.2f}s")
 
     # Fix subject-list rows to a high CE score so they don't scatter across
@@ -501,6 +514,7 @@ def search_documents(
             _scores = reranker.predict(_pairs, show_progress_bar=False)
             for pt, s in zip(_extra_pool, _scores):
                 ce_scores[pt.id] = float(s)
+            _T_emit('ce_side_search_scoring', (time.perf_counter()-_t) * 1000.0)
             if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
 
     # CE score desc with year tie-breaking inside each 0.1 CE band so newer
@@ -514,6 +528,7 @@ def search_documents(
         ),
     )
     _authority_ids: set = sp_authority_ids
+    _T_emit('sort', (time.perf_counter()-_t) * 1000.0)
     if VERBOSE: print(f"   ⏱ sort: {time.perf_counter()-_t:.2f}s")
 
     # Top-N by CE ranking, plus pinned authority chunks that fell outside.
@@ -555,6 +570,7 @@ def search_documents(
                 _extra_scored_ids = {pt.id for pt in _all_to_score}
                 if VERBOSE:
                     print(f"   ⏱ CE batch-score ({len(_all_to_score)} extra): {time.perf_counter()-_t_ce2:.2f}s")
+                _T_emit('ce_batch_score', (time.perf_counter()-_t_ce2) * 1000.0)
 
         # CE pruning: relative margin + absolute floor in one pass.
         if ce_scores:
@@ -629,6 +645,7 @@ def search_documents(
         max_ce = None
     docs = _SearchResults(docs)
     docs.max_ce_score = max_ce
+    _T_emit('search_documents_total', (time.perf_counter()-_t_search) * 1000.0)
     if VERBOSE: print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})" if max_ce is not None else f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
     # One-line retrieval log for journalctl — top-N URLs + CE scores so a
     # long-running API process can be diffed against a healthy baseline.
