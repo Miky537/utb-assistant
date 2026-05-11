@@ -653,10 +653,10 @@ def _query_targets_admissions(query: str) -> bool:
         'prijimacky',
         'prihlas',
         'uchazec',
-        'prijeni',
+        'prijeti',
     )):
         return True
-    if 'podmink' in normalized and any(t in normalized for t in ('prijet', 'prijimac', 'prijeni')):
+    if 'podmink' in normalized and any(t in normalized for t in ('prijet', 'prijimac', 'prijeti')):
         return True
     return False
 
