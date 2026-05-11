@@ -496,17 +496,28 @@ def split_into_children(parent_text: str,
 
 
 _URL_CATEGORY_PATTERNS = [
+    # Most specific first — first match wins. Patterns are anchored on real
+    # URL prefixes observed in the ES export (fai.utb.cz/utb-fai-2025-05-12.json),
+    # not aspirational ones. Original tuple matched <12 % of pages.
     (r'/studium/studijni-oddeleni/', 'study_office'),
     (r'/studium/stipendia/',         'scholarship'),
     (r'/studium/prijimaci-rizeni/',  'admissions'),
     (r'/studium/harmonogram/',       'schedule'),
     (r'/studium/',                   'study'),
+    (r'/o-fakulte/[^/]+/[^/]*organy', 'faculty_organs'),
+    (r'/o-fakulte/',                 'about'),
     (r'/organy-fakulty/',            'faculty_organs'),
     (r'/kolegium-dekana/',           'dean_board'),
     (r'/lide/',                      'staff'),
+    (r'/aktuality-akce/',            'news'),
     (r'/aktuality/',                 'news'),
     (r'/novinky/',                   'news'),
+    (r'/kalendar/',                  'calendar'),
+    (r'/student/',                   'student'),
+    (r'/veda-a-vyzkum/',             'research'),
     (r'/veda/',                      'research'),
+    (r'/spoluprace/',                'cooperation'),
+    (r'/absolvent/',                 'alumni'),
 ]
 
 # Categorize a page by its URL path (study_office, admissions, news, ...).

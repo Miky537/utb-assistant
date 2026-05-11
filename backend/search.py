@@ -40,6 +40,7 @@ from backend.intent import (
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_academic_year, _meaningful_token_count,
     _query_asks_admin_contact,
+    _query_targets_admissions, _query_degree_level,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start
@@ -407,7 +408,112 @@ def search_documents(
     else:
         contact_points = []
 
-    all_candidates = _merge_unique_points(base_candidates, contact_points)
+    # h4: admissions-page side-search. Pulled in for queries with admissions
+    # intent (uchazeč / přijímací řízení / podmínky přijetí frame); filter
+    # gates on page_category='admissions' AND optionally degree_level when
+    # the query disambiguates Bc/Mgr/PhD. Without this, primary RRF tends
+    # to surface PDF směrnice (autoritative but stale-yeared / wrong-level)
+    # because of strong sparse matches on directive titles, and the canonical
+    # /studium/prijimaci-rizeni/{level}-studium/ web page falls below top-K.
+    # Payload-keyed (page_category + degree_level), no per-query keywords.
+    admissions_points = []
+    if "h4_admissions_side_search" not in disabled and _query_targets_admissions(query):
+        _t = time.perf_counter()
+        q_degree_for_admissions = _query_degree_level(query)
+        _admissions_filter_clauses = [
+            qdrant_models.FieldCondition(
+                key="page_category",
+                match=qdrant_models.MatchValue(value="admissions"),
+            )
+        ]
+        if q_degree_for_admissions:
+            _admissions_filter_clauses.append(qdrant_models.FieldCondition(
+                key="degree_level",
+                match=qdrant_models.MatchValue(value=q_degree_for_admissions),
+            ))
+        admissions_filter = qdrant_models.Filter(must=_admissions_filter_clauses)
+        _admissions_prefetches = [
+            Prefetch(query=dense_vec, using="dense",
+                     limit=CONTACT_PREFETCH_LIMIT, filter=admissions_filter),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec.indices.tolist(),
+                    values=sparse_vec.values.tolist()
+                ),
+                using="sparse",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_lemma_vec.indices.tolist(),
+                    values=sparse_lemma_vec.values.tolist()
+                ),
+                using="sparse_lemma",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_weighted_vec.indices.tolist(),
+                    values=sparse_weighted_vec.values.tolist()
+                ),
+                using="sparse_weighted",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ),
+        ]
+        if dense_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=dense_vec_stripped, using="dense",
+                limit=CONTACT_PREFETCH_LIMIT, filter=admissions_filter,
+            ))
+        if sparse_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec_stripped.indices.tolist(),
+                    values=sparse_vec_stripped.values.tolist()
+                ),
+                using="sparse",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ))
+        if sparse_lemma_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_lemma_vec_stripped.indices.tolist(),
+                    values=sparse_lemma_vec_stripped.values.tolist()
+                ),
+                using="sparse_lemma",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ))
+        if sparse_weighted_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_weighted_vec_stripped.indices.tolist(),
+                    values=sparse_weighted_vec_stripped.values.tolist()
+                ),
+                using="sparse_weighted",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ))
+        admissions_results = client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=_admissions_prefetches,
+            query=FusionQuery(fusion=Fusion.RRF),
+            limit=CONTACT_RESULT_LIMIT,
+            with_payload=True,
+            search_params=_QUANTIZATION_SEARCH,
+        )
+        admissions_points = admissions_results.points
+        _T_emit('admissions_side_search', (time.perf_counter()-_t) * 1000.0)
+        if VERBOSE:
+            print(f"   ⏱ admissions search ({len(admissions_points)} hits, "
+                  f"degree={q_degree_for_admissions or 'any'}): "
+                  f"{time.perf_counter()-_t:.2f}s")
+
+    all_candidates = _merge_unique_points(base_candidates, contact_points, admissions_points)
 
     # Subject-list injection: relevance ranking destroys per-row enumeration
     # because every pdf_table_row from one study plan scores similarly under
@@ -529,7 +635,6 @@ def search_documents(
     # protects against derivation false positives).
     # Skips authority-pinned chunks (subject_list_bypass) to keep curriculum
     # rows stable.
-    from backend.intent import _query_degree_level
     from backend.constants import DEGREE_LEVEL_DEMOTE_FACTOR
     q_degree = _query_degree_level(query)
     if q_degree and ce_scores and "h_degree_level" not in disabled:
