@@ -1,15 +1,15 @@
-"""Snapshot tests for backend.rag_chatbot.chat() — safety net before streaming refactor.
+"""Snapshot tests for backend.rag_chatbot.chat() — safety net for streaming refactor.
 
-Mocks search_documents + ask_ollama so the test doesn't need Qdrant/Ollama running.
-Heavy model loading (config.py: torch, sentence-transformers) does happen at import,
-so first run takes ~10s; subsequent tests are fast.
+Mocks search_documents + _iter_ollama_tokens so the test doesn't need Qdrant/Ollama
+running. Heavy model loading (config.py: torch, sentence-transformers) happens at
+import, so first run takes ~10s; subsequent tests are fast.
 
-Each test asserts the exact answer text returned by chat() for one classification path:
-  - reject (off-topic, max_ce < MIN_CE_REJECT)
-  - empty (no documents found)
-  - ambiguous (subject-list query without program)
-  - normal LLM call (with mocked Ollama response)
-  - low_confidence flag propagation (verifies ask_ollama receives low_confidence=True)
+Each test asserts behavior for one classification path:
+  - reject (off-topic, max_ce < MIN_CE_REJECT) — abstain_soft, no LLM call
+  - empty (no documents found) — abstain_soft, no LLM call
+  - ambiguous (subject-list query without program) — no LLM call
+  - normal LLM call (with mocked Ollama token stream)
+  - low_confidence flag propagation (verifies note in payload)
 
 Run:
     python -m backend.tests.test_chat
@@ -40,26 +40,28 @@ def _mock_docs(items: list[dict], max_ce: float | None = 0.5) -> _SearchResults:
 # ─── Test cases ───────────────────────────────────────────────────────────────
 
 def test_reject_off_topic():
-    """max_ce below MIN_CE_REJECT → off-topic rejection, no LLM call."""
+    """max_ce below MIN_CE_REJECT → abstain_soft path, hedge only, no LLM call."""
     docs = _mock_docs([{"text": "irrelevant", "url": "http://x"}], max_ce=0.05)
     with patch.object(rag_chatbot, "search_documents", return_value=docs), \
-         patch.object(rag_chatbot, "ask_ollama") as mock_ollama:
-        answer, returned = rag_chatbot.chat("jaké je počasí v praze")
-    assert answer == "Mohu odpovídat pouze na otázky týkající se FAI UTB a studia.", answer
-    assert returned == [], returned
-    mock_ollama.assert_not_called()
+         patch.object(rag_chatbot, "_iter_ollama_tokens") as mock_stream:
+        # append_source_links=False so we can directly assert no LLM-generated content;
+        # abstain_soft yields no 'token' events, so answer is empty without the footer.
+        answer, returned = rag_chatbot.chat("jaké je počasí v praze", append_source_links=False)
+    assert answer == "", f"expected empty answer (no LLM tokens), got: {answer!r}"
+    assert len(returned) <= 3, f"expected at most 3 docs, got {len(returned)}"
+    mock_stream.assert_not_called()
     print("✅ test_reject_off_topic")
 
 
 def test_empty_no_docs():
-    """No documents found → 'Na tuto otázku nemám' message, no LLM call."""
+    """No documents found → abstain_soft path, no LLM call, empty answer (no sources to append)."""
     docs = _mock_docs([], max_ce=None)
     with patch.object(rag_chatbot, "search_documents", return_value=docs), \
-         patch.object(rag_chatbot, "ask_ollama") as mock_ollama:
+         patch.object(rag_chatbot, "_iter_ollama_tokens") as mock_stream:
         answer, returned = rag_chatbot.chat("naprosto neznámý dotaz xyz123")
-    assert answer == "Na tuto otázku nemám v databázi dostatek informací.", answer
-    assert returned == [], returned
-    mock_ollama.assert_not_called()
+    assert answer == "", f"expected empty answer, got: {answer!r}"
+    assert returned == [], f"expected empty returned docs, got {returned!r}"
+    mock_stream.assert_not_called()
     print("✅ test_empty_no_docs")
 
 
