@@ -240,6 +240,10 @@ def _prepare_bm25_query(query: str) -> str:
             extra.extend(['doktorske', 'studium'])
     if _query_is_administrative_howto(query):
         extra.extend(['zadost', 'formular', 'protokol', 'postup', 'studijni oddeleni'])
+    # Program acronym expansion (SWI → softwarove inzenyrstvi, ...).
+    acronym_exp = _expand_program_acronyms(query)
+    if acronym_exp:
+        extra.append(_normalize_match_text(acronym_exp))
     # Slang expansion (statnice, diplomka, stipko, ...)
     extra.extend(_slang_expand(query))
     # PDF calendar text uses ZS/LS abbreviations.
@@ -284,7 +288,6 @@ def _prefix_match_fuzzy(a: str, b: str) -> bool:
 # specialization in `_FAI_PROGRAMS` (substring search in `_query_program`).
 _PROGRAM_ACRONYMS = {
     'swi': 'softwarove inzenyrstvi',
-    'si':  'softwarove inzenyrstvi',
     'it':  'informacni technologie',
     'kb':  'kyberneticka bezpecnost',
     'btsm': 'bezpecnostni technologie',
@@ -292,6 +295,45 @@ _PROGRAM_ACRONYMS = {
     'asr': 'automaticke rizeni',
     'aip': 'aplikovana informatika',
 }
+
+
+# Acronym → canonical Czech name (with diacritics) for query expansion at
+# retrieval time. Distinct from _PROGRAM_ACRONYMS above (which holds
+# diacritic-stripped substring needles for _query_program lookup) — keep
+# both in sync when adding new acronyms.
+_PROGRAM_ACRONYM_EXPANSIONS = {
+    'swi':  'Softwarové inženýrství',
+    'it':   'Informační technologie',
+    'kb':   'Kybernetická bezpečnost',
+    'btsm': 'Bezpečnostní technologie, systémy a management',
+    'ari':  'Automatické řízení a informatika',
+    'asr':  'Automatické řízení',
+    'aip':  'Aplikovaná informatika',
+}
+
+
+# Word-boundary so "MIT" / "bity" / "ASRock" do NOT match the inner acronym.
+_PROGRAM_ACRONYM_RE = re.compile(
+    r'\b(' + '|'.join(re.escape(k) for k in _PROGRAM_ACRONYM_EXPANSIONS) + r')\b',
+    re.IGNORECASE,
+)
+
+
+def _expand_program_acronyms(query: str) -> str:
+    """Return canonical names joined by space for each program acronym in query (deduplicated)."""
+    if not query:
+        return ''
+    hits = _PROGRAM_ACRONYM_RE.findall(query)
+    if not hits:
+        return ''
+    seen: set[str] = set()
+    expansions: list[str] = []
+    for hit in hits:
+        canonical = _PROGRAM_ACRONYM_EXPANSIONS[hit.lower()]
+        if canonical not in seen:
+            seen.add(canonical)
+            expansions.append(canonical)
+    return ' '.join(expansions)
 
 
 def _is_noisy_program_name(raw: str) -> bool:

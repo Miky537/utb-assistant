@@ -41,6 +41,7 @@ from backend.intent import (
     _query_academic_year, _meaningful_token_count,
     _query_asks_admin_contact,
     _query_targets_admissions, _query_degree_level,
+    _expand_program_acronyms,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start
@@ -260,11 +261,13 @@ def search_documents(
     # Gate on non-stopword token count so filler words don't push a short
     # factual query past the expansion threshold.
     _t = time.perf_counter()
+    # Deterministic acronym expansion runs always (no toggle); LLM h1 sees
+    # already-expanded query so synonyms anchor to canonical program name.
+    acronym_exp = _expand_program_acronyms(query)
+    dense_query = query + ((" " + acronym_exp) if acronym_exp else "")
     if "h1_query_expansion" not in disabled and _meaningful_token_count(query) < 4:
-        expansion = expand_query(query)
-        dense_query = query + "\n" + expansion if expansion != query else query
-    else:
-        dense_query = query
+        expansion = expand_query(dense_query)
+        dense_query = dense_query + "\n" + expansion if expansion != dense_query else dense_query
     # Slang expansion (e.g. "statnice" → "státní závěrečné zkoušky") feeds
     # both the dense embedding and BM25 (via _prepare_bm25_query).
     _slang_terms = _slang_expand(query)
