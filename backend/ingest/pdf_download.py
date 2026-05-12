@@ -37,10 +37,29 @@ def _download_one(url: str, dest: Path, timeout: int) -> tuple[str, bool, str]:
     try:
         response = requests.get(url, headers=_DEFAULT_HEADERS, timeout=timeout, stream=True)
         response.raise_for_status()
+        # Buffer chunks; check first 5 bytes for %PDF- magic before persisting.
+        # The WordPress mdocs source emits renamed .docx/.doc/.ppt/.zip files
+        # with .pdf extensions; pdfplumber.open() then fails silently and the
+        # file is dropped from indexing but squats the filename forever (skip
+        # -on-exists upstream is filename-based). Reject at download.
+        chunks: list[bytes] = []
+        head: bytes = b""
+        for chunk in response.iter_content(chunk_size=_CHUNK_SIZE):
+            if not chunk:
+                continue
+            chunks.append(chunk)
+            if len(head) < 5:
+                head = b"".join(chunks)[:5]
+        if not head.startswith(b"%PDF-"):
+            quarantine = dest.parent / "_quarantine.txt"
+            quarantine.parent.mkdir(parents=True, exist_ok=True)
+            size = sum(len(c) for c in chunks)
+            with quarantine.open("a", encoding="utf-8") as fh:
+                fh.write(f"{url}\t{size} bytes\tmagic={head!r}\n")
+            return (url, False, f"not PDF (magic={head!r}, {size} B)")
         with open(dest, 'wb') as f:
-            for chunk in response.iter_content(chunk_size=_CHUNK_SIZE):
-                if chunk:
-                    f.write(chunk)
+            for chunk in chunks:
+                f.write(chunk)
         return (url, True, f"OK ({dest.stat().st_size // 1024} KB)")
     except requests.exceptions.Timeout:
         return (url, False, f"timeout po {timeout}s")
