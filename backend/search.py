@@ -14,7 +14,6 @@ _retrieval_logger = logging.getLogger("fai_chat_api.retrieval")
 from backend.constants import (
     RERANKER_TEXT_CHARS, ADMIN_RERANK_CAP, ALPHA_PRIOR,
     SUBJECT_LIST_BYPASS_MAX,
-    H5_ADMIN_CONTACT_CE_DEFAULT_ENABLED,
 )
 from backend.priors import _compute_authority_prior
 from backend._timing import emit as _T_emit
@@ -615,9 +614,7 @@ def search_documents(
         for pt in all_candidates:
             if pt.id in sp_authority_ids:
                 ce_scores[pt.id] = 1.0
-    if (H5_ADMIN_CONTACT_CE_DEFAULT_ENABLED
-            and "h5_admin_contact_ce" not in disabled
-            and ce_scores and _RERANKER_AVAILABLE):
+    if "h5_admin_contact_ce" not in disabled and ce_scores and _RERANKER_AVAILABLE:
         _extra_pool = [pt for pt in all_candidates if pt.id not in ce_scores]
         if _extra_pool:
             rerank_limit = ADMIN_RERANK_CAP if admin_query else RERANK_TOP_N

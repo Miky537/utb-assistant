@@ -98,12 +98,6 @@ RERANKER_TEXT_CHARS  = 1500  # chars of chunk text passed to CE
 RERANK_TOP_N         = 20    # 4GB VRAM cap; 40 hangs
 ADMIN_RERANK_CAP     = 30
 
-# Sprint 13: rank-sweep 2026-04-10 logged `h5_admin_contact_ce` as -5.43 net
-# (most harmful single toggle). Default OFF; flip to True to re-enable for
-# isolated ablation. The `disabled` set in search.search_documents still
-# silences the toggle when default-on, so the ablation API is preserved.
-H5_ADMIN_CONTACT_CE_DEFAULT_ENABLED = False
-
 # =============================================================================
 # LLM  (Ollama)
 # =============================================================================
