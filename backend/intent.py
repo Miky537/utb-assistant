@@ -15,6 +15,7 @@ from backend.constants import (
     SPECIFIC_TOPIC_THRESHOLD  as _SPECIFIC_TOPIC_THRESHOLD,
     OFFICE_HOURS_THRESHOLD    as _OFFICE_HOURS_THRESHOLD,
     CONTACT_QUERY_THRESHOLD   as _CONTACT_THRESHOLD,
+    ARCHIVE_QUERY_THRESHOLD   as _ARCHIVE_THRESHOLD,
     EXPAND_QUERY_TIMEOUT,
     EXPAND_QUERY_MAX_TOKENS,
     REWRITE_QUERY_TIMEOUT,
@@ -240,6 +241,10 @@ def _prepare_bm25_query(query: str) -> str:
             extra.extend(['doktorske', 'studium'])
     if _query_is_administrative_howto(query):
         extra.extend(['zadost', 'formular', 'protokol', 'postup', 'studijni oddeleni'])
+    # Program acronym expansion (SWI → softwarove inzenyrstvi, ...).
+    acronym_exp = _expand_program_acronyms(query)
+    if acronym_exp:
+        extra.append(_normalize_match_text(acronym_exp))
     # Slang expansion (statnice, diplomka, stipko, ...)
     extra.extend(_slang_expand(query))
     # PDF calendar text uses ZS/LS abbreviations.
@@ -284,7 +289,6 @@ def _prefix_match_fuzzy(a: str, b: str) -> bool:
 # specialization in `_FAI_PROGRAMS` (substring search in `_query_program`).
 _PROGRAM_ACRONYMS = {
     'swi': 'softwarove inzenyrstvi',
-    'si':  'softwarove inzenyrstvi',
     'it':  'informacni technologie',
     'kb':  'kyberneticka bezpecnost',
     'btsm': 'bezpecnostni technologie',
@@ -292,6 +296,45 @@ _PROGRAM_ACRONYMS = {
     'asr': 'automaticke rizeni',
     'aip': 'aplikovana informatika',
 }
+
+
+# Acronym → canonical Czech name (with diacritics) for query expansion at
+# retrieval time. Distinct from _PROGRAM_ACRONYMS above (which holds
+# diacritic-stripped substring needles for _query_program lookup) — keep
+# both in sync when adding new acronyms.
+_PROGRAM_ACRONYM_EXPANSIONS = {
+    'swi':  'Softwarové inženýrství',
+    'it':   'Informační technologie',
+    'kb':   'Kybernetická bezpečnost',
+    'btsm': 'Bezpečnostní technologie, systémy a management',
+    'ari':  'Automatické řízení a informatika',
+    'asr':  'Automatické řízení',
+    'aip':  'Aplikovaná informatika',
+}
+
+
+# Word-boundary so "MIT" / "bity" / "ASRock" do NOT match the inner acronym.
+_PROGRAM_ACRONYM_RE = re.compile(
+    r'\b(' + '|'.join(re.escape(k) for k in _PROGRAM_ACRONYM_EXPANSIONS) + r')\b',
+    re.IGNORECASE,
+)
+
+
+def _expand_program_acronyms(query: str) -> str:
+    """Return canonical names joined by space for each program acronym in query (deduplicated)."""
+    if not query:
+        return ''
+    hits = _PROGRAM_ACRONYM_RE.findall(query)
+    if not hits:
+        return ''
+    seen: set[str] = set()
+    expansions: list[str] = []
+    for hit in hits:
+        canonical = _PROGRAM_ACRONYM_EXPANSIONS[hit.lower()]
+        if canonical not in seen:
+            seen.add(canonical)
+            expansions.append(canonical)
+    return ' '.join(expansions)
 
 
 def _is_noisy_program_name(raw: str) -> bool:
@@ -376,12 +419,20 @@ def _query_study_year(query: str) -> int:
 
 @functools.lru_cache(maxsize=32)
 def _query_degree_level(query: str) -> str:
+    """Czech stems + degree abbreviations. Abbrev path uses word-boundary
+    regex (\\b) to avoid substring matches inside unrelated tokens; the
+    diacritic-stripped 'mgr'/'bc'/'phd' on their own as substrings would
+    otherwise hit "embargo", "embc-cache", etc.
+    """
     normalized = _normalize_match_text(query)
-    if any(token in normalized for token in ('magister', 'magist', 'navazujic', 'navaz')):
+    if (any(t in normalized for t in ('magister', 'magist', 'navazujic', 'navaz'))
+            or re.search(r'\bn?mgr\b', normalized)):
         return 'masters'
-    if any(token in normalized for token in ('bakalar', 'bakal', ' bc ', ' bc.')):
+    if (any(t in normalized for t in ('bakalar', 'bakal'))
+            or re.search(r'\bbc\b', normalized)):
         return 'bachelors'
-    if any(token in normalized for token in ('doktor', 'dokt', 'phd', 'ph.d')):
+    if (any(t in normalized for t in ('doktor', 'dokt'))
+            or re.search(r'\b(?:phd|ph\.d)\b', normalized)):
         return 'doctoral'
     return ''
 
@@ -537,6 +588,16 @@ _CONTACT_ANCHORS = [
 ]
 _contact_vecs = None
 
+_ARCHIVE_ANCHORS = [
+    "archiv aktualit",
+    "seznam rozhodnutí děkana",
+    "starší rozhodnutí",
+    "archiv dokumentů",
+    "historický seznam",
+    "kde najdu starší",
+]
+_archive_vecs = None
+
 # Per-call query vector cache. Thread-local because compare_variants.py
 # fans out search() across worker threads; a shared cache would race and
 # return another thread's vector, silently corrupting intent classification.
@@ -598,6 +659,24 @@ def _query_asks_admin_contact(query: str) -> bool:
     )
 
 
+def _query_asks_archive(query: str) -> bool:
+    """Gate signal for including is_archive=True chunks in retrieval.
+
+    True when the query plausibly intends to browse historical / archive
+    listings (rather than the current canonical page). Composed from intent
+    anchors (BGE-M3 cosine match) + a diacritic-stripped fallback for the
+    common surface forms. Replaces the substring-keyed `_archive_filter`
+    trigger in search.py — payload-keyed target (is_archive=True) is unchanged.
+    """
+    global _archive_vecs
+    if _archive_vecs is None:
+        anchors = list(_ARCHIVE_ANCHORS) + [strip_diacritics(a) for a in _ARCHIVE_ANCHORS]
+        _archive_vecs = embedding_model.encode(anchors)
+    if float((_archive_vecs @ _get_intent_vec(query)).max()) > _ARCHIVE_THRESHOLD:
+        return True
+    return _query_has_any(query, ('archiv', 'seznam', 'starsi', 'historick'))
+
+
 @functools.lru_cache(maxsize=32)
 def _query_mentions_temporary_period(query: str) -> bool:
     return _query_has_any(query, (
@@ -645,10 +724,10 @@ def _query_targets_admissions(query: str) -> bool:
         'prijimacky',
         'prihlas',
         'uchazec',
-        'prijeni',
+        'prijeti',
     )):
         return True
-    if 'podmink' in normalized and any(t in normalized for t in ('prijet', 'prijimac', 'prijeni')):
+    if 'podmink' in normalized and any(t in normalized for t in ('prijet', 'prijimac', 'prijeti')):
         return True
     return False
 

@@ -148,6 +148,29 @@ def _program_chunk_text(p: dict) -> str:
         lines.append("")
         lines.append(f"Více informací: {p['detail_url']}")
 
+    # Connector lines — link the artificial program chunk to the canonical
+    # admissions page for this degree. Without this, queries like
+    # "podmínky přijetí na SWI Mgr" find either the program chunk (no
+    # admission info) or the general admissions page (no program info),
+    # never both. The connector gives CE one chunk with lexical anchors
+    # for "podmínky přijetí" + program name + degree level.
+    # Payload-keyed (driven by `p['degree']`), not per-query.
+    _ADMISSIONS_SLUG = {
+        'Bc.':   'bakalarske-studium',
+        'Mgr.':  'magisterske-studium',
+        'Ing.':  'magisterske-studium',
+        'Ph.D.': 'doktorske-studium',
+    }
+    admissions_slug = _ADMISSIONS_SLUG.get(p['degree'])
+    if admissions_slug:
+        lines.append("")
+        lines.append(
+            f"Podmínky přijetí na tento studijní program (požadavky pro uchazeče, "
+            f"termíny přihlášek, administrativní poplatky, postup podání e-přihlášky) "
+            f"najdete na obecné stránce přijímacího řízení: "
+            f"https://fai.utb.cz/studium/prijimaci-rizeni/{admissions_slug}/"
+        )
+
     return "\n".join(lines)
 
 
@@ -187,6 +210,12 @@ def build_program_chunks() -> list[dict]:
                 f"{p['program']} — {p['specialization']}" if p["specialization"]
                 else p["program"] or p["name"]
             ),
+            "degree_level": {
+                "Bc.": "bachelors",
+                "Mgr.": "masters",
+                "Ing.": "masters",
+                "Ph.D.": "doctoral",
+            }.get(p["degree"], ""),
             "_prebuilt_chunk": True,
         })
 

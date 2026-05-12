@@ -39,7 +39,9 @@ from backend.intent import (
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_academic_year, _meaningful_token_count,
-    _query_asks_admin_contact,
+    _query_asks_admin_contact, _query_asks_archive,
+    _query_targets_admissions, _query_degree_level,
+    _expand_program_acronyms,
 )
 from backend.ingest.text_utils import lemmatize_text, strip_diacritics
 from backend.authority import _payload_year_start
@@ -85,6 +87,7 @@ def _point_to_doc(point) -> dict:
         'table_header': point.payload.get('table_header', ''),
         'table_section': point.payload.get('table_section', ''),
         'page_category': point.payload.get('page_category', ''),
+        'degree_level': point.payload.get('degree_level', ''),
         'chunk_index': point.payload.get('chunk_index', 0),
         'total_chunks': point.payload.get('total_chunks', 1),
         'section_heading': point.payload.get('section_heading', ''),
@@ -115,9 +118,7 @@ def _retrieval_core(
     """RRF fusion + authority prior + CE rerank."""
     if collection_name is None:
         collection_name = COLLECTION_NAME
-    _query_norm = _normalize_match_text(query)
-    _wants_archive = 'archiv' in _query_norm or 'seznam' in _query_norm
-    _archive_filter = None if _wants_archive else qdrant_models.Filter(
+    _archive_filter = None if _query_asks_archive(query) else qdrant_models.Filter(
         must_not=[qdrant_models.FieldCondition(
             key="is_archive",
             match=qdrant_models.MatchValue(value=True),
@@ -258,11 +259,13 @@ def search_documents(
     # Gate on non-stopword token count so filler words don't push a short
     # factual query past the expansion threshold.
     _t = time.perf_counter()
+    # Deterministic acronym expansion runs always (no toggle); LLM h1 sees
+    # already-expanded query so synonyms anchor to canonical program name.
+    acronym_exp = _expand_program_acronyms(query)
+    dense_query = query + ((" " + acronym_exp) if acronym_exp else "")
     if "h1_query_expansion" not in disabled and _meaningful_token_count(query) < 4:
-        expansion = expand_query(query)
-        dense_query = query + "\n" + expansion if expansion != query else query
-    else:
-        dense_query = query
+        expansion = expand_query(dense_query)
+        dense_query = dense_query + "\n" + expansion if expansion != dense_query else dense_query
     # Slang expansion (e.g. "statnice" → "státní závěrečné zkoušky") feeds
     # both the dense embedding and BM25 (via _prepare_bm25_query).
     _slang_terms = _slang_expand(query)
@@ -406,7 +409,112 @@ def search_documents(
     else:
         contact_points = []
 
-    all_candidates = _merge_unique_points(base_candidates, contact_points)
+    # h4: admissions-page side-search. Pulled in for queries with admissions
+    # intent (uchazeč / přijímací řízení / podmínky přijetí frame); filter
+    # gates on page_category='admissions' AND optionally degree_level when
+    # the query disambiguates Bc/Mgr/PhD. Without this, primary RRF tends
+    # to surface PDF směrnice (autoritative but stale-yeared / wrong-level)
+    # because of strong sparse matches on directive titles, and the canonical
+    # /studium/prijimaci-rizeni/{level}-studium/ web page falls below top-K.
+    # Payload-keyed (page_category + degree_level), no per-query keywords.
+    admissions_points = []
+    if "h4_admissions_side_search" not in disabled and _query_targets_admissions(query):
+        _t = time.perf_counter()
+        q_degree_for_admissions = _query_degree_level(query)
+        _admissions_filter_clauses = [
+            qdrant_models.FieldCondition(
+                key="page_category",
+                match=qdrant_models.MatchValue(value="admissions"),
+            )
+        ]
+        if q_degree_for_admissions:
+            _admissions_filter_clauses.append(qdrant_models.FieldCondition(
+                key="degree_level",
+                match=qdrant_models.MatchValue(value=q_degree_for_admissions),
+            ))
+        admissions_filter = qdrant_models.Filter(must=_admissions_filter_clauses)
+        _admissions_prefetches = [
+            Prefetch(query=dense_vec, using="dense",
+                     limit=CONTACT_PREFETCH_LIMIT, filter=admissions_filter),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec.indices.tolist(),
+                    values=sparse_vec.values.tolist()
+                ),
+                using="sparse",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_lemma_vec.indices.tolist(),
+                    values=sparse_lemma_vec.values.tolist()
+                ),
+                using="sparse_lemma",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ),
+            Prefetch(
+                query=SparseVector(
+                    indices=sparse_weighted_vec.indices.tolist(),
+                    values=sparse_weighted_vec.values.tolist()
+                ),
+                using="sparse_weighted",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ),
+        ]
+        if dense_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=dense_vec_stripped, using="dense",
+                limit=CONTACT_PREFETCH_LIMIT, filter=admissions_filter,
+            ))
+        if sparse_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_vec_stripped.indices.tolist(),
+                    values=sparse_vec_stripped.values.tolist()
+                ),
+                using="sparse",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ))
+        if sparse_lemma_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_lemma_vec_stripped.indices.tolist(),
+                    values=sparse_lemma_vec_stripped.values.tolist()
+                ),
+                using="sparse_lemma",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ))
+        if sparse_weighted_vec_stripped is not None:
+            _admissions_prefetches.append(Prefetch(
+                query=SparseVector(
+                    indices=sparse_weighted_vec_stripped.indices.tolist(),
+                    values=sparse_weighted_vec_stripped.values.tolist()
+                ),
+                using="sparse_weighted",
+                limit=CONTACT_PREFETCH_LIMIT,
+                filter=admissions_filter,
+            ))
+        admissions_results = client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=_admissions_prefetches,
+            query=FusionQuery(fusion=Fusion.RRF),
+            limit=CONTACT_RESULT_LIMIT,
+            with_payload=True,
+            search_params=_QUANTIZATION_SEARCH,
+        )
+        admissions_points = admissions_results.points
+        _T_emit('admissions_side_search', (time.perf_counter()-_t) * 1000.0)
+        if VERBOSE:
+            print(f"   ⏱ admissions search ({len(admissions_points)} hits, "
+                  f"degree={q_degree_for_admissions or 'any'}): "
+                  f"{time.perf_counter()-_t:.2f}s")
+
+    all_candidates = _merge_unique_points(base_candidates, contact_points, admissions_points)
 
     # Subject-list injection: relevance ranking destroys per-row enumeration
     # because every pdf_table_row from one study plan scores similarly under
@@ -521,6 +629,32 @@ def search_documents(
                 ce_scores[pt.id] = float(s)
             _T_emit('ce_side_search_scoring', (time.perf_counter()-_t) * 1000.0)
             if VERBOSE: print(f"   ⏱ CE side-search scoring ({len(_extra_pool)} extra): {time.perf_counter()-_t:.2f}s")
+
+    # Soft demote: chunks whose degree_level mismatches query intent.
+    # Operates on ce_scores so it composes with the CE_ABS_FLOOR pruning
+    # below — high-CE matches survive even with a mismatch (rare, but
+    # protects against derivation false positives).
+    # Skips authority-pinned chunks (subject_list_bypass) to keep curriculum
+    # rows stable.
+    from backend.constants import DEGREE_LEVEL_DEMOTE_FACTOR
+    q_degree = _query_degree_level(query)
+    if q_degree and ce_scores and "h_degree_level" not in disabled:
+        demoted = 0
+        for pt in all_candidates:
+            if pt.id in sp_authority_ids:
+                continue
+            pl_degree = (pt.payload or {}).get('degree_level', '')
+            if pl_degree and pl_degree != q_degree:
+                if pt.id in ce_scores:
+                    ce_scores[pt.id] *= DEGREE_LEVEL_DEMOTE_FACTOR
+                    demoted += 1
+        if VERBOSE and demoted:
+            print(f"   degree_level penalty: demoted {demoted} chunks "
+                  f"(query={q_degree!r}, factor={DEGREE_LEVEL_DEMOTE_FACTOR})")
+        _retrieval_logger.info(
+            "degree_level_penalty q_degree=%s demoted=%d factor=%.2f",
+            q_degree, demoted, DEGREE_LEVEL_DEMOTE_FACTOR,
+        )
 
     # CE score desc with year tie-breaking inside each 0.1 CE band so newer
     # documents (e.g. 2025/2026 harmonogram) win over older versions.
