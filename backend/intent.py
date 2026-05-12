@@ -15,6 +15,7 @@ from backend.constants import (
     SPECIFIC_TOPIC_THRESHOLD  as _SPECIFIC_TOPIC_THRESHOLD,
     OFFICE_HOURS_THRESHOLD    as _OFFICE_HOURS_THRESHOLD,
     CONTACT_QUERY_THRESHOLD   as _CONTACT_THRESHOLD,
+    ARCHIVE_QUERY_THRESHOLD   as _ARCHIVE_THRESHOLD,
     EXPAND_QUERY_TIMEOUT,
     EXPAND_QUERY_MAX_TOKENS,
     REWRITE_QUERY_TIMEOUT,
@@ -587,6 +588,16 @@ _CONTACT_ANCHORS = [
 ]
 _contact_vecs = None
 
+_ARCHIVE_ANCHORS = [
+    "archiv aktualit",
+    "seznam rozhodnutí děkana",
+    "starší rozhodnutí",
+    "archiv dokumentů",
+    "historický seznam",
+    "kde najdu starší",
+]
+_archive_vecs = None
+
 # Per-call query vector cache. Thread-local because compare_variants.py
 # fans out search() across worker threads; a shared cache would race and
 # return another thread's vector, silently corrupting intent classification.
@@ -646,6 +657,24 @@ def _query_asks_admin_contact(query: str) -> bool:
         or _query_asks_office_hours(query)
         or _query_is_administrative_howto(query)
     )
+
+
+def _query_asks_archive(query: str) -> bool:
+    """Gate signal for including is_archive=True chunks in retrieval.
+
+    True when the query plausibly intends to browse historical / archive
+    listings (rather than the current canonical page). Composed from intent
+    anchors (BGE-M3 cosine match) + a diacritic-stripped fallback for the
+    common surface forms. Replaces the substring-keyed `_archive_filter`
+    trigger in search.py — payload-keyed target (is_archive=True) is unchanged.
+    """
+    global _archive_vecs
+    if _archive_vecs is None:
+        anchors = list(_ARCHIVE_ANCHORS) + [strip_diacritics(a) for a in _ARCHIVE_ANCHORS]
+        _archive_vecs = embedding_model.encode(anchors)
+    if float((_archive_vecs @ _get_intent_vec(query)).max()) > _ARCHIVE_THRESHOLD:
+        return True
+    return _query_has_any(query, ('archiv', 'seznam', 'starsi', 'historick'))
 
 
 @functools.lru_cache(maxsize=32)

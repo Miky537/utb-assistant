@@ -39,7 +39,7 @@ from backend.intent import (
     _query_asks_semester_dates, _query_is_administrative_howto,
     _query_asks_subject_list, _query_program, _query_study_year,
     _query_academic_year, _meaningful_token_count,
-    _query_asks_admin_contact,
+    _query_asks_admin_contact, _query_asks_archive,
     _query_targets_admissions, _query_degree_level,
     _expand_program_acronyms,
 )
@@ -118,9 +118,7 @@ def _retrieval_core(
     """RRF fusion + authority prior + CE rerank."""
     if collection_name is None:
         collection_name = COLLECTION_NAME
-    _query_norm = _normalize_match_text(query)
-    _wants_archive = 'archiv' in _query_norm or 'seznam' in _query_norm
-    _archive_filter = None if _wants_archive else qdrant_models.Filter(
+    _archive_filter = None if _query_asks_archive(query) else qdrant_models.Filter(
         must_not=[qdrant_models.FieldCondition(
             key="is_archive",
             match=qdrant_models.MatchValue(value=True),

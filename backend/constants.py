@@ -179,6 +179,7 @@ CE_AUTHORITY_FLOOR = 0.10
 SPECIFIC_TOPIC_THRESHOLD  = 0.60  # cosine sim, BGE-M3 range 0.25-0.78
 OFFICE_HOURS_THRESHOLD    = 0.77  # cosine sim, BGE-M3 range 0.27-0.93
 CONTACT_QUERY_THRESHOLD   = 0.57  # cosine sim, BGE-M3 range 0.27-0.76
+ARCHIVE_QUERY_THRESHOLD   = 0.60  # cosine sim; mid-tight to avoid surfacing stale archives on current-info queries
 
 # =============================================================================
 # QDRANT
