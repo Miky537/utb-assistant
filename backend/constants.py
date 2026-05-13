@@ -118,7 +118,7 @@ LLM_TEMPERATURE         = 0.3
 
 # Shared by ALL Ollama calls; differing values cause GPU KV cache reallocation.
 OLLAMA_NUM_CTX = 16384
-MAX_CONTEXT_CHARS    = 40000 # ~10K tokens
+MAX_CONTEXT_CHARS    = 16000 # ~4K Czech tokens; Sprint 14 sweep-selected for TTFT
 
 # =============================================================================
 # SEARCH
