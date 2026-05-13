@@ -172,6 +172,27 @@ CE_EXTRA_MARGIN   = 0.40   # wider margin for authority pages
 CE_ABS_FLOOR      = 0.20
 CE_AUTHORITY_FLOOR = 0.10
 
+# Surface-form refusal markers — shared by runtime (chat_stream hedge gate) and
+# eval (Faith refusal accounting). Lowercased substring match against the answer.
+#
+# TODO: This is a temporary hardcoded surface-form list. The structurally correct
+# replacement is a small router LLM call (e.g. qwen3:1.5b or a logit-only classifier)
+# that classifies the first ~30 chars of generation as refusal / answer without
+# string matching. Adds ~300-800ms latency per partial-zone query — worth it once
+# we have evidence the surface list is missing real variations the bot produces.
+# Until then this list is the cheapest correct-enough detector; extend it when a
+# new refusal phrasing shows up in production logs.
+REFUSAL_PHRASES = [
+    "nemám v databázi dostatek informací",
+    "pouze na otázky týkající se fai",
+    "upřesněte prosím",
+    "který program máte na mysli",
+]
+# Chars of LLM output to buffer before deciding whether to emit the hedge banner.
+# Sized to cover the longest refusal phrase plus a 15-20 char Czech prefix
+# ("Bohužel, " / "Na tuto otázku ") before the refusal lemma.
+HEDGE_GATE_BUFFER_CHARS = 80
+
 # =============================================================================
 # INTENT  DETECTION  THRESHOLDS
 # =============================================================================

@@ -72,12 +72,7 @@ Odpověz PŘESNĚ v tomto formátu (nic jiného):
 VERDICT: faithful|partial|unfaithful
 REASON: [1 věta česky — co konkrétně je/není podloženo]"""
 
-REFUSAL_PHRASES = [
-    "nemám v databázi dostatek informací",
-    "pouze na otázky týkající se fai",
-    "upřesněte prosím",
-    "který program máte na mysli",
-]
+from backend.constants import REFUSAL_PHRASES
 
 
 def _is_refusal(answer: str) -> bool:

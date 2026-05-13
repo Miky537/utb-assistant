@@ -23,6 +23,7 @@ from backend.config import (
 from backend.constants import (
     OLLAMA_NUM_CTX, CHAT_MAX_TOKENS, LLM_TEMPERATURE,
     SHORTHAND_INSERTIONS,
+    REFUSAL_PHRASES, HEDGE_GATE_BUFFER_CHARS,
 )
 
 _logger = logging.getLogger("fai_chat_api.chat")
@@ -930,12 +931,14 @@ def chat_stream(user_input: str,
         yield ('done', None)
         return
 
-    # PARTIAL prepends a Czech hedge token before the model's prose.
+    # PARTIAL emits a low-confidence hedge banner BEFORE the LLM prose — but only
+    # if the LLM actually produces an answer. We can't know that pre-LLM, so the
+    # hedge is deferred: buffer the first HEDGE_GATE_BUFFER_CHARS of LLM output,
+    # check it against REFUSAL_PHRASES, and emit the hedge only on non-refusal.
+    # See constants.py REFUSAL_PHRASES note — replace with router LLM eventually.
+    pending_hedge: str | None = None
     if kind == 'partial':
-        if meta.get('time_aware'):
-            yield ('hedge', HEDGE_TIME_AWARE)
-        else:
-            yield ('hedge', HEDGE_PARTIAL)
+        pending_hedge = HEDGE_TIME_AWARE if meta.get('time_aware') else HEDGE_PARTIAL
 
     _t_fmt = time.perf_counter()
     context = format_context(docs)
@@ -945,12 +948,34 @@ def chat_stream(user_input: str,
     )
     first = True
     _t_ollama = time.perf_counter()
+    hedge_buffer: list[str] = []
+    hedge_buf_chars = 0
+    hedge_resolved = pending_hedge is None
     for token in _iter_ollama_tokens(payload):
         if first:
             _T_emit('ollama_ttft', (time.perf_counter() - _t_ollama) * 1000.0)
             yield ('sources', list(docs))
             first = False
-        yield ('token', token)
+        if hedge_resolved:
+            yield ('token', token)
+            continue
+        hedge_buffer.append(token)
+        hedge_buf_chars += len(token)
+        if hedge_buf_chars >= HEDGE_GATE_BUFFER_CHARS:
+            preview = "".join(hedge_buffer).lower()
+            if not any(phrase in preview for phrase in REFUSAL_PHRASES):
+                yield ('hedge', pending_hedge)
+            for tok in hedge_buffer:
+                yield ('token', tok)
+            hedge_buffer = []
+            hedge_resolved = True
+    # Stream ended before the buffer filled — short response, flush now.
+    if not hedge_resolved and hedge_buffer:
+        preview = "".join(hedge_buffer).lower()
+        if not any(phrase in preview for phrase in REFUSAL_PHRASES):
+            yield ('hedge', pending_hedge)
+        for tok in hedge_buffer:
+            yield ('token', tok)
     _T_emit('ollama_generate_total', (time.perf_counter() - _t_ollama) * 1000.0)
     if first:
         # No tokens (timeout / error): still surface sources.
