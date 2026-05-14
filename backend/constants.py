@@ -95,7 +95,7 @@ E5_MAX_SEQ_LENGTH    = 512   # legacy; only referenced by experiment_contextual.
 RERANKER_MODEL_NAME  = "jinaai/jina-reranker-v2-base-multilingual"
 RERANKER_MAX_LENGTH  = 1024  # tokens
 RERANKER_TEXT_CHARS  = 1500  # chars of chunk text passed to CE
-RERANK_TOP_N         = 20    # 4GB VRAM cap; 40 hangs
+RERANK_TOP_N         = 80    # L4 (24GB) has headroom; 20 was a stale 4GB dev-box cap
 ADMIN_RERANK_CAP     = 30
 
 # =============================================================================
