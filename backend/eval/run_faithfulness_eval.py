@@ -318,7 +318,13 @@ def print_report(results: list[dict]):
 
 def run_batch(questions: list[dict], offset: int, batch: int,
               parallel: int = 1, verbose: bool = False):
-    from backend.search import search_documents
+    # Sprint 15 (22dc1a9): production chat_stream uses search_documents_baseline.
+    # Faith eval must follow so we measure the user-facing pipeline, not the
+    # retired heuristic path. Override via FAITH_USE_HEURISTIC=1 for A/B.
+    if os.getenv("FAITH_USE_HEURISTIC", "").lower() in {"1", "true", "yes"}:
+        from backend.search import search_documents
+    else:
+        from backend.search import search_documents_baseline as search_documents
     from backend.rag_chatbot import format_context, chat
     from backend.constants import OLLAMA_DEFAULT_URL, OLLAMA_DEFAULT_MODEL
 
