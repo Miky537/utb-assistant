@@ -1,317 +1,127 @@
-# FAI UTB AI Assistant
+# FAI UTB Chatbot
 
-Retrieval-Augmented Generation (RAG) chatbot for the Faculty of Applied Informatics at Tomas Bata University. Answers exclusively from indexed faculty data — does not use its own knowledge beyond the provided context.
+A Czech-language Retrieval-Augmented Generation (RAG) chatbot for the **Faculty of Applied Informatics at Tomas Bata University in Zlín** (`fai.utb.cz`). It answers student questions strictly from indexed faculty data (web pages, PDFs, study-programme metadata) and refuses with `"Na tuto otázku nemám v databázi dostatek informací."` when the retrieved context does not support an answer. No external LLM APIs, no LangChain / LlamaIndex — custom Python orchestration over Qdrant, BGE-M3, Jina v2, and Ollama.
 
-## Goal
+This is the implementation companion to a Master's thesis on Czech-language RAG retrieval.
 
-Provide concise, accurate answers about FAI UTB from real faculty sources:
+## Stack at a glance
 
-- study programmes and study plans
-- contacts and organizational pages
-- deadlines, schedules and PDF documents
-- admissions, scholarships and study regulations
-
-When the answer is not supported by retrieved context, the chatbot returns:
-
-`Na tuto otázku nemám v databázi dostatek informací.`
-
-## Data Sources
-
-| Source | Format | Location |
+| Layer | Component | Notes |
 | --- | --- | --- |
-| FAI web content export | JSON | `backend/data/scraped/usable_content.json` |
-| PDF URL list | text | `backend/data/scraped/pdf_urls.txt` |
-| Downloaded PDF documents | PDF | `backend/data/downloaded_pdfs/` |
-| Study programme overview from UTB | HTML scrape | `backend/ingest/scrape_programs.py` |
+| Vector DB | **Qdrant 1.13.6** (Docker) | Self-hosted, REST on `127.0.0.1:6333`. Collection `fai_utb_bge`. Int8 scalar quantization. |
+| Dense embedder | **BAAI/bge-m3** (1024-dim) | Served as a local FastAPI/uvicorn process on `127.0.0.1:8000`. CPU fallback in `backend/bge_client.py`. |
+| Sparse embedder | **Qdrant BM25** (`Qdrant/bm25` via fastembed) | Three sparse legs per chunk: raw, Czech-lemmatised (simplemma), TF-weighted (BM25F-style). |
+| Hybrid fusion | **RRF** | Server-side in Qdrant via `prefetch` API. |
+| Reranker | **jinaai/jina-reranker-v2-base-multilingual** | Cross-encoder, GPU. Top-80 reranked, top-20 returned. |
+| LLM | **qwen3:14b** via **Ollama** | Local, `keep_alive=-1` (resident). `num_ctx=16384`. Default fallback constant is `llama3.1:latest` but `.env` overrides to qwen3:14b in production. |
+| Backend | **FastAPI + uvicorn** | NDJSON streaming `/chat` on `127.0.0.1:8080`. |
+| Frontend | **React 19 + Vite + Tailwind + shadcn/ui** | SPA in `frontend/`, served via Caddy. |
+| Reverse proxy | **Caddy** | `:8888`. Serves SPA, proxies `/chat`, `/healthz`, `/readyz` to FastAPI. |
+| Framework | **None** (custom orchestration) | No LangChain, LlamaIndex, Haystack — all retrieval logic in `backend/search.py`. |
 
-Indexed web content types: `page`, `post`, `contacts`, `mdocs-posts`.
+Running stack uses ~15 GB of the L4 GPU's 24 GB: qwen3:14b ~11.4 GB, the FastAPI process (Jina v2 + Qdrant client + sparse model) ~2.4 GB, BGE-M3 ~1.3 GB.
 
-## Current Architecture
+## What's where
 
-```text
-backend/data/scraped/usable_content.json + backend/data/downloaded_pdfs/ + scraped study programs
-        |
-        v
-backend/ingest/update_pipeline.py
-  - loads web content and PDFs
-  - incremental comparison via content hashes
-  - text cleaning and chunking
-  - PDF table and calendar event extraction
-  - dense embeddings (BGE-M3 via remote API) + sparse BM25 embeddings
-        |
-        v
-Qdrant (`fai_utb_bge`)
-  - local storage (`qdrant_database/`) or remote server via `QDRANT_URL`
-  - hybrid retrieval via dense + sparse + RRF fusion
-        |
-        v
-backend/config.py
-  - shared model initialization, Qdrant client and global state
-        |
-        +--> backend/intent.py
-        |     query intent detection, programme/year extraction, synonyms and BM25 normalization
-        |
-        +--> backend/authority.py
-        |     authoritative pages, cache, ranking and result pinning
-        |
-        +--> backend/search.py
-        |     hybrid search, reranking, diversity capping and authority injection
-        |
-        v
-backend/rag_chatbot.py
-  - context formatting
-  - Ollama LLM query
-  - Streamlit UI
+```
+backend/                       Python package (all retrieval, ingest, LLM glue)
+  api/                         FastAPI app (main.py, routes.py, schemas.py, auth.py)
+  ingest/                      Indexing pipeline (chunking, PDF, scraping, update)
+  tests/                       pytest test suite
+  tools/                       Maintenance + diagnostic CLIs
+  eval/                        A/B + faithfulness eval framework + datasets
+  docs/                        Architecture.md, EVAL_RESULTS.md, TODO.md
+  data/                        Scraped JSON, downloaded PDFs (gitignored)
+  constants.py                 Single source of truth for tuning parameters
+  search.py                    Hybrid retrieval + CE rerank
+  rag_chatbot.py               LLM glue + legacy Streamlit UI; exports chat_stream
+  bge_client.py                BGE-M3 remote API client + CPU fallback
+  priors.py                    Payload-keyed authority + recency prior
+  intent.py                    Query classification helpers
+  authority.py                 Curated authority chunks
+  config.py                    Env loading + shared model initialisation
+frontend/                      React 19 SPA (Vite, Tailwind, shadcn/ui)
+deploy/                        systemd units, Caddy config, bootstrap scripts
+CLAUDE.md                      Repo conventions + Core rule (no per-URL heuristics)
+README.md                      This file
 ```
 
-## Main Files
+For deep architectural detail see [`backend/docs/Architecture.md`](backend/docs/Architecture.md). For the rolling history of eval runs and decision rationales see [`backend/docs/EVAL_RESULTS.md`](backend/docs/EVAL_RESULTS.md).
 
-### `backend/rag_chatbot.py`
+## Quick start (development)
 
-Streamlit chatbot UI.
-
-- initializes authority cache
-- checks Ollama server availability
-- calls retrieval via `backend/search.py`
-- assembles context and streams LLM response
-
-Run:
+Prerequisites: Python 3.12, Docker, an Ollama server with `qwen3:14b` pulled, and GPU drivers (NVIDIA L4 in the reference deployment; a 4 GB consumer GPU works for everything except the LLM itself).
 
 ```bash
+git clone https://github.com/Miky537/utb-assistant.git
+cd utb-assistant
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Create .env (see deploy/env/ for templates; never commit secrets).
+cp deploy/env/example.env .env       # then edit
+
+# Required external services (one shell each):
+docker compose up -d qdrant                                      # Qdrant on :6333
+.venv/bin/uvicorn backend.archive.deploy_bge_api_server:app \
+    --host 127.0.0.1 --port 8000                                 # BGE-M3 on :8000
+# Ollama is assumed to be running and serving qwen3:14b
+```
+
+Two run modes for the chatbot itself:
+
+```bash
+# Production-aligned: FastAPI + NDJSON streaming on :8080
+.venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8080
+
+# Legacy dev UI: Streamlit on :8501 (the chat_stream entry remains the same)
 streamlit run backend/rag_chatbot.py
 ```
 
-### `backend/ingest/update_pipeline.py`
+For a single-machine reverse-proxy setup with the SPA, see [`deploy/README.md`](deploy/README.md). It documents the Caddy config, systemd units, and secrets layout.
 
-Main ingest pipeline for Qdrant.
+## Indexing
 
-- reads `backend/data/scraped/usable_content.json`
-- loads PDFs from `backend/data/downloaded_pdfs/`
-- supports incremental update and full rebuild
-- automatically includes scraped study programmes from `backend/ingest/scrape_programs.py`
-
-Run:
+The corpus is built once and updated incrementally. From a clean repo with `.env` configured:
 
 ```bash
-python backend/ingest/update_pipeline.py
-python backend/ingest/update_pipeline.py --reset
-python backend/ingest/update_pipeline.py --content backend/data/scraped/usable_content.json --pdfs backend/data/downloaded_pdfs
+# Full reindex (downloads missing PDFs, scrapes WP, embeds, upserts to Qdrant).
+.venv/bin/python backend/ingest/update_pipeline.py --reset
+
+# Incremental: re-runs but skips already-indexed chunks by content hash.
+.venv/bin/python backend/ingest/update_pipeline.py
 ```
 
-### `backend/config.py`
+The pipeline auto-downloads any PDF listed in `backend/data/scraped/pdf_urls.txt` that is missing from `backend/data/downloaded_pdfs/`. To skip the download step on offline machines, add `--no-download-pdfs`.
 
-Shared configuration and startup:
+## Evaluation
 
-- `.env` loading
-- dense model, sparse model and reranker initialization
-- Qdrant connection
-- shared utilities for other modules
+The retrieval pipeline is graded against two datasets (see `backend/eval/`):
 
-### `backend/search.py`
-
-Retrieval layer:
-
-- dense embedding of the query
-- BM25 sparse embedding
-- hybrid Qdrant query
-- cross-encoder reranking
-- result diversity capping and authority page handling
-
-### `backend/intent.py`
-
-Query heuristics and normalization:
-
-- study programme, degree level and year detection
-- LLM-based query expansion
-- BM25 query normalization
-- query type detection (contacts, office hours, schedule, etc.)
-
-### `backend/authority.py`
-
-Authoritative source rules:
-
-- student affairs office pages
-- admissions
-- scholarships
-- study regulations
-- academic calendar
-
-Cache is stored in `.authority_cache.json`.
-
-### `backend/ingest/scrape_programs.py`
-
-Study programme scraper from the UTB website. Called automatically by the pipeline, but can also run standalone:
+- `paraphrases.json` — 44 base questions expanded into **131 Czech variants** (types: `informal`, `short`, `misspelled`, `rephrased`) plus a 26-query English canary set.
+- `synthetic_questions.json` — **168 synthetic recall queries** across 10 content kinds, generated from chunk-source pairs and manually reviewed.
 
 ```bash
-python backend/ingest/scrape_programs.py
-python backend/ingest/scrape_programs.py --json
+# Full A/B: heuristic path vs pure baseline (RRF + CE) on Para CS + EN + Synth.
+.venv/bin/python -u backend/eval/compare_variants.py --log
+
+# Subset:
+.venv/bin/python backend/eval/compare_variants.py --only para --log
+.venv/bin/python backend/eval/compare_variants.py --only synth --log
+
+# Faithfulness (qwen3:14b judges answers against context).
+.venv/bin/python -u backend/eval/run_faithfulness_eval.py
+
+# Unit tests.
+.venv/bin/python -m pytest backend/tests/
 ```
 
-### Refactor Helper Modules (backend/ingest/)
+Every eval run that produces new numbers should append a row to [`backend/docs/EVAL_RESULTS.md`](backend/docs/EVAL_RESULTS.md) following the convention documented there.
 
-Smaller modules that make up the ingest pipeline:
+## Project status
 
-- `backend/ingest/text_utils.py` — text cleaning, chunking, date/calendar parsing, contact parsing, language detection
-- `backend/ingest/pdf_extraction.py` — PDF text/table extraction, formatting, caching
-- `backend/ingest/chunking.py` — document chunk building with metadata
-
-## Tools and Diagnostics
-
-Helper scripts are in `backend/tools/`:
-
-- `backend/tools/download_pdfs.py` — download PDFs from the scraped URL list
-- `backend/tools/clean_pdfs.py` — clean PDF cache files
-- `backend/tools/clean_database.py` — rebuild a clean Qdrant database
-- `backend/tools/diagnose_query.py` — detailed diagnostics for a specific query
-- `backend/tools/json_statistics.py` — statistics on the web content export
-- `backend/tools/test_calendar_parser.py` — quick test of the academic calendar parser
-
-Download PDFs:
-
-```bash
-python backend/tools/download_pdfs.py
-```
-
-## Testing
-
-The repo does not use a standard `pytest` suite as the main entry point. The primary regression check is:
-
-```bash
-python backend/tests/test_retrieval.py
-```
-
-CLI flags:
-
-```bash
-python backend/tests/test_retrieval.py              # default: retrieval + LLM checks + log output
-python backend/tests/test_retrieval.py --no-full    # retrieval only, no LLM validation
-python backend/tests/test_retrieval.py --test SWI   # only tests whose name contains "SWI"
-python backend/tests/test_retrieval.py --no-log     # skip writing to test_logs/
-```
-
-Test run results are saved to `test_logs/`.
-
-## Configuration
-
-### Environment variables
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `QDRANT_DB_PATH` | `qdrant_database` | Local Qdrant storage path |
-| `QDRANT_URL` | unset | Remote Qdrant server URL |
-| `COLLECTION_NAME` | `fai_utb` | Collection name |
-| `EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | Dense embedding model |
-| `SPARSE_MODEL` | `Qdrant/bm25` | Sparse embedding model |
-| `OLLAMA_URL` | `http://10.5.32.17:11434/api/generate` | Ollama endpoint |
-| `OLLAMA_MODEL` | `llama3.1:latest` | LLM model |
-| `TOP_K_RESULTS` | `15` | Final retrieval result count |
-| `MIN_DENSE_SIMILARITY` | `0.42` | Dense similarity threshold |
-| `RERANKER_MODEL` | `jinaai/jina-reranker-v2-base-multilingual` | Cross-encoder reranker |
-| `RERANK_TOP_N` | `40` | Candidates scored by reranker |
-| `MIN_CE_RELEVANCE` | `0.15` | CE score below which the LLM receives a low-confidence warning |
-| `MIN_CE_REJECT` | `0.08` | CE score below which the query is hard-rejected (off-topic) |
-| `EMBEDDING_DEVICE` | auto | Force `cuda` or `cpu` for embeddings |
-| `DENSE_PREFETCH_LIMIT` | `300` | Dense vector prefetch candidate count |
-| `SPARSE_PREFETCH_LIMIT` | `500` | BM25 sparse prefetch candidate count |
-| `RRF_LIMIT_MULTIPLIER` | `8` | RRF fusion limit as multiple of `TOP_K_RESULTS` |
-| `CONTACT_PREFETCH_LIMIT` | `30` | Prefetch limit for contact-specific search |
-| `CONTACT_RESULT_LIMIT` | `5` | Max contact search results |
-| `CALENDAR_SOURCE_CAP` | `5` | Max chunks per source for calendar events |
-| `CE_CONTEXT_MARGIN` | `0.25` | CE score margin from best for context inclusion |
-| `CE_EXTRA_MARGIN` | `0.35` | Wider CE margin for authority-injected docs |
-| `CE_ABS_FLOOR` | `0.20` | Absolute CE score floor (below = pruned) |
-
-### Pipeline arguments
-
-`backend/ingest/update_pipeline.py` supports:
-
-- `--content` — path to `usable_content.json`
-- `--pdfs` — path to the PDF folder
-- `--output` — path to local Qdrant DB
-- `--collection` — collection name
-- `--reset` — delete the collection and rebuild from scratch
-
-## Dependencies
-
-Core install:
-
-```bash
-pip install qdrant-client[fastembed] sentence-transformers requests tqdm pdfplumber beautifulsoup4 nltk
-```
-
-Optional:
-
-```bash
-pip install torch
-pip install simplemma
-```
-
-- `torch` enables CUDA acceleration for embeddings
-- `nltk` enables sentence-aware chunking (Punkt tokenizer for Czech); falls back to word-window splitting if absent
-- `simplemma` enables index-time lemmatization for the `sparse_lemma` BM25 vector; falls back to raw text if absent
-
-A running Ollama server with the model specified in `OLLAMA_MODEL` is required.
-
-## Optional Qdrant via Docker
-
-The repo includes a simple `docker-compose.yml` for Qdrant:
-
-```bash
-docker compose up -d
-```
-
-Then set `QDRANT_URL=http://localhost:6333`.
-
-## Typical Workflow
-
-```bash
-# 1. Optionally start Qdrant
-docker compose up -d
-
-# 2. Download new PDF files
-python backend/tools/download_pdfs.py
-
-# 3. Update / build the index
-python backend/ingest/update_pipeline.py
-
-# 4. Start the chatbot (Streamlit)
-streamlit run backend/rag_chatbot.py
-
-# 5. Verify retrieval
-python backend/tests/test_retrieval.py --no-full
-```
-
-## Project Structure
-
-```text
-AI asistent UTB/
-|-- backend/
-|   |-- rag_chatbot.py                # Streamlit UI + LLM generation (entry)
-|   |-- search.py, intent.py, authority.py, config.py, constants.py, bge_client.py
-|   |-- ingest/                       # doc processing + indexing pipeline
-|   |   |-- text_utils.py, pdf_extraction.py, chunking.py
-|   |   |-- update_pipeline.py
-|   |   `-- scrape_programs.py
-|   |-- tests/
-|   |   `-- test_retrieval.py
-|   |-- tools/                        # maintenance skripty
-|   |-- eval/                         # eval framework + datasety (paraphrases, synthetic, faithfulness)
-|   |-- data/                         # gitignored, velká data
-|   |   |-- downloaded_pdfs/
-|   |   `-- scraped/                  # usable_content.json, pdf_urls.txt
-|   |-- docs/                         # Architecture.md, EVAL_RESULTS.md, IMPROVEMENTS_PLAN.md, TODO.md
-|   `-- archive/                      # revertované experimenty (gitignored)
-|-- frontend/                         # placeholder pro budoucí frontend
-|-- test_logs/                        # audit trail pro EVAL_RESULTS.md (gitignored)
-|-- docker-compose.yml
-|-- .authority_cache.json
-|-- .env
-|-- CLAUDE.md
-`-- README.md
-```
-
-## Notes
-
-- This README describes the current working tree structure, not historical script names.
-- `update_pipeline.py` is still the main ingest script, though most logic has been extracted into smaller modules.
-- The project depends heavily on local data, the Qdrant index, and an available Ollama server.
+- **Primary maintainer:** Miša Kopčil (Master's thesis, FAI UTB).
+- **Production deployment:** single GCP VM with NVIDIA L4. Reverse-proxy + SPA at `http://136.117.177.252:8888/` behind Caddy.
+- **Production retrieval path (since `22dc1a9`):** pure RRF + CE rerank, no query-class heuristics. The heuristic code paths remain in `backend/search.py` for A/B telemetry via `compare_variants.py` but are not on the user-facing path.
+- **License:** TBD (thesis project — contact the maintainer before reuse).
