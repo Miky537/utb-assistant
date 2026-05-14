@@ -81,7 +81,8 @@ def _url_breadcrumb(url: str) -> str:
                       for p in parts)
 
 
-def _build_anchor_sentence(doc: dict, content_kind: str = 'html_table_group') -> str:
+def _build_anchor_sentence(doc: dict, content_kind: str = 'html_table_group',
+                           table_section: str = '') -> str:
     """One natural Czech sentence keying off title + URL breadcrumb.
 
     `content_kind` selects the variant:
@@ -101,6 +102,15 @@ def _build_anchor_sentence(doc: dict, content_kind: str = 'html_table_group') ->
       top-12 for the headline "kdy má otevřeno" bug. The carrying
       signal is topic-word repetition (`otevřeno` + `hodiny` + parent),
       not the FAI/UTB tail.
+
+    * `'html_table_group'` non-hours with `table_section` populated
+      (Sprint 15 Phase 2) — payload-keyed branch that emits
+      "{title} — sekce „{table_section}". Tabulkové údaje…" so the
+      dense embedding reflects sub-section identity (habilitace
+      "Ukončená řízení", SZZ "Odevzdání podkladů…", etc.). Falls back
+      to the descriptive form when `table_section` is empty, preserving
+      the Sprint 8 anchor behavior. Sibling to the Sprint 4 Q-form
+      exception — same content-kind shape, different table flavour.
     """
     title = (doc.get('title') or '').strip()
     url = (doc.get('url') or doc.get('source') or '').strip()
@@ -125,6 +135,13 @@ def _build_anchor_sentence(doc: dict, content_kind: str = 'html_table_group') ->
             f"Kdy má {parent} otevřeno? "
             f"{title} a otevírací doba {parent} "
             f"Fakulty aplikované informatiky UTB ve Zlíně."
+        )
+    section_label = (table_section or '').strip()
+    if section_label:
+        return (
+            f"{title} — sekce „{section_label}“. "
+            f"Tabulkové údaje a přehled „{section_label}“ v rámci {parent} "
+            f"Fakulty aplikované informatiky (FAI) UTB ve Zlíně."
         )
     return (
         f"{title} — {parent}. "
@@ -554,7 +571,9 @@ def _build_document_chunks(doc: dict) -> list[dict]:
                 if row.get('labeled_text') or row.get('text', '')
             )
             # Anchor goes before the table so the embedder sees prose first.
-            anchor = _build_anchor_sentence(doc)
+            # Pass table_section so non-hours canonicals get section-aware anchor
+            # (Sprint 15 Phase 2 — payload-keyed sub-section disambiguation).
+            anchor = _build_anchor_sentence(doc, table_section=table_section)
             group_text = clean_text(
                 '\n\n'.join(part for part in (
                     _build_chunk_prefix(doc, extra_lines),
