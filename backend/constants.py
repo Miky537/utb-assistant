@@ -76,13 +76,6 @@ SLANG_URL_ALIASES = {
     'https://fai.utb.cz/student/statni-zaverecne-zkousky/statni-zaverecne-zkousky-szz/': ['statnice'],
 }
 
-# Token prefix (diacritic-stripped, matches inflected forms via startswith)
-# -> diacritic-bearing word spliced in after it by _expand_truncated_query.
-# Anti-trigger reuses _STUDIJNI_ADJECTIVE_GUARDS (intent.py).
-SHORTHAND_INSERTIONS = {
-    'studijni': 'oddělení',
-}
-
 # BGE-M3 takes raw text with no prefix; kept empty for legacy call sites.
 E5_QUERY_PREFIX      = ""
 E5_PASSAGE_PREFIX    = ""

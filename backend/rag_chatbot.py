@@ -22,14 +22,12 @@ from backend.config import (
 )
 from backend.constants import (
     OLLAMA_NUM_CTX, CHAT_MAX_TOKENS, LLM_TEMPERATURE,
-    SHORTHAND_INSERTIONS,
 )
 
 _logger = logging.getLogger("fai_chat_api.chat")
 
 from backend.intent import (
     _query_asks_subject_list, _query_program, _query_degree_level,
-    _STUDIJNI_ADJECTIVE_GUARDS,
 )
 from backend.config import _normalize_match_text
 from backend.authority import _load_program_names
@@ -479,27 +477,6 @@ _CZECH_QUESTION_WORDS = frozenset({
 })
 
 
-def _expand_truncated_query(query: str) -> tuple[str, bool]:
-    """Splice missing companion noun into shorthand queries; returns (expanded, was_expanded)."""
-    normalized = _normalize_match_text(query)
-    tokens = {t for t in re.split(r'\W+', normalized) if t}
-    for slang_prefix, insertion in SHORTHAND_INSERTIONS.items():
-        if slang_prefix == 'studijni' and (tokens & _STUDIJNI_ADJECTIVE_GUARDS):
-            continue
-        if _normalize_match_text(insertion) in normalized:
-            continue
-        words = query.split()
-        for i, w in enumerate(words):
-            wn = _normalize_match_text(w).rstrip('?.,;:!')
-            if wn.startswith(slang_prefix):
-                words.insert(i + 1, insertion)
-                expanded = ' '.join(words)
-                _logger.info("expand_truncated slang=%r -> %r",
-                             slang_prefix, expanded[:120])
-                return expanded, True
-    return query, False
-
-
 def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> str:
     """Prepend the previous question to short follow-up queries."""
     if not history:
@@ -905,7 +882,6 @@ def chat_stream(user_input: str,
     """Yield ('token', str) / ('sources', docs) / ('rephrasings', list) / ('done', None)."""
     # Trailing "?" flips LLM behaviour at temp=0.1 — strip for stable answers.
     user_input = user_input.rstrip(' \t\n\r?')
-    user_input, _ = _expand_truncated_query(user_input)
     kind, docs, meta = _classify_for_llm(user_input, history, documents)
 
     top_urls = [(d.get('url') or d.get('source', ''))[:80] for d in docs[:5]]
