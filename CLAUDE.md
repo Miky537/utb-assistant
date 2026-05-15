@@ -159,6 +159,12 @@ note if a measurement is later found wrong.
 - Never hardcode config values in multiple files; always import from `backend.constants`
 - Environment variables override `backend/constants.py` defaults (parsed in `backend/config.py`)
 
+## Style conventions
+
+- **Commit messages: short and descriptive.** One-line title; body only when context is genuinely needed (e.g. eval numbers, rationale). Title follows the repo's `prefix: short description` style (`feat`, `fix`, `docs`, `eval`, or `Sprint N — ...`). No multi-paragraph summaries of what the diff already shows.
+- **Code comments: minimal.** Default to no comments. Add one only when the *why* is non-obvious (hidden constraint, surprising invariant, workaround for a specific bug). One short line each — never multi-line blocks or docstring paragraphs.
+- **Function purpose: one-line docstring** describing what the function does, when a docstring is warranted. Skip docstrings for tiny private helpers whose names already say it.
+
 ## Known limitations
 
 Documented exceptions and architectural constraints. Don't try to "fix" these without first reading the linked eval rows — past attempts have regressed.
