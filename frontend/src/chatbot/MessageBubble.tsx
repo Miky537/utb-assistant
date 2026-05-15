@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Bot, ChevronDown, User } from 'lucide-react'
+import { Bot, Check, ChevronDown, Copy, User } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/ui/avatar'
 import { SourceChip } from './SourceChip'
 import { RephrasingChips } from './RephrasingChips'
@@ -17,8 +17,20 @@ interface MessageBubbleProps {
 export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProps) {
   const isUser = message.role === 'user'
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
   const hasSources = !isUser && !!message.sources && message.sources.length > 0
   const hasRephrasings = !isUser && !!message.rephrasings && message.rephrasings.length > 0
+  const canCopy = !isUser && message.content.length > 0
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // navigator.clipboard unavailable (insecure context, old browser) — no-op.
+    }
+  }
 
   return (
     <motion.div
@@ -69,6 +81,18 @@ export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProp
               </div>
             )}
           </div>
+        )}
+
+        {canCopy && (
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground/70 transition-colors hover:text-utb-primary focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40"
+          >
+            {copied ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+            <span>{copied ? 'Zkopírováno' : 'Kopírovat'}</span>
+          </button>
         )}
 
         {hasSources && (
