@@ -931,7 +931,10 @@
     "source_chunk_id": "f2a5a211-1e7a-5e71-adf0-a22a1b5e1cee",
     "source_url": "https://fai.utb.cz/en/research-and-development/habilitations-and-professorial-appointments/appointed-associate-professors-and-professors/",
     "source_title": "Appointed Associate Professors and Professors",
-    "content_kind": "html_table_group"
+    "content_kind": "html_table_group",
+    "acceptable_urls": [
+      "https://fai.utb.cz/veda-a-vyzkum/habilitacni-rizeni-a-rizeni-ke-jmenovani-profesorem/ukoncena-rizeni/"
+    ]
   },
   {
     "id": "syn_c9188785",
@@ -1383,7 +1386,14 @@
     "source_chunk_id": "e408f006-4f86-5d79-b96e-9a555c85d581",
     "source_url": "https://fai.utb.cz/student/statni-zaverecne-zkousky/bakalarske-a-diplomove-prace-bp-dp/postup-pri-tisku-podkladu-pro-bp-dp/",
     "source_title": "Odevzdání podkladů k Oficiálnímu zadání BP/DP",
-    "content_kind": "html_table_group"
+    "content_kind": "html_table_group",
+    "acceptable_urls": [
+      "https://fai.utb.cz/?mdocs-file=12554",
+      "https://fai.utb.cz/?mdocs-file=14746",
+      "https://fai.utb.cz/?mdocs-file=16282",
+      "https://fai.utb.cz/?mdocs-file=17610",
+      "https://fai.utb.cz/?mdocs-file=20298"
+    ]
   },
   {
     "id": "syn_97818d13",
@@ -1392,7 +1402,14 @@
     "source_chunk_id": "e408f006-4f86-5d79-b96e-9a555c85d581",
     "source_url": "https://fai.utb.cz/student/statni-zaverecne-zkousky/bakalarske-a-diplomove-prace-bp-dp/postup-pri-tisku-podkladu-pro-bp-dp/",
     "source_title": "Odevzdání podkladů k Oficiálnímu zadání BP/DP",
-    "content_kind": "html_table_group"
+    "content_kind": "html_table_group",
+    "acceptable_urls": [
+      "https://fai.utb.cz/?mdocs-file=12554",
+      "https://fai.utb.cz/?mdocs-file=14746",
+      "https://fai.utb.cz/?mdocs-file=16282",
+      "https://fai.utb.cz/?mdocs-file=17610",
+      "https://fai.utb.cz/?mdocs-file=20298"
+    ]
   },
   {
     "id": "syn_c83054a3",
@@ -1482,7 +1499,14 @@
     "source_chunk_id": "27a1d76c-acd8-59de-a7c0-f7a8349f814c",
     "source_url": "https://fai.utb.cz/student/statni-zaverecne-zkousky/bakalarske-a-diplomove-prace-bp-dp/terminy-oficialniho-predani-zadani-bp-dp-dle-jednotlivych-oboru/",
     "source_title": "Informace k předávání Oficiálního zadání BP/DP",
-    "content_kind": "html_table_group"
+    "content_kind": "html_table_group",
+    "acceptable_urls": [
+      "https://fai.utb.cz/?mdocs-file=12554",
+      "https://fai.utb.cz/?mdocs-file=14746",
+      "https://fai.utb.cz/?mdocs-file=16282",
+      "https://fai.utb.cz/?mdocs-file=17610",
+      "https://fai.utb.cz/?mdocs-file=20298"
+    ]
   },
   {
     "id": "syn_2000075d",

@@ -26,27 +26,40 @@ _search_module.VERBOSE = False
 SYNTHETIC_FILE = os.path.join(os.path.dirname(__file__), "synthetic_questions.json")
 
 
-def _source_matches(doc: dict, expected_url: str, expected_title: str) -> bool:
-    """Check if a retrieved doc matches the expected source (URL or title substring)."""
+def _url_match(doc_source: str, doc_url: str, candidate: str) -> bool:
+    """True if candidate URL matches either doc field by substring or path-segment."""
+    candidate_lower = candidate.lower()
+    for url_field in (doc_source, doc_url):
+        if candidate_lower in url_field or url_field in candidate_lower:
+            return True
+        exp_path = candidate_lower.rstrip("/").rsplit("/", 2)[-2:]
+        doc_path = url_field.rstrip("/").rsplit("/", 2)[-2:]
+        if exp_path == doc_path and exp_path != [""]:
+            return True
+    return False
+
+
+def _source_matches(
+    doc: dict,
+    expected_url: str,
+    expected_title: str,
+    acceptable_urls: list[str] | None = None,
+) -> bool:
+    """True if `doc` matches the expected source URL, expected title, or any acceptable_url."""
     doc_source = str(doc.get("source", "")).lower()
     doc_url = str(doc.get("url", "")).lower()
     doc_title = str(doc.get("title", "")).lower()
 
-    if expected_url:
-        expected_lower = expected_url.lower()
-        for url_field in (doc_source, doc_url):
-            if expected_lower in url_field or url_field in expected_lower:
-                return True
-            # Fall back to comparing last two path segments.
-            exp_path = expected_lower.rstrip("/").rsplit("/", 2)[-2:]
-            doc_path = url_field.rstrip("/").rsplit("/", 2)[-2:]
-            if exp_path == doc_path and exp_path != [""]:
+    if expected_url and _url_match(doc_source, doc_url, expected_url):
+        return True
+
+    if acceptable_urls:
+        for alt in acceptable_urls:
+            if alt and _url_match(doc_source, doc_url, alt):
                 return True
 
     if expected_title:
-        expected_title_lower = expected_title.lower()
-        # Use first 40 chars as key phrase (titles may be truncated)
-        key = expected_title_lower[:40]
+        key = expected_title.lower()[:40]
         if key in doc_title:
             return True
 
@@ -81,6 +94,7 @@ def main():
         question = entry["question"]
         expected_url = entry.get("source_url", "")
         expected_title = entry.get("source_title", "")
+        acceptable_urls = entry.get("acceptable_urls", []) or []
         content_kind = entry.get("content_kind", "unknown")
 
         if content_kind not in stats:
@@ -92,7 +106,7 @@ def main():
 
         stats[content_kind]["total_time"] += elapsed
 
-        found = any(_source_matches(doc, expected_url, expected_title) for doc in docs)
+        found = any(_source_matches(doc, expected_url, expected_title, acceptable_urls) for doc in docs)
 
         if found:
             stats[content_kind]["pass"] += 1

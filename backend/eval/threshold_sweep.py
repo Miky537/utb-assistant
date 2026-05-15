@@ -94,7 +94,8 @@ def collect(cache_path: str, rebuild: bool) -> dict:
         q = entry["question"]
         docs = search_documents(q)
         found = any(_source_matches(d, entry.get("source_url", ""),
-                                    entry.get("source_title", ""))
+                                    entry.get("source_title", ""),
+                                    entry.get("acceptable_urls", []) or [])
                     for d in docs)
         out["synthetic"].append(_row_from_docs(
             docs, q, found,

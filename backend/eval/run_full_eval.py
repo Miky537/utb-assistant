@@ -239,13 +239,14 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None,
         question = entry["question"]
         expected_url = entry.get("source_url", "")
         expected_title = entry.get("source_title", "")
+        acceptable_urls = entry.get("acceptable_urls", []) or []
         content_kind = entry.get("content_kind", "unknown")
         if content_kind not in stats:
             stats[content_kind] = {"pass": 0, "fail": 0}
         if timings[i] > slowest[0]:
             slowest = (timings[i], question[:60])
         docs = docs_results[i]
-        found = any(_source_matches(doc, expected_url, expected_title) for doc in docs)
+        found = any(_source_matches(doc, expected_url, expected_title, acceptable_urls) for doc in docs)
         per_query.append({
             "question": question,
             "content_kind": content_kind,
