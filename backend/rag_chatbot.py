@@ -33,7 +33,7 @@ from backend.intent import (
 )
 from backend.config import _normalize_match_text
 from backend.authority import _load_program_names
-from backend.search import search_documents_baseline as search_documents
+from backend.search import search_documents
 from backend._timing import emit as _T_emit
 
 

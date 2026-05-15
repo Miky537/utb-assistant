@@ -311,8 +311,8 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
 
     ts_before = time.time()
     rc, output = _run(
-        [sys.executable, "-u", "backend/eval/compare_variants.py", "--log", "--skip-baseline"],
-        env, f"[{model}] Paraphrase + Synthetic (heuristic-only)"
+        [sys.executable, "-u", "backend/eval/compare_variants.py", "--log"],
+        env, f"[{model}] Paraphrase + Synthetic (production retrieval)"
     )
 
     if rc != 0:
@@ -482,7 +482,11 @@ def main():
     os.makedirs(LOG_DIR, exist_ok=True)
 
     t_total = time.time()
-    baseline = run_baseline_once(tunnel_url)
+    # Sprint 16: heuristic vs baseline A/B retired; production retrieval is a
+    # single path now. Para/Synth are LLM-independent (retrieval-only) so the
+    # per-model compare_variants run produces the same retrieval numbers each
+    # time — there's no separate "baseline" run worth caching.
+    baseline: dict = {}
 
     all_results = {}
 

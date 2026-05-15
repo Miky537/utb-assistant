@@ -39,15 +39,6 @@ _CONTENT_KIND_FACTOR = {
     'web_page':         0.6,
 }
 
-# Categories from `_URL_CATEGORY_PATTERNS` in `backend/ingest/text_utils.py`.
-_HIGH_AUTHORITY_CATEGORIES = frozenset({
-    'study_office',
-    'admissions',
-    'faculty_organs',
-    'scholarship',
-    'study_program',
-})
-
 # 1.0 is the multiplicative identity in the log-sum, so an unknown signal
 # contributes zero to the geometric mean.
 _DEFAULT_FACTOR = 1.0
@@ -196,23 +187,14 @@ def _compute_authority_prior(payload: dict, today: datetime.date | None = None) 
 
     if payload.get('is_archive'):
         geom *= _ARCHIVE_PENALTY
-    # Canonical pages in study-office/admissions/scholarship/etc. categories
-    # are the architectural answer to "where does this question belong"; the
-    # geometric-mean factors don't reach 1.0 for them on their own (depth
-    # alone caps url_factor below 1.0). The 1.20 bump gets clipped at the
-    # 1.0 ceiling — the point is to push them up to it, not past it.
-    # post_type='contacts' is included because _POST_TYPE_FACTOR already
-    # treats contacts at 1.0 (same as pages) — contact-page canonicals
-    # like /organy-fakulty/dekan/ should reach the same ceiling.
-    if (payload.get('page_category') in _HIGH_AUTHORITY_CATEGORIES
-            and payload.get('post_type') in {'page', 'contacts'}):
-        geom *= 1.20
 
-    # _news_category_factor is multiplied AFTER the canonical bonus on purpose:
-    # if a curator ever republishes a study-office page under wp_categories
-    # 'Aktuality a akce' (currently disjoint — news lives on post_type='post'
-    # and routes via /aktuality-akce/, not under /studium/...), staleness
-    # should still demote it. The two factors compose: 1.20 × 0.5 = 0.60.
+    # Sprint 16: the per-`page_category` 1.20× canonical bonus was dropped.
+    # With RERANK_TOP_N=80 the CE arbiter already sees and surfaces canonical
+    # pages on lexical + dense match; the bonus was the closest remaining
+    # payload-keyed heuristic in priors.py and conflicted with the Core rule.
+    # If a canonical page stops surfacing for a class of queries, the named
+    # home is `backend/authority.py`, not priors.py.
+
     geom *= _news_category_factor(payload, today)
 
     return max(0.1, min(1.0, geom))

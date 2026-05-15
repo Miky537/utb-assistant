@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """
-Side-by-side comparison of search path variants.
+Eval reporter for the production retrieval path, with an optional A/B against
+an alternative RERANK_TOP_N value.
 
 Usage:
-    python eval/compare_variants.py                  # heuristic vs baseline
-    python eval/compare_variants.py --rewrite        # + baseline with LLM query rewriting
-    python eval/compare_variants.py --only para      # paraphrase only (faster)
-    python eval/compare_variants.py --only synth     # synthetic only
-    python eval/compare_variants.py --verbose        # per-query details
-    python eval/compare_variants.py --log            # save to test_logs/
-    python eval/compare_variants.py --disable h6_auth_studyoffice,h13_auth_calendar
-                                                     # ablate heuristics: heuristic path
-                                                     # runs with these names disabled
+    python eval/compare_variants.py                       # single-path eval
+    python eval/compare_variants.py --rerank-top-n 20     # A/B prod (80) vs N=20
+    python eval/compare_variants.py --only para           # paraphrase only (faster)
+    python eval/compare_variants.py --only synth          # synthetic only
+    python eval/compare_variants.py --verbose             # per-query details
+    python eval/compare_variants.py --log                 # save to test_logs/
+
+Sprint 16: the prior heuristic vs baseline A/B was retired after the
+heuristic path itself was deleted (see EVAL_RESULTS.md Sprint 15 row).
+The remaining A/B handle on the production path is `RERANK_TOP_N` — Sprint
+15 moved it from 20 to 80, and this script now lets us sweep that or any
+future single-knob change without rebuilding the harness.
 """
 import argparse
 import os
@@ -30,16 +34,13 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 
 
 def main():
-    parser = argparse.ArgumentParser(description="A/B comparison: heuristic vs baseline vs rewrite")
+    parser = argparse.ArgumentParser(description="Production retrieval eval with optional RERANK_TOP_N A/B")
     parser.add_argument("--only", choices=["para", "para-cs", "para-en", "synth"],
                         help="Run only one eval type. 'para' = both CS+EN; 'para-cs'/'para-en' = single language")
-    parser.add_argument("--rewrite", action="store_true", help="Also test baseline + LLM query rewriting")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show per-query details")
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
-    parser.add_argument("--disable", default="",
-                        help="Comma-separated heuristic names to disable on the heuristic path (ablation)")
-    parser.add_argument("--skip-baseline", action="store_true",
-                        help="Skip baseline runs (heuristic-only, for multi-model comparison)")
+    parser.add_argument("--rerank-top-n", type=int, default=None,
+                        help="If set, also run a B-path with RERANK_TOP_N=N and compare against production.")
     parser.add_argument(
         "--quick", action="store_true",
         help="Use curated quick-eval subsets from backend/eval/quick/ (~3-5 min).",
@@ -54,8 +55,6 @@ def main():
     )
     args = parser.parse_args()
 
-    disabled = frozenset(n.strip() for n in args.disable.split(",") if n.strip())
-
     run_para_cs = args.only in (None, "para", "para-cs")
     run_para_en = args.only in (None, "para", "para-en")
     run_para = run_para_cs or run_para_en
@@ -68,18 +67,20 @@ def main():
     from backend import search as _search_module
     _search_module.VERBOSE = False
 
-    from backend.search import search_documents, search_documents_baseline
+    from backend.search import search_documents
     from backend.eval.run_full_eval import run_paraphrase_eval, run_synthetic_eval, print_comparison_report
 
-    if args.rewrite:
-        from backend.search import search_documents_rewrite
+    prod_fn = search_documents
+    prod_label = "production"
 
-    if disabled:
-        heuristic_fn = lambda q, n_results=15: search_documents(q, n_results=n_results, disabled=disabled)
-        heuristic_label = f"heuristic[-{','.join(sorted(disabled))}]"
+    ab_enabled = args.rerank_top_n is not None
+    if ab_enabled:
+        ab_n = args.rerank_top_n
+        ab_fn = lambda q, n_results=15: search_documents(q, n_results=n_results, rerank_top_n=ab_n)
+        ab_label = f"rerank_top_n={ab_n}"
     else:
-        heuristic_fn = search_documents
-        heuristic_label = "heuristic"
+        ab_fn = None
+        ab_label = None
 
     full_report = ""
 
@@ -108,37 +109,30 @@ def main():
     if run_para:
         def _run_para_block(path_or_none, lang_label):
             label = f"PARAPHRASE [{lang_label}]"
-            print(f"\n[{heuristic_label}] Running paraphrase evaluation [{lang_label}]...")
+            print(f"\n[{prod_label}] Running paraphrase evaluation [{lang_label}]...")
             t0 = time.time()
-            h = run_paraphrase_eval(verbose=args.verbose, search_fn=heuristic_fn,
+            p = run_paraphrase_eval(verbose=args.verbose, search_fn=prod_fn,
                                     paraphrases_path=path_or_none,
                                     max_workers=args.workers)
-            _stash_per_query(label, "heuristic", h)
+            _stash_per_query(label, prod_label, p)
             print(f"  Done in {time.time()-t0:.0f}s")
             out = ""
-            if args.skip_baseline:
-                h_pct = h.get("pct", 0)
-                print(f"\nCOMPARISON: {label}: {heuristic_label} (heuristic-only)")
-                print(f"{'Overall':<20} {h_pct:>11.1f}%")
-                out += f"\n{label} heuristic-only: {h_pct:.1f}%\n"
+            if not ab_enabled:
+                p_pct = p.get("pct", 0)
+                # COMPARISON: prefix kept so backend/eval/compare_models.py
+                # _parse_compare_output regex matches the single-path output.
+                print(f"\nCOMPARISON: {label}: {prod_label}")
+                print(f"{'Overall':<20} {p_pct:>11.1f}%")
+                out += f"\nCOMPARISON: {label}: {prod_label}\nOverall                    {p_pct:.1f}%\n"
             else:
-                print(f"\n[baseline] Running paraphrase evaluation [{lang_label}]...")
+                print(f"\n[{ab_label}] Running paraphrase evaluation [{lang_label}]...")
                 t0 = time.time()
-                b = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline,
+                b = run_paraphrase_eval(verbose=args.verbose, search_fn=ab_fn,
                                         paraphrases_path=path_or_none,
                                         max_workers=args.workers)
-                _stash_per_query(label, "baseline", b)
+                _stash_per_query(label, ab_label, b)
                 print(f"  Done in {time.time()-t0:.0f}s")
-                out += print_comparison_report(h, b, f"{label}: {heuristic_label} vs baseline")
-                if args.rewrite:
-                    print(f"\n[rewrite] Running paraphrase evaluation [{lang_label}]...")
-                    t0 = time.time()
-                    r = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_rewrite,
-                                            paraphrases_path=path_or_none,
-                                            max_workers=args.workers)
-                    print(f"  Done in {time.time()-t0:.0f}s")
-                    out += "\n" + print_comparison_report(b, r, f"{label}: baseline vs rewrite")
-                    out += "\n" + print_comparison_report(h, r, f"{label}: heuristic vs rewrite")
+                out += print_comparison_report(p, b, f"{label}: {prod_label} vs {ab_label}")
             return out
 
         if run_para_cs:
@@ -147,40 +141,31 @@ def main():
             full_report += _run_para_block(en_para_path, "EN")
 
     if run_synth:
-        print(f"\n[{heuristic_label}] Running synthetic recall evaluation...")
+        print(f"\n[{prod_label}] Running synthetic recall evaluation...")
         t0 = time.time()
-        h_synth = run_synthetic_eval(verbose=args.verbose, search_fn=heuristic_fn,
+        p_synth = run_synthetic_eval(verbose=args.verbose, search_fn=prod_fn,
                                      synthetic_path=synth_path,
                                      max_workers=args.workers)
-        _stash_per_query("SYNTHETIC", "heuristic", h_synth)
+        _stash_per_query("SYNTHETIC", prod_label, p_synth)
         print(f"  Done in {time.time()-t0:.0f}s")
 
-        if args.skip_baseline:
-            h_pct = h_synth.get("pct", 0)
-            print(f"\nCOMPARISON: SYNTHETIC: {heuristic_label} (heuristic-only)")
-            print(f"{'Overall':<20} {h_pct:>11.1f}%")
-            full_report += f"\nSYNTHETIC heuristic-only: {h_pct:.1f}%\n"
+        if not ab_enabled:
+            p_pct = p_synth.get("pct", 0)
+            # COMPARISON: prefix kept so backend/eval/compare_models.py
+            # _parse_compare_output regex matches the single-path output.
+            print(f"\nCOMPARISON: SYNTHETIC: {prod_label}")
+            print(f"{'Overall':<20} {p_pct:>11.1f}%")
+            full_report += f"\nCOMPARISON: SYNTHETIC: {prod_label}\nOverall                    {p_pct:.1f}%\n"
         else:
-            print("\n[baseline] Running synthetic recall evaluation...")
+            print(f"\n[{ab_label}] Running synthetic recall evaluation...")
             t0 = time.time()
-            b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline,
+            b_synth = run_synthetic_eval(verbose=args.verbose, search_fn=ab_fn,
                                          synthetic_path=synth_path,
                                          max_workers=args.workers)
-            _stash_per_query("SYNTHETIC", "baseline", b_synth)
+            _stash_per_query("SYNTHETIC", ab_label, b_synth)
             print(f"  Done in {time.time()-t0:.0f}s")
 
-            full_report += "\n" + print_comparison_report(h_synth, b_synth, f"SYNTHETIC: {heuristic_label} vs baseline")
-
-            if args.rewrite:
-                print("\n[rewrite] Running synthetic recall evaluation...")
-                t0 = time.time()
-                r_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_rewrite,
-                                             synthetic_path=synth_path,
-                                             max_workers=args.workers)
-                print(f"  Done in {time.time()-t0:.0f}s")
-
-                full_report += "\n" + print_comparison_report(b_synth, r_synth, "SYNTHETIC: baseline vs rewrite")
-                full_report += "\n" + print_comparison_report(h_synth, r_synth, "SYNTHETIC: heuristic vs rewrite")
+            full_report += "\n" + print_comparison_report(p_synth, b_synth, f"SYNTHETIC: {prod_label} vs {ab_label}")
 
     if args.per_query_out and per_query_out:
         import json as _json
@@ -191,9 +176,8 @@ def main():
     if args.log and full_report:
         os.makedirs(LOG_DIR, exist_ok=True)
         ts = time.strftime("%d-%m-%Y-%H-%M-%S")
-        if disabled:
-            tag = "-".join(sorted(disabled))[:80]
-            log_path = os.path.join(LOG_DIR, f"compare_ablate_{tag}_{ts}.log")
+        if ab_enabled:
+            log_path = os.path.join(LOG_DIR, f"compare_rerank_{args.rerank_top_n}_{ts}.log")
         elif run_para_en:
             log_path = os.path.join(LOG_DIR, f"compare_with_en_{ts}.log")
         else:

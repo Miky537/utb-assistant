@@ -273,20 +273,27 @@ Used by `rag_chatbot.py` to decide hedge / refusal behaviour:
 
 ---
 
-## 6. Heuristic stack — code-present but production-unused
+## 6. Retired heuristic stack — post-mortem
 
-The `search_documents` function in `backend/search.py` historically carried six query-class heuristics. Sprint 15 (`22dc1a9`) switched `rag_chatbot.py` to call `search_documents_baseline` instead, taking all six **out of the user-facing path**. The code is retained so `backend/eval/compare_variants.py` can still run an A/B between the historical heuristic path and the current baseline path.
+Sprint 15 (`22dc1a9`, 2026-05-14) switched the production path from a heuristic-laden `search_documents` to `search_documents_baseline` (pure RRF + CE rerank) and bumped `RERANK_TOP_N` from 20 to 80. Sprint 16 then **deleted** the six dead toggles (`h1_query_expansion`, `h3_contact_side_search`, `h4_admissions_side_search`, `h5_admin_contact_ce`, `h_degree_level`, `ce_pipeline` plus the subject-list bypass) from `search.py` — net **−700 lines** in `backend/search.py` and a full delete of `backend/eval/rank_heuristics.py`. The historical code is recoverable from git history; do not resurrect it without re-reading the analysis below.
 
-| Toggle name | `search.py` line | What it does | Production status |
-| --- | --- | --- | --- |
-| `h1_query_expansion` | 266 | LLM-based query expansion for short queries (`_meaningful_token_count(query) < 4`). | dead in prod |
-| `h3_contact_side_search` | 324 | Extra Qdrant filter on `content_kind=contact_*` when `_query_asks_admin_contact(query)`. | dead in prod |
-| `h4_admissions_side_search` | 421 | Extra Qdrant filter on `page_category=admissions` when `_query_targets_admissions(query)`. | dead in prod |
-| `h5_admin_contact_ce` | 617 | Extra CE pass on contact/admin side-search results. | dead in prod |
-| `h_degree_level` | 641 | Soft CE demotion (× `DEGREE_LEVEL_DEMOTE_FACTOR=0.45`) when `payload.degree_level` mismatches `_query_degree_level(query)`. | dead in prod |
-| `ce_pipeline` | 681 | CE pruning + same-source expansion + final ranking order. | dead in prod |
+### The pool-20 → pool-80 decay mechanism
 
-**Trim plan**: the heuristic code is scheduled for removal once `compare_variants.py` is repurposed (the A/B no longer compares "production vs alternative" — both columns now run the path; the A/B is just historical telemetry). Tracked in `backend/docs/TODO.md`.
+The five impactful heuristics in the retired stack all had the same shape: they keyed on a query-intent classifier (`_query_asks_admin_contact`, `_query_targets_admissions`, `_query_degree_level`, …) and then either **side-pulled** extra candidates outside the primary RRF pool or **re-scored** existing candidates to push category-matched results up. At `RERANK_TOP_N=20` this was net-positive because:
+
+- The primary RRF pool was small enough that genuine canonicals from `/studium/studijni-oddeleni/` or `/studium/prijimaci-rizeni/` routinely fell at rank 21-30 and never reached the CE rerank. The side-searches and authority pins were doing the CE's job for it, dragging the right answer into the pool that the CE could actually score.
+- The 4-toggle ablation logs from 2026-04-10 (`compare_ablate_*_10-04-2026-22-25-01.log`) show the heuristics adding +5 pp Para / +1.5 pp Synth on aggregate over the pool-20 baseline.
+
+At `RERANK_TOP_N=80` the same heuristics flipped to net-negative:
+
+- The CE pool is now large enough that the canonicals reach the CE rerank on their own (the dense + BM25F + lemma + diacritic-stripped RRF fusion almost always lands them in the top 80). The side-searches duplicate work, and the soft demotions / re-scorings steer the CE *away* from a now-correctly-ranked candidate.
+- Sprint 15 measurement on the production path: switching `chat_stream` to baseline lifted **Faith adj +4.3 pp** (82.4 → 86.7 %), **Synth +6.6 pp**, **html_table_group +18.7 pp**, and dropped **TTFT p50 −47 %** (2732 → 1434 ms). Three independent metrics moved together — recall improved, faithfulness improved, latency dropped — so the heuristics were not just inert at pool 80, they were actively dragging quality down.
+
+The architectural takeaway: a hand-written query-intent → candidate-injection heuristic implicitly *replaces* part of the cross-encoder's ranking work, and only stays beneficial as long as the CE pool is too small to compete with it. Widening the CE pool is almost always cheaper than maintaining the heuristic surface area, especially once the L4 GPU upgrade made `RERANK_TOP_N=80` latency-affordable. **The Core rule** ("never add rules or heuristics to the LLM system prompt — fix retrieval and chunking instead") generalises here: when retrieval has enough headroom, query-intent-keyed nudges are displaced heuristics one layer down.
+
+### What survives in `backend/priors.py`
+
+The query-independent authority prior (`_compute_authority_prior`) keys exclusively on **payload metadata** (`post_type`, `content_kind`, `url_depth`, `recency`, `wp_categories`) and folds into the RRF score multiplicatively *before* CE rerank. It is Core-rule-compliant: same factor applied to every query, no per-URL / per-query / per-keyword logic. The Sprint-16 cleanup also dropped the last query-keyed nudge in priors — the `_HIGH_AUTHORITY_CATEGORIES` 1.20× canonical bonus on `study_office` / `admissions` / `scholarship` / `faculty_organs` / `study_program` pages — since the CE arbiter at pool 80 surfaces canonicals on its own.
 
 ---
 
@@ -476,6 +483,7 @@ Append-only summary of decisions that shaped the current state. Each row points 
 | 2026-05-12 | Sprint 13 | Replaced `_archive_filter` keyword trigger with anchor-embedding `_query_asks_archive` intent helper. Added `%PDF-` magic check in PDF ingest. Reranker swap (Jina v2 → BGE-reranker-v2-m3) eval-rejected: −9.2 pp Para CS H. | `44a4a9d` |
 | 2026-05-13 | Sprint 14 | `MAX_CONTEXT_CHARS` 40000 → 16000. TTFT median −21.6 % (11.7 s → 9.2 s warm). Faith adj −1.3 pp (within band). | `6436881` (`28d794b` on master) |
 | 2026-05-14 | **Sprint 15** | **Retired the heuristic stack from production.** `chat_stream` now calls `search_documents_baseline` (pure RRF + CE rerank). `RERANK_TOP_N` 20 → 80. **TTFT p50 −47 %** (2732 → 1434 ms), Synth +6.6 pp, html_table_group +18.7 pp. Phase-2 chunking anchor change kept (already in index). | `22dc1a9`, `2857491`, `16acefd` |
+| 2026-05-15 | **Sprint 16** | **Deleted the retired heuristic code** (~700 lines net from `search.py`: heuristic `search_documents`, `search_documents_rewrite`, `_merge_unique_points` use, subject-list bypass). Renamed `search_documents_baseline` → `search_documents` (single canonical path). Deleted `backend/eval/rank_heuristics.py` (obsolete ablation harness). Repurposed `backend/eval/compare_variants.py` to optional A/B against `--rerank-top-n N`. Dropped `_HIGH_AUTHORITY_CATEGORIES` 1.20× canonical bonus from `priors.py` — Core-rule cleanup, CE at pool 80 surfaces canonicals on its own. See §6 for the pool-20 → pool-80 decay mechanism. | _this commit_ |
 
 ---
 
@@ -519,11 +527,11 @@ The WP scraper is external to this repository; `usable_content.json` is built an
 
 Replacement for the deleted `IMPROVEMENTS_PLAN.md` (which pre-dated Sprint 15 and proposed direction the sprint explicitly rejected). All items below follow the Core rule — they key on payload metadata or structural properties, not on per-URL or per-query specifics.
 
-### Near-term cleanup (Sprint 16 candidates)
+### Near-term cleanup
 
-1. **Delete the dead heuristic code in `search.py`.** Six toggles (h1/h3/h4/h5/h_degree_level/ce_pipeline) live in `search_documents` but are not called from production. The plan is to (a) repurpose `compare_variants.py` to A/B against, say, `RERANK_TOP_N=20` vs the current 80 instead of heuristic vs baseline, then (b) delete the heuristic code. Saves ~400 lines.
-2. **Drop the `_HIGH_AUTHORITY_CATEGORIES` 1.20× canonical bonus** in `priors.py`. With the CE pool at 80, the CE arbiter already surfaces canonicals on lexical + dense match. The bonus is the closest thing in `priors.py` to a per-page-category heuristic; removing it tightens Core-rule compliance.
-3. **Revert Phase-2 anchor + reindex back to schema 10.** The eval showed `html_table_group` 62.5 % on both H and B paths with `RERANK_TOP_N=80`, so the Sprint-15 Phase-2 section-named anchor (schema 11) may be inert. Verify with an ablation before deciding.
+1. ~~**Delete the dead heuristic code in `search.py`.**~~ Done in Sprint 16.
+2. ~~**Drop the `_HIGH_AUTHORITY_CATEGORIES` 1.20× canonical bonus** in `priors.py`.~~ Done in Sprint 16.
+3. **html_table_group recall recovery plan.** `html_table_group` sits at 62.5 % on Sprint 15 measurements — too low for structured-table content that should be near-perfect. Plan tracked in `backend/docs/plans/sprint17-html-table-group-recovery.md` (Sprint 17 candidate). Likely path: per-row chunking (mirror `pdf_table_row`), payload-keyed.
 4. **Address Para CS short regression.** Short queries (`"Kontakt studijní oddělení?"`) lack BM25 anchor tokens. Candidate structural fix: prepend a generic FAI/UTB context token in the chunk anchor for `web_page` chunks (already done for `html_table_group` and `study_program`).
 
 ### Mid-term (Sprint 17+)

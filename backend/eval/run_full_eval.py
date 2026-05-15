@@ -438,8 +438,12 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
 # CLI
 # ---------------------------------------------------------------------------
 
-def print_comparison_report(heuristic: dict, baseline: dict, label: str) -> str:
-    """Print side-by-side comparison of heuristic vs baseline. Returns report string."""
+def print_comparison_report(a: dict, b: dict, label: str) -> str:
+    """Print side-by-side A/B comparison. Returns report string.
+
+    `a` is the reference (e.g. production), `b` is the variant. Deltas are
+    expressed as `b − a` so a positive delta means the variant improved.
+    """
     lines = []
 
     def p(text=""):
@@ -450,45 +454,41 @@ def print_comparison_report(heuristic: dict, baseline: dict, label: str) -> str:
     p(f"COMPARISON: {label}  {time.strftime('%d-%m-%Y %H:%M:%S')}")
     p(f"{'='*70}")
 
-    h_pct = heuristic.get("pct", 0)
-    b_pct = baseline.get("pct", 0)
-    delta = b_pct - h_pct
-    # What fraction of the gap baseline→100% do heuristics close?
-    dep = (h_pct - b_pct) / (100 - b_pct) * 100 if b_pct < 100 else 0
+    a_pct = a.get("pct", 0)
+    b_pct = b.get("pct", 0)
+    delta = b_pct - a_pct
 
-    p(f"\n{'Metric':<20} {'Heuristic':>12} {'Baseline':>12} {'Delta':>10}")
+    p(f"\n{'Metric':<20} {'A (ref)':>12} {'B (variant)':>12} {'Delta':>10}")
     p("-" * 58)
-    p(f"{'Overall':<20} {h_pct:>11.1f}% {b_pct:>11.1f}% {delta:>+9.1f}%")
-    p(f"{'Pass count':<20} {heuristic.get('passed',0):>12} {baseline.get('passed',0):>12}")
-    p(f"{'Total':<20} {heuristic.get('total',0):>12} {baseline.get('total',0):>12}")
-    p("-" * 58)
-    p(f"Heuristic dependency: {dep:.1f}%")
+    p(f"{'Overall':<20} {a_pct:>11.1f}% {b_pct:>11.1f}% {delta:>+9.1f}%")
+    p(f"{'Pass count':<20} {a.get('passed',0):>12} {b.get('passed',0):>12}")
+    p(f"{'Total':<20} {a.get('total',0):>12} {b.get('total',0):>12}")
 
     # Per-type/kind breakdown
-    h_breakdown = heuristic.get("by_type") or heuristic.get("by_kind") or {}
-    b_breakdown = baseline.get("by_type") or baseline.get("by_kind") or {}
-    all_keys = sorted(set(list(h_breakdown.keys()) + list(b_breakdown.keys())))
+    a_breakdown = a.get("by_type") or a.get("by_kind") or {}
+    b_breakdown = b.get("by_type") or b.get("by_kind") or {}
+    all_keys = sorted(set(list(a_breakdown.keys()) + list(b_breakdown.keys())))
 
     if all_keys:
-        p(f"\n{'Category':<25} {'Heur%':>8} {'Base%':>8} {'Delta':>8}")
+        p(f"\n{'Category':<25} {'A%':>8} {'B%':>8} {'Delta':>8}")
         p("-" * 52)
         for key in all_keys:
-            hs = h_breakdown.get(key, {})
-            bs = b_breakdown.get(key, {})
-            h_total = hs.get("pass", 0) + hs.get("fail", 0)
-            b_total = bs.get("pass", 0) + bs.get("fail", 0)
-            h_p = 100 * hs.get("pass", 0) / h_total if h_total else 0
-            b_p = 100 * bs.get("pass", 0) / b_total if b_total else 0
-            d = b_p - h_p
-            p(f"{key:<25} {h_p:>7.1f}% {b_p:>7.1f}% {d:>+7.1f}%")
+            asd = a_breakdown.get(key, {})
+            bsd = b_breakdown.get(key, {})
+            a_total = asd.get("pass", 0) + asd.get("fail", 0)
+            b_total = bsd.get("pass", 0) + bsd.get("fail", 0)
+            a_p = 100 * asd.get("pass", 0) / a_total if a_total else 0
+            b_p = 100 * bsd.get("pass", 0) / b_total if b_total else 0
+            d = b_p - a_p
+            p(f"{key:<25} {a_p:>7.1f}% {b_p:>7.1f}% {d:>+7.1f}%")
 
-    # Queries the heuristic path passes but baseline fails.
-    h_fail_set = {f.get("query", f.get("question", "")) for f in heuristic.get("failures", [])}
-    b_fail_set = {f.get("query", f.get("question", "")) for f in baseline.get("failures", [])}
-    baseline_only_fails = b_fail_set - h_fail_set
-    if baseline_only_fails:
-        p(f"\n--- Baseline-only failures (sample, max 15) ---")
-        for q in sorted(baseline_only_fails)[:15]:
+    # Queries A passes but B fails (regressions introduced by the variant).
+    a_fail_set = {f.get("query", f.get("question", "")) for f in a.get("failures", [])}
+    b_fail_set = {f.get("query", f.get("question", "")) for f in b.get("failures", [])}
+    b_only_fails = b_fail_set - a_fail_set
+    if b_only_fails:
+        p(f"\n--- Variant-only failures (sample, max 15) ---")
+        for q in sorted(b_only_fails)[:15]:
             p(f"  {q}")
 
     p(f"\n{'='*70}")
@@ -501,8 +501,6 @@ def main():
                         help="Run only one eval type")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show per-query details")
     parser.add_argument("--log", action="store_true", help="Write report to test_logs/")
-    parser.add_argument("--baseline", action="store_true",
-                        help="Run both heuristic and baseline paths, show comparison")
     args = parser.parse_args()
 
     run_para = args.only in (None, "para")
@@ -543,39 +541,12 @@ def main():
 
     report = print_report(para_results, synth_results, faith_results, verbose=args.verbose)
 
-    # ── Baseline comparison ───────────────────────────────────────────────
-    baseline_report = ""
-    if args.baseline:
-        from backend.search import search_documents_baseline
-
-        baseline_para = None
-        baseline_synth = None
-
-        if run_para:
-            print("\n[baseline] Running paraphrase evaluation...", flush=True)
-            t0 = time.time()
-            baseline_para = run_paraphrase_eval(verbose=args.verbose, search_fn=search_documents_baseline)
-            print(f"  Done in {time.time()-t0:.0f}s", flush=True)
-
-        if run_synth:
-            print("\n[baseline] Running synthetic recall evaluation...", flush=True)
-            t0 = time.time()
-            baseline_synth = run_synthetic_eval(verbose=args.verbose, search_fn=search_documents_baseline)
-            print(f"  Done in {time.time()-t0:.0f}s", flush=True)
-
-        if para_results and baseline_para:
-            baseline_report += print_comparison_report(para_results, baseline_para, "PARAPHRASE")
-        if synth_results and baseline_synth:
-            baseline_report += "\n" + print_comparison_report(synth_results, baseline_synth, "SYNTHETIC RECALL")
-
     if args.log:
         os.makedirs(LOG_DIR, exist_ok=True)
         ts = time.strftime("%d-%m-%Y-%H-%M-%S")
         log_path = os.path.join(LOG_DIR, f"full_eval_{ts}.log")
         with open(log_path, "w", encoding="utf-8") as f:
             f.write(report)
-            if baseline_report:
-                f.write("\n\n" + baseline_report)
         print(f"\nLog saved to {log_path}")
 
 
