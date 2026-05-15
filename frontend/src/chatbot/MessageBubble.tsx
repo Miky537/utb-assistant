@@ -37,7 +37,7 @@ export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProp
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
-      className={cn('flex w-full gap-2.5', isUser ? 'flex-row-reverse' : 'flex-row')}
+      className={cn('group flex w-full gap-2.5', isUser ? 'flex-row-reverse' : 'flex-row')}
     >
       <Avatar
         className={cn(
@@ -88,10 +88,10 @@ export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProp
             type="button"
             onClick={handleCopy}
             aria-label={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground/70 transition-colors hover:text-utb-primary focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40"
+            title={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
+            className="-mt-0.5 self-end rounded-md p-1 text-muted-foreground/70 opacity-0 transition-opacity hover:text-utb-primary focus-visible:opacity-100 focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40 group-hover:opacity-100 [@media(hover:none)]:opacity-60"
           >
-            {copied ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
-            <span>{copied ? 'Zkopírováno' : 'Kopírovat'}</span>
+            {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         )}
 
