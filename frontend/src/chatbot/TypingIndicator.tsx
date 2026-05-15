@@ -9,7 +9,7 @@ export function TypingIndicator() {
   useEffect(() => {
     const id = setInterval(() => {
       setStage((s) => (s + 1) % STAGES.length)
-    }, 1400)
+    }, 2800)
     return () => clearInterval(id)
   }, [])
 
