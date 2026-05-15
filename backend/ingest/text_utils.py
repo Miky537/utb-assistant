@@ -310,13 +310,24 @@ def parse_contact_group_cards(text: str) -> list[str]:
 
 
 # Find the most recent academic year string (e.g. "2025/2026") in the texts.
+_ACADEMIC_YEAR_RE = re.compile(r'(20\d{2})\s*[/\-]\s*(20\d{2}|\d{2})\b')
+
+
 def _extract_academic_year(*texts: str) -> str:
+    """Extract the latest academic-year label of the form `YYYY/YYYY` or `YYYY/YY`.
+
+    Returns the canonical full form (e.g. `"2021/2022"`) and rejects non-consecutive
+    pairs so spurious patterns like `"2019 - 31"` don't match.
+    """
     best_label = ""
     best_start = 0
     for text in texts:
-        for label, start, end in re.findall(r'((20\d{2})\s*[/\-]\s*(20\d{2}))', text or ""):
-            start_year = int(start)
-            end_year = int(end)
+        if not text:
+            continue
+        for match in _ACADEMIC_YEAR_RE.finditer(text):
+            start_year = int(match.group(1))
+            end_raw = match.group(2)
+            end_year = int(end_raw) if len(end_raw) == 4 else 2000 + int(end_raw)
             if end_year != start_year + 1:
                 continue
             if start_year > best_start:
