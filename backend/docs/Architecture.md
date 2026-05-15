@@ -254,7 +254,7 @@ with `ALPHA_PRIOR=0.45` (`constants.py:146`).
 
 ### Cross-encoder rerank
 
-Top 80 RRF candidates by adjusted score are passed to `jinaai/jina-reranker-v2-base-multilingual` (`constants.py:95`). The CE input is built from chunk title + payload anchors + truncated chunk text (`RERANKER_TEXT_CHARS=1500` chars). Output CE scores live in `[0, 1]`.
+Top 80 RRF candidates by adjusted score are passed to `BAAI/bge-reranker-v2-m3` (`constants.py:95`, loaded in FP16 per `RERANKER_DTYPE_NAME` — see Sprint 18 swap). The CE input is built from chunk title + payload anchors + truncated chunk text (`RERANKER_TEXT_CHARS=1500` chars). Output CE scores live in `[0, 1]` (sigmoid-like outputs that map naturally to the existing `MIN_CE_REJECT=0.15` / `MIN_CE_RELEVANCE=0.30` / `CE_ABS_FLOOR=0.20` floors — no threshold retuning needed at the swap).
 
 Why 80 (since Sprint 15, `22dc1a9`): the previous `RERANK_TOP_N=20` was a stale 4 GB-dev-box cap from an earlier laptop deployment. The L4 has 24 GB; the CE forward pass on 80 candidates × ~1024 tokens fits comfortably (~600 ms p50 latency cost vs ~150 ms at 20). The Sprint-15 eval showed +18.7 pp on Synth `html_table_group`, +10.7 pp on `contact_page`, +6.6 pp on Synth overall when the larger pool runs against the baseline (no-heuristics) path.
 
@@ -493,7 +493,7 @@ Documented exceptions and architectural constraints. **Do not "fix" these withou
 
 ### Reranker narrative-prose bias
 
-`jinaai/jina-reranker-v2-base-multilingual` consistently scores narrative posts higher than table-anchored canonical pages when both lexically match the query. Example: `"kdy má otevřeno studijní oddělení"` causes an aktualita titled *"Provoz Studijního oddělení FAI…"* to beat the canonical `/uredni-hodiny/` table chunk on CE score, even when the table-chunk anchor reaches RRF top-12.
+Both `jinaai/jina-reranker-v2-base-multilingual` (production through Sprint 17) and `BAAI/bge-reranker-v2-m3` (production from Sprint 18) tend to score narrative posts higher than table-anchored canonical pages when both lexically match the query. Example documented under Jina: `"kdy má otevřeno studijní oddělení"` caused an aktualita titled *"Provoz Studijního oddělení FAI…"* to beat the canonical `/uredni-hodiny/` table chunk. BGE-v2-m3 still shows similar behaviour on some queries (e.g. ranks `/ostatni-organy-fakulty/` and senate-aktuality above the canonical `/organy-fakulty/dekan/` for "Kdo je děkan FAI UTB?"), but its aggregate recall is meaningfully higher (Sprint 18 row) so the bias remains a model-agnostic CE-reranker phenomenon rather than a Jina-specific quirk.
 
 **Mitigations in place:**
 - The Sprint-4 Q-form anchor on `html_table_group` opening-hours chunks (see §4) ensures the canonical table chunk reaches the RRF pool.

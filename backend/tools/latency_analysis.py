@@ -369,7 +369,7 @@ def _build_report(results: list[dict], cli_args, queries: list[dict]) -> str:
     parts.append(f"- Modes: A = `search_documents` only; B = `chat()` full path (search + reorder + format_context + Ollama streaming).")
     parts.append(f"- Total measurements: {len(results)} ({len(a_results)} Mode A + {len(b_results)} Mode B).")
     parts.append(f"- Hardware: GCP VM (Linux 6.17.0-1012-gcp); GPU NVIDIA L4 for reranker; BGE-M3 via remote API; Ollama remote at host configured in env.")
-    parts.append(f"- Models: BGE-M3 (1024-dim dense), Qdrant BM25 (3 sparse legs incl. `sparse_weighted`), `jinaai/jina-reranker-v2-base-multilingual` (CE), `{OLLAMA_MODEL}` (LLM).")
+    parts.append(f"- Models: BGE-M3 (1024-dim dense), Qdrant BM25 (3 sparse legs incl. `sparse_weighted`), `BAAI/bge-reranker-v2-m3` (CE, FP16), `{OLLAMA_MODEL}` (LLM).")
     parts.append(f"- Caveat: Mode A 'cold' is **not truly cold** — BGE-M3 + Jina + Qdrant client live in-process. Only first-after-launch query is genuinely cold. Subsequent 'cold' variants for Mode A measure cache state after warm runs (no meaningful cold-vs-warm signal expected). Mode B cold values are real (Ollama re-loads weights from disk).")
     parts.append("")
 

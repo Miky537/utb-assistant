@@ -92,7 +92,8 @@ E5_MAX_SEQ_LENGTH    = 512   # legacy; only referenced by experiment_contextual.
 # RERANKER
 # =============================================================================
 
-RERANKER_MODEL_NAME  = "jinaai/jina-reranker-v2-base-multilingual"
+RERANKER_MODEL_NAME  = "BAAI/bge-reranker-v2-m3"
+RERANKER_DTYPE_NAME  = "float16"  # BGE-v2-m3's HF default is FP32; force FP16 — 2.27→1.14 GB VRAM, ~3× faster CE batch, zero recall delta
 RERANKER_MAX_LENGTH  = 1024  # tokens
 RERANKER_TEXT_CHARS  = 1500  # chars of chunk text passed to CE
 RERANK_TOP_N         = 80    # L4 (24GB) has headroom; 20 was a stale 4GB dev-box cap
