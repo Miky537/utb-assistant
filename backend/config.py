@@ -52,6 +52,7 @@ from backend.constants import (
     COLLECTION_NAME      as _DEF_COLLECTION,
     SPARSE_MODEL_NAME    as _DEF_SPARSE,
     RERANKER_MODEL_NAME  as _DEF_RERANKER,
+    RERANKER_DTYPE_NAME  as _DEF_RERANKER_DTYPE,
     RERANKER_MAX_LENGTH,
     RERANKER_TEXT_CHARS,
     OLLAMA_DEFAULT_URL,
@@ -232,12 +233,13 @@ print("🔄 Načítám cross-encoder reranker...")
 try:
     from sentence_transformers import CrossEncoder as _CrossEncoder
     _reranker_path = _resolve_hf_snapshot(RERANKER_MODEL)
+    _reranker_dtype = os.getenv("RERANKER_DTYPE", _DEF_RERANKER_DTYPE)
     reranker = _CrossEncoder(
         _reranker_path,
         device=EMBEDDING_DEVICE,
         max_length=RERANKER_MAX_LENGTH,
         trust_remote_code=True,
-        model_kwargs={"dtype": "auto"},
+        model_kwargs={"dtype": _reranker_dtype},
         tokenizer_kwargs={"fix_mistral_regex": True},
     )
     _RERANKER_AVAILABLE = True

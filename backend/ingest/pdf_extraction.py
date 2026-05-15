@@ -13,6 +13,10 @@ from backend.ingest.text_utils import (
     _parse_calendar_events, _derive_degree_level,
 )
 
+# Spatial clustering thresholds for calendar PDF row extraction.
+_CAL_ROW_Y_TOL = 3       # pt — words within 3pt vertically belong to the same row
+_CAL_ROW_COL_GAP = 20    # pt — horizontal gap that separates date column from description column
+
 try:
     import pdfplumber
     HAS_PDFPLUMBER = True
@@ -536,7 +540,8 @@ def _process_one_pdf(args: tuple) -> list[dict]:
                 doc['academic_year']       = page1_year
                 doc['academic_year_start'] = page1_year_start
 
-    # Calendar PDFs are merged into one document.
+    # Calendar PDFs: route through structural per-row clustering when possible;
+    # fall back to merge-to-prose only if clustering yields too few rows.
     if docs and _is_calendar_pdf(docs[0].get('title', '')):
         merged_text = '\n'.join(d.get('text', '') for d in docs)
         merged = docs[0].copy()
@@ -545,9 +550,79 @@ def _process_one_pdf(args: tuple) -> list[dict]:
         merged['tables'] = []
         merged['is_calendar'] = True
         merged['source'] = pdf_path.name
+        rows = _extract_calendar_rows_spatial(pdf_path)
+        if rows and sum(1 for r in rows if r['date_cell']) >= 10:
+            merged['calendar_rows'] = rows
         return [merged]
 
     return docs
+
+
+def _extract_calendar_rows_spatial(pdf_path: Path) -> list[dict]:
+    """Spatial row clustering for 2-column calendar PDFs.
+
+    Returns merged rows in document order: continuation lines (rows with no
+    detectable column boundary) are folded into the preceding data row's desc.
+    """
+    if not HAS_PDFPLUMBER:
+        return []
+    raw_rows: list[dict] = []
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            for page_num, page in enumerate(pdf.pages, 1):
+                words = page.extract_words()
+                if not words:
+                    continue
+                words.sort(key=lambda w: (w['top'], w['x0']))
+                buckets: list[list[dict]] = []
+                current: list[dict] = []
+                prev_y = None
+                for w in words:
+                    if prev_y is None or abs(w['top'] - prev_y) <= _CAL_ROW_Y_TOL:
+                        current.append(w)
+                    else:
+                        if current:
+                            buckets.append(current)
+                        current = [w]
+                    prev_y = w['top']
+                if current:
+                    buckets.append(current)
+                for bucket in buckets:
+                    bucket.sort(key=lambda w: w['x0'])
+                    if len(bucket) < 2:
+                        raw_rows.append({
+                            'date_cell': '',
+                            'desc_cell': ' '.join(w['text'] for w in bucket),
+                            'is_continuation': True,
+                            'page': page_num,
+                        })
+                        continue
+                    gaps = [(bucket[i+1]['x0'] - bucket[i]['x1'], i) for i in range(len(bucket)-1)]
+                    max_gap, idx = max(gaps, key=lambda x: x[0])
+                    if max_gap >= _CAL_ROW_COL_GAP:
+                        raw_rows.append({
+                            'date_cell': ' '.join(w['text'] for w in bucket[:idx+1]),
+                            'desc_cell': ' '.join(w['text'] for w in bucket[idx+1:]),
+                            'is_continuation': False,
+                            'page': page_num,
+                        })
+                    else:
+                        raw_rows.append({
+                            'date_cell': '',
+                            'desc_cell': ' '.join(w['text'] for w in bucket),
+                            'is_continuation': True,
+                            'page': page_num,
+                        })
+    except Exception:
+        return []
+    # Fold continuation rows into the preceding data row's description.
+    merged: list[dict] = []
+    for r in raw_rows:
+        if r['is_continuation'] and merged:
+            merged[-1]['desc_cell'] = (merged[-1]['desc_cell'] + ' ' + r['desc_cell']).strip()
+        elif not r['is_continuation']:
+            merged.append({'date_cell': r['date_cell'], 'desc_cell': r['desc_cell'], 'page': r['page']})
+    return merged
 
 
 _DEFAULT_PDF_URLS_FILE = Path(__file__).resolve().parent.parent.parent / 'backend' / 'data' / 'scraped' / 'pdf_urls.txt'
