@@ -1079,7 +1079,10 @@
     "source_chunk_id": "017d5951-cf32-5b48-b4f0-adf0e189b1b9",
     "source_url": "https://fai.utb.cz/?mdocs-file=27983",
     "source_title": "**Study Programme: Software Engineering 2nd Year** | **Form of Studies: Full-time Bc.** | **Academic Year: 2023/2024** (bakalářský)",
-    "content_kind": "pdf_table_row"
+    "content_kind": "pdf_table_row",
+    "acceptable_urls": [
+      "https://fai.utb.cz/?mdocs-file=27989"
+    ]
   },
   {
     "id": "syn_7e3336b3",
