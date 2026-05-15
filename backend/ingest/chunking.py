@@ -6,7 +6,8 @@ from backend.ingest.text_utils import (
     clean_text, chunk_text, SECTION_CHUNK_SIZE,
     _extract_academic_year, _academic_year_start,
     parse_contact_cards, parse_contact_group_cards,
-    _parse_calendar_events,
+    _parse_calendar_events, _classify_calendar_event,
+    _DATE_RANGE_RE, _DATE_RE, _parse_czech_date,
     _HISTORY_SPLIT_RE, _VEDE_OD_RE, _HIST_ENTRY_RE,
     _PHONE_RE, _MOBILE_RE, _EMAIL_FIELD_RE, _OFFICE_RE, _KNOWN_ROLES_RE,
 )
@@ -396,23 +397,63 @@ def _build_document_chunks(doc: dict) -> list[dict]:
 
     prefix = _build_chunk_prefix(doc)
 
-    # Calendar PDF -> structured event chunks
+    # Calendar PDF -> per-row event chunks (structural per-row clustering preferred,
+    # legacy regex-based event parsing only when clustering yields too few rows).
     if doc.get('is_calendar'):
         academic_year = doc.get('academic_year', '')
-        events = _parse_calendar_events(doc.get('text', ''), academic_year)
-        for i, event in enumerate(events):
-            raw_chunks.append({
-                'suffix': f'event_{i}',
-                'text': event['text'],
-                'text_weighted': _build_weighted_text(doc, event['text']),
-                'meta': {
-                    'content_kind': 'calendar_event',
-                    'event_type': event['event_type'],
-                    'semester': event['semester'],
-                    'date_start': event.get('date_start', ''),
-                    'date_end': event.get('date_end', ''),
-                },
-            })
+        rows = doc.get('calendar_rows') or []
+        if rows:
+            for i, row in enumerate(rows):
+                date_text = row.get('date_cell', '').strip()
+                desc_text = row.get('desc_cell', '').strip()
+                if not desc_text:
+                    continue
+                # Best-effort ISO date parsing; empty when label is non-numeric
+                # ("květen-červen 2026", "do konce září 2026", etc.).
+                m_range = _DATE_RANGE_RE.search(date_text)
+                if m_range:
+                    date_start = f"{m_range.group(3)}-{int(m_range.group(2)):02d}-{int(m_range.group(1)):02d}"
+                    date_end = f"{m_range.group(6)}-{int(m_range.group(5)):02d}-{int(m_range.group(4)):02d}"
+                else:
+                    d = _parse_czech_date(date_text)
+                    date_start = d.isoformat() if d else ''
+                    date_end = date_start
+                event_type = _classify_calendar_event(desc_text)
+                # Semester from start month: Sept-Jan = winter, Feb-Aug = summer.
+                semester = ''
+                if date_start:
+                    month = int(date_start[5:7])
+                    semester = 'winter' if month >= 9 or month == 1 else 'summer'
+                chunk_text_val = f"{date_text}: {desc_text}" if date_text else desc_text
+                raw_chunks.append({
+                    'suffix': f'event_{i}',
+                    'text': chunk_text_val,
+                    'text_weighted': _build_weighted_text(doc, chunk_text_val),
+                    'meta': {
+                        'content_kind': 'calendar_event',
+                        'event_type': event_type,
+                        'semester': semester,
+                        'date_text': date_text,
+                        'date_start': date_start,
+                        'date_end': date_end,
+                        'row_index': i,
+                    },
+                })
+        else:
+            events = _parse_calendar_events(doc.get('text', ''), academic_year)
+            for i, event in enumerate(events):
+                raw_chunks.append({
+                    'suffix': f'event_{i}',
+                    'text': event['text'],
+                    'text_weighted': _build_weighted_text(doc, event['text']),
+                    'meta': {
+                        'content_kind': 'calendar_event',
+                        'event_type': event['event_type'],
+                        'semester': event['semester'],
+                        'date_start': event.get('date_start', ''),
+                        'date_end': event.get('date_end', ''),
+                    },
+                })
         if raw_chunks:
             return raw_chunks
 
