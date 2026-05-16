@@ -68,12 +68,8 @@ from backend.constants import (
 )
 
 
-# A <td>…</td> whose only content is a dash variant ("-", "–", "—", or the entities
-# &#8211;/&ndash;/&mdash;) is a "no entry / closed" cell. Without this rewrite, the
-# generic tag-strip leaves a bare hyphen surrounded by adjacent cells' text, which
-# in a hours table reads as a time-range separator instead of "closed". We replace
-# such cells with an explicit Czech marker so retrieval + LLM generation can tell
-# closed days apart from open ones.
+# Dash-only <td> means "no entry"; without rewriting, linearization turns it into
+# a bare hyphen that reads as a time-range separator against the adjacent cell.
 _DASH_TD_RE = re.compile(
     r'(?is)<td[^>]*>\s*(?:&#8211;|&ndash;|&mdash;|[-–—])\s*</td>'
 )
@@ -92,8 +88,6 @@ def clean_html(text: str, preserve_lines: bool = False) -> str:
     text = re.sub(r'(?i)<h[456][^>]*>(.*?)</h[456]>', r'\n\n#### \1\n\n', text)
     text = re.sub(r'(?i)<br\s*/?>', '\n', text)
     text = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n', text)
-    # Replace dash-only table cells with an explicit marker before the generic
-    # tag-strip; row-end newlines from the rule above keep the marker row-local.
     text = _DASH_TD_RE.sub('<td>[prázdná buňka]</td>', text)
     # Strip inline formatting tags WITHOUT adding a space so "2026/2<strong>7</strong>"
     # becomes "2026/27" not "2026/2 7".
