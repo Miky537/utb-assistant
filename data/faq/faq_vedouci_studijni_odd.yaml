@@ -1,11 +1,14 @@
 canonical_id: faq_vedouci_studijni_odd
 canonical_question: Jak kontaktovat vedoucí studijního oddělení?
 category: kontakty
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/studijni-oddeleni/kontakty/
+canonical_answer: "Na kontaktování vedoucího studijního oddělení můžete použít následující\
+  \ údaje:\n\n- **Jméno:** Ing. Radomír Chlup  \n- **E-mail:** **studium@fai.utb.cz**\
+  \  \n- **Telefon:** **+420 576 035 211**  \n- **Mobil:** **+420 724 646 728**  \n\
+  - **Kancelář:** **U51/303**"
 source_urls:
 - https://fai.utb.cz/studium/studijni-oddeleni/kontakty/
 variants:
 - Jak kontaktovat vedoucí studijního oddělení?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

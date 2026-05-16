@@ -1,11 +1,12 @@
 canonical_id: faq_lokace_studijni_odd
 canonical_question: Kde najdu studijní oddělení FAI? (budova, patro, adresa)
 category: kontakty
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/studijni-oddeleni/kontakty/
+canonical_answer: 'Studijní oddělení FAI je umístěno v budově **U5**, číslo dveří
+  **204**, adresa: **Nad Stráněmi 4511, 760 05 Zlín**.'
 source_urls:
 - https://fai.utb.cz/studium/studijni-oddeleni/kontakty/
 variants:
 - Kde najdu studijní oddělení FAI? (budova, patro, adresa)
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

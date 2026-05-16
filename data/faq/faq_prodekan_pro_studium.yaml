@@ -1,11 +1,11 @@
 canonical_id: faq_prodekan_pro_studium
 canonical_question: Kdo je proděkan pro studium na FAI?
 category: kontakty
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/
+canonical_answer: Na tuto otázku nemám v databázi dostatek informací.
 source_urls:
 - https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/
 variants:
 - Kdo je proděkan pro studium na FAI?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

@@ -1,11 +1,28 @@
 canonical_id: faq_kreditove_limity
 canonical_question: Kolik kreditů musím získat za semestr/rok, abych nebyl vyloučen?
 category: studium
-canonical_answer: TBD — vyplňte ručně z https://www.utb.cz/wp-content/uploads/Studijni-a-zkusebni-rad-UTB.pdf
+canonical_answer: 'Aby ses nevyloučil z studia, musíš splnit následující požadavky:
+
+
+  - **První semestr (1. ročník):** Získat **alespoň 10 kreditů** do skončení opravného
+  zkouškového období po 1. semestru. Pokud tuto podmínku nesplníš, bude ti studium
+  ukončeno.
+
+  - **Po ukončení 1. roku studia (po 2. semestru):** Získat **alespoň 30 kreditů**.
+  Pokud tuto podmínku nesplníš, bude ti studium ukončeno.
+
+  - **Po ukončení 2. roku studia (po 4. semestru):** Získat **alespoň 80 kreditů**
+  za 1. a 2. rok studia. Pokud tuto podmínku nesplníš, bude ti studium ukončeno.
+
+  - **Po ukončení 3. roku studia (po 6. semestru):** Získat **alespoň 140 kreditů**
+  za 1. až 3. rok studia. Pokud tuto podmínku nesplníš, bude ti studium ukončeno.
+
+  - **Pro úspěšné ukončení bakalářského stupně:** Získat **alespoň 180 kreditů**.
+  Pokud tuto podmínku nesplníš, nelze pokračovat ve stupni Mgr.'
 source_urls:
 - https://www.utb.cz/wp-content/uploads/Studijni-a-zkusebni-rad-UTB.pdf
 variants:
 - Kolik kreditů musím získat za semestr/rok, abych nebyl vyloučen?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

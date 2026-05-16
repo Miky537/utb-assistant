@@ -1,11 +1,33 @@
 canonical_id: faq_uznani_predmetu
 canonical_question: Jak požádat o uznání předmětu z předchozího studia?
 category: studium
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/studijni-oddeleni/zadosti-formulare/
+canonical_answer: 'Pro požadavek na uznání předmětu z předchozího studia je třeba
+  postupovat podle následujícího postupu:
+
+
+  1. **Vyplnit formulář** „Žádost o uznání předmětu“.
+
+  2. **Podepsat** formulář.
+
+  3. **Přiložit** výpis předmětů z předchozího studia (ověřený příslušnou fakultou)
+  a anotaci předmětu z karty předmětu.
+
+  4. **Získat schválení** jednotlivých předmětů u garantů předmětů.
+
+  5. Po schválení všemi garanti předmětů, **získat vyjádření garantem oboru**.
+
+  6. **Odevzdat** vyplněný formulář spolu s přílohami do **studijního oddělení FAI**.
+
+
+  Žádost musí být podána **nejpozději do 14 dnů od zahájení výuky** v příslušném akademickém
+  roce, do kterého je uznávaný předmět zařazen dle studijního plánu.
+
+
+  Formulář je ke stažení na webových stránkách FAI UTB.'
 source_urls:
 - https://fai.utb.cz/studium/studijni-oddeleni/zadosti-formulare/
 variants:
 - Jak požádat o uznání předmětu z předchozího studia?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

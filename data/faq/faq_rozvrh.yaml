@@ -1,11 +1,34 @@
 canonical_id: faq_rozvrh
 canonical_question: Kde najdu rozvrh a jak ho číst?
 category: prvaci
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/rozvrh/
+canonical_answer: 'Rozvrh lze zobrazit v systému **IS/STAG**. Postup je následující:
+
+
+  1. Klikněte na **Prohlížení** ve vodorovném oranžovém menu.
+
+  2. V levém svislém menu vyberte **Předzápis. kroužky**.
+
+  3. V rozbalovacím menu vyberte **fakultu FAI**.
+
+  4. Vyplňte **kód kroužku** (je zástupný znak), viz tabulka níže.
+
+  5. Klikněte na **Hledat**.
+
+  6. V dolní tabulce si vyberte požadovaný kroužek kliknutím na kód kroužku.
+
+  7. Následně vyberte záložku **Rozvrh kroužku**.
+
+  8. Dole se zobrazí rozvrh kroužku.
+
+  9. Vpravo nahoře máte možnost **vyexportovat rozvrh do PDF/Excelu**.
+
+
+  **Kód kroužku pro zimní semestr začíná číslem ročníku.** Pro letní semestr začíná
+  písmeny **LP**.'
 source_urls:
 - https://fai.utb.cz/studium/rozvrh/
 variants:
 - Kde najdu rozvrh a jak ho číst?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

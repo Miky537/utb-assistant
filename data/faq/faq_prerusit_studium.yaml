@@ -1,11 +1,39 @@
 canonical_id: faq_prerusit_studium
 canonical_question: Jak přerušit studium na FAI UTB?
 category: studium
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/studijni-oddeleni/zadosti-formulare/
+canonical_answer: 'Pro přerušení studia na FAI UTB je třeba:
+
+
+  - Vyplnit formulář **Žádost o přerušení studia** (PDF).
+
+  - Vyplnit a odevzdat **Protokol o vyrovnání závazků**.
+
+  - Přiložit **kartičku studenta**.
+
+  - Formuláře odevzdat **Studijnímu oddělení FAI** osobně nebo zašlít poštou.
+
+  - Studijní referentka žádost předá děkanovi fakulty.
+
+
+  **Rozhodnutí děkana o přerušení studia** nabývá právní moci **30 dnů ode dne převzetí**.
+  Pokud se student vzdá odvolací lhůty, musí vyplnit a odevzdat přiložený tiskopis
+  na Studijní oddělení FAI.
+
+
+  **Důvody pro přerušení studia** musí být uvedeny v žádosti, obvykle se uvádí datum,
+  do kterého žádáte studium přerušit (obvykle týden před zahájením semestru).
+
+
+  Přerušení studia v průběhu prvního semestru bakalářského nebo navazujícího magisterského
+  studijního programu je možné pouze ve výjimečných případech, zejména z důvodů zdravotních.
+
+
+  Celková doba přerušení studia nesmí překročit **polovinu standardní doby studia**
+  v příslušném studijním programu.'
 source_urls:
 - https://fai.utb.cz/studium/studijni-oddeleni/zadosti-formulare/
 variants:
 - Jak přerušit studium na FAI UTB?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

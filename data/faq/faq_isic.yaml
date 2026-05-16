@@ -1,11 +1,29 @@
 canonical_id: faq_isic
 canonical_question: Jak získat nebo aktivovat ISIC?
 category: prvaci
-canonical_answer: TBD — vyplňte ručně z https://www.utb.cz/studenti/isic/
+canonical_answer: 'Na základě dostupného kontextu lze říci, že **ISIC** (International
+  Student Identity Card) lze získat pouze studenti prezenční formy studia na FAI UTB
+  ve Zlíně. Pro získání průkazu je třeba:
+
+
+  - **písemně žádat** o vystavení průkazu studenta s licencí ISIC,
+
+  - **uhradit poplatek** ve výši **250,- Kč**.
+
+
+  Průkaz je platný vždy od **září do prosince následujícího roku**. Pokud student
+  chce průkaz prodloužit, může to udělat zakoupením **revalidační známky** v hodnotě
+  **250,- Kč**.
+
+
+  Žádosti o vystavení průkazu obdrží nově přijímaní studenti společně s rozhodnutím
+  o přijetí. Vyplněnou a podepsanou žádost odevzdají společně s dokladem o zaplacení
+  při zápisu ke studiu referentce studijního oddělení. Fotografování probíhá většinou
+  při zápisu, průkaz obdrží obvykle při imatrikulaci.'
 source_urls:
 - https://www.utb.cz/studenti/isic/
 variants:
 - Jak získat nebo aktivovat ISIC?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

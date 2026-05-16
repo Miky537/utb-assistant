@@ -1,11 +1,29 @@
 canonical_id: faq_predzapis
 canonical_question: Jak funguje předzápis předmětů?
 category: prvaci
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/
+canonical_answer: "Předzápis předmětů je proces, při kterém si studenti zapisují předměty,\
+  \ které budou studovat v daném semestru. Tento proces je prováděn prostřednictvím\
+  \ portálu **STAG UTB** (Portál). \n\n**Pro studenty prezenční formy studia:**\n\
+  - Kroužkový předzápis probíhá po přihlášení do systému na adrese **https://stag.utb.cz/portal**\
+  \ pod volbou **Moje studium → Kroužkový předzápis**.\n- Předzápis na **zimní semestr**\
+  \ probíhá obvykle **prvním týdnem v září**, na **letní semestr** **koncem ledna**.\n\
+  - Přesný termín je zveřejněn na **Úřední desce FAI** již před začátkem akademického\
+  \ roku.\n- Student si zvolí **jeden kroužek**, který obsahuje všechny rozvrhové\
+  \ akce.\n\n**Pro studenty kombinované formy studia:**\n- Předzápis probíhá po přihlášení\
+  \ do systému na adrese **https://stag.utb.cz/portal** pod volbou **Moje studium\
+  \ → Předzápis**.\n- Předzápis na **zimní semestr** probíhá obvykle **ve druhé polovině\
+  \ srpna**, na **letní semestr** **koncem ledna**.\n- Přesný termín je zveřejněn\
+  \ min. **dva měsíce předem** na **Úřední desce FAI**.\n- Student si zapíše všechny\
+  \ předměty, které bude studovat v následujícím semestru, včetně předmětů, které\
+  \ doposud neukončil, povinných i povinně volitelných, a zvolených nepovinně volitelných\
+  \ předmětů.\n\n**Dodatečný předzápis mimo stanovený termín:**\n- Student je povinen\
+  \ zaplatit **poplatek 100 Kč za předmět**, maximálně **500 Kč za 1 semestr**.\n\
+  - Poplatek je prováděn **studijním oddělením**.\n\nPo provedení předzápisu je student\
+  \ povinen si zapsané předměty **zkontrolovat**."
 source_urls:
 - https://fai.utb.cz/studium/
 variants:
 - Jak funguje předzápis předmětů?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1

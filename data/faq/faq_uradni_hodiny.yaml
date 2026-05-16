@@ -1,11 +1,16 @@
 canonical_id: faq_uradni_hodiny
 canonical_question: Jaké jsou úřední hodiny studijního oddělení FAI?
 category: kontakty
-canonical_answer: TBD — vyplňte ručně z https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/
+canonical_answer: "Úřední hodiny studijního oddělení FAI jsou následující:\n\n- **Pondělí:**\
+  \ 08:00 – 11:00 a 13:00 – 14:30  \n- **Úterý:** 08:00 – 11:00 a 13:00 – 14:30  \n\
+  - **Středa:** 08:00 – 11:00 a 13:00 – 14:30  \n- **Čtvrtek:** 08:00 – 11:00 a 13:00\
+  \ – 14:30  \n- **Pátek:** 08:00 – 11:00 a 13:00 – 14:30  \n\n**Aktuálně:** V období\
+  \ prázdnin jsou úřední hodiny na studijním oddělení FAI omezeny pouze na **úterý,\
+  \ středu a čtvrtek** v dopoledních hodinách (08:00 – 11:00)."
 source_urls:
 - https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/
 variants:
 - Jaké jsou úřední hodiny studijního oddělení FAI?
-last_validated_at: TBD
+last_validated_at: '2026-05-16'
 status: needs_verification
 version: 1
