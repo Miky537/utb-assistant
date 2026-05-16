@@ -75,18 +75,24 @@ from backend.faq_cache import _check_faq_hit, _chunk_markdown
 
 
 # threshold logic
-@pytest.mark.parametrize("t1,t2,expected", [
-    (0.95, 0.80, True),    # strong hit
-    (0.85, 0.70, False),   # below threshold
-    (0.95, 0.93, False),   # margin too small
-    (0.95, None, True),    # only 1 result
-    (None, None, False),   # empty
-    (0.90, 0.85, True),    # threshold boundary inclusive
-    (0.94, 0.90, True),    # margin boundary inclusive
-    (0.90, 0.90, False),   # zero margin tied at threshold
+@pytest.mark.parametrize("t1,t2,id1,id2,expected", [
+    # threshold + margin (different canonical_ids)
+    (0.95, 0.80, "a", "b", True),    # strong hit, ids differ, margin fine
+    (0.70, 0.50, "a", "b", False),   # below threshold (0.78)
+    (0.95, 0.93, "a", "b", False),   # ids differ, margin too small → ambiguous
+    (0.95, None, "a", None, True),   # only 1 result
+    (None, None, None, None, False), # empty
+    (0.78, 0.50, "a", "b", True),    # at threshold (inclusive)
+    (0.94, 0.90, "a", "b", True),    # ids differ, margin == 0.04 inclusive
+    # same-id bypass (margin doesn't apply)
+    (0.95, 0.94, "a", "a", True),    # ids match → tiny margin OK
+    (0.81, 0.80, "a", "a", True),    # ids match → near-tie OK
+    (0.77, 0.50, "a", "a", False),   # ids match but BELOW threshold → still no hit
+    # mixed None handling
+    (0.95, 0.93, "a", None, False),  # top2_id None + ids treated as different → margin applies
 ])
-def test_check_faq_hit(t1, t2, expected):
-    assert _check_faq_hit(t1, t2) is expected
+def test_check_faq_hit(t1, t2, id1, id2, expected):
+    assert _check_faq_hit(t1, t2, id1, id2) is expected
 
 
 # chunker — word-aware, never splits inside a token
@@ -422,3 +428,21 @@ def test_chat_endpoint_multiturn_skips_faq_cache(monkeypatch):
                           ]})
     assert r.status_code == 200
     assert lookup_calls == []  # FAQ NOT consulted on multi-turn
+
+
+def test_lookup_faq_passes_canonical_ids_to_check():
+    """lookup_faq must extract canonical_id from each point payload and forward
+    to _check_faq_hit, so same-FAQ top1/top2 bypass the margin guard."""
+    from backend.faq_cache import lookup_faq
+    emb = MagicMock()
+    emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
+    qd = MagicMock()
+    # Both points share canonical_id "faq_x" → would normally fail margin (0.81-0.80=0.01)
+    # but same-id rule must allow the hit.
+    qd.query_points.return_value = _mk_result([
+        _mk_scored(0.81, {"canonical_id": "faq_x", "canonical_answer": "A"}),
+        _mk_scored(0.80, {"canonical_id": "faq_x", "canonical_answer": "B"}),
+    ])
+    out = lookup_faq("test", _client=qd, _embedder=emb)
+    assert out["hit"] is True
+    assert out["payload"]["canonical_id"] == "faq_x"

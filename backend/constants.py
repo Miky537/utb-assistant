@@ -119,7 +119,7 @@ MAX_CONTEXT_CHARS    = 16000 # ~4K Czech tokens; Sprint 14 sweep-selected for TT
 # =============================================================================
 
 FAQ_COLLECTION_NAME      = "faq_cache"
-FAQ_SIMILARITY_THRESHOLD = 0.90  # min cosine for a cache hit
+FAQ_SIMILARITY_THRESHOLD = 0.78  # min cosine; calibrated against observed paraphrase distribution (0.74-0.91)
 FAQ_TOP1_TOP2_MARGIN     = 0.04  # min gap between best and 2nd best
 FAQ_STREAM_CHUNK_CHARS   = 12    # chars per ('token', chunk) on cache hits
 FAQ_STREAM_DELAY_MS      = 0     # artificial delay between chunks (UX knob)

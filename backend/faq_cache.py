@@ -15,11 +15,23 @@ _WORD_RE = re.compile(r"\S+\s*")
 _MARGIN_EPS = 1e-9  # IEEE 754 tolerance for float subtraction at the margin boundary
 
 
-def _check_faq_hit(top1_score: float | None, top2_score: float | None) -> bool:
-    """True iff top1 clears threshold AND beats top2 by required margin."""
+def _check_faq_hit(
+    top1_score: float | None,
+    top2_score: float | None,
+    top1_id: str | None = None,
+    top2_id: str | None = None,
+) -> bool:
+    """True iff top1 clears threshold AND beats top2 by margin OR top2 is same canonical_id.
+
+    Same canonical_id at top2 means two variants of one FAQ vote together —
+    that's high confidence, not ambiguity. Margin only filters cross-FAQ
+    competition.
+    """
     if top1_score is None or top1_score < FAQ_SIMILARITY_THRESHOLD:
         return False
     if top2_score is None:
+        return True
+    if top1_id is not None and top1_id == top2_id:
         return True
     return (top1_score - top2_score) >= FAQ_TOP1_TOP2_MARGIN - _MARGIN_EPS
 
@@ -82,7 +94,9 @@ def lookup_faq(query: str, _client=None, _embedder=None) -> dict:
 
     top1 = points[0].score if points else None
     top2 = points[1].score if len(points) >= 2 else None
-    hit = _check_faq_hit(top1, top2)
+    top1_id = points[0].payload.get("canonical_id") if points else None
+    top2_id = points[1].payload.get("canonical_id") if len(points) >= 2 else None
+    hit = _check_faq_hit(top1, top2, top1_id, top2_id)
     payload = points[0].payload if (hit and points) else None
 
     _logger.info(
