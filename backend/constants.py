@@ -115,6 +115,16 @@ OLLAMA_NUM_CTX = 16384
 MAX_CONTEXT_CHARS    = 16000 # ~4K Czech tokens; Sprint 14 sweep-selected for TTFT
 
 # =============================================================================
+# FAQ SEMANTIC CACHE
+# =============================================================================
+
+FAQ_COLLECTION_NAME      = "faq_cache"
+FAQ_SIMILARITY_THRESHOLD = 0.90  # min cosine for a cache hit
+FAQ_TOP1_TOP2_MARGIN     = 0.04  # min gap between best and 2nd best
+FAQ_STREAM_CHUNK_CHARS   = 12    # chars per ('token', chunk) on cache hits
+FAQ_STREAM_DELAY_MS      = 0     # artificial delay between chunks (UX knob)
+
+# =============================================================================
 # SEARCH
 # =============================================================================
 
