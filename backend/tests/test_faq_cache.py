@@ -280,3 +280,28 @@ def test_search_documents_skips_embed_when_dense_vec_passed(monkeypatch):
     # diacritic-stripped variant (if triggered). For ASCII-only queries the
     # stripped path is also skipped → calls == [] or just the stripped variant.
     assert not any(c == ["uredni hodiny"] for c in calls)
+
+
+from scripts.eval_faq_cache import compute_metrics
+
+
+def test_metrics_perfect_precision_recall():
+    rows = [
+        {"expected": "faq_x", "predicted": "faq_x"},
+        {"expected": None,    "predicted": None},
+    ]
+    m = compute_metrics(rows)
+    assert m["precision"] == 1.0
+    assert m["recall"] == 1.0
+    assert m["fp_rate"] == 0.0
+
+
+def test_metrics_false_positive():
+    rows = [
+        {"expected": None, "predicted": "faq_x"},   # FP
+        {"expected": None, "predicted": None},      # TN
+    ]
+    m = compute_metrics(rows)
+    assert m["fp"] == 1
+    assert m["tn"] == 1
+    assert m["fp_rate"] == 0.5
