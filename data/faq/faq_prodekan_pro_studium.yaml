@@ -1,11 +1,27 @@
 canonical_id: faq_prodekan_pro_studium
 canonical_question: Kdo je proděkan pro studium na FAI?
 category: kontakty
-canonical_answer: Na tuto otázku nemám v databázi dostatek informací.
+canonical_answer: 'Funkci proděkana pro studium na FAI vykonává **doc. Ing. Jiří Vojtěšek,
+  Ph.D.** (oficiální titul je proděkan pro pedagogickou činnost).
+
+
+  Kontakt:
+
+  - Kancelář: U51/615
+
+  - Telefon: +420 576 035 230
+
+  - E-mail: prodekan-pedagogika@fai.utb.cz
+
+  '
 source_urls:
-- https://fai.utb.cz/o-fakulte/zakladni-informace/struktura/
+- https://fai.utb.cz/contacts/prodekan-pro-pedagogickou-cinnost/
 variants:
 - Kdo je proděkan pro studium na FAI?
+- Kdo je ten proděkan pro studium na FAI?
+- Kdo je proděkan pro studium?
+- Kdo má na FAI starost o studium?
+- Kdo je prodakan pro studium na FAI?
 last_validated_at: '2026-05-16'
-status: needs_verification
+status: verified
 version: 1
