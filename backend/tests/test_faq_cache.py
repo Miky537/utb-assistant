@@ -138,3 +138,35 @@ def test_merge_dedupes_via_normalization():
 
 def test_merge_skips_empty():
     assert _merge_variants(["x"], ["", "  "]) == ["x"]
+
+
+from unittest.mock import MagicMock
+
+import numpy as np
+
+from backend.ingest.index_faq import build_points
+from backend.ingest.update_pipeline import stable_uuid
+
+
+def test_build_points_one_per_variant():
+    data = {
+        "canonical_id": "faq_test",
+        "canonical_question": "Q?",
+        "canonical_answer": "A.",
+        "category": "kontakty",
+        "variants": ["v1", "v2", "v3"],
+        "source_urls": ["https://example.com"],
+        "last_validated_at": "2026-05-16",
+        "version": 1,
+    }
+    emb = MagicMock()
+    emb.encode.return_value = np.array([[0.1]*1024, [0.2]*1024, [0.3]*1024],
+                                       dtype=np.float32)
+    points = build_points(data, emb)
+    assert len(points) == 3
+    assert points[0].id == stable_uuid("faq_test__00")
+    assert points[2].id == stable_uuid("faq_test__02")
+    assert points[1].payload["variant_text"] == "v2"
+    assert points[1].payload["canonical_answer"] == "A."
+    assert points[1].payload["canonical_id"] == "faq_test"
+    assert list(points[0].vector.keys()) == ["dense"]
