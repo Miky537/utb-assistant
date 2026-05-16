@@ -231,6 +231,21 @@ def test_lookup_no_results_returns_dense_vec():
     assert len(out["dense_vec"]) == 1024
 
 
+def test_lookup_faq_qdrant_error_falls_through():
+    """When Qdrant raises (e.g. collection 404), lookup must return a miss with dense_vec."""
+    from backend.faq_cache import lookup_faq
+    emb = MagicMock()
+    emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
+    qd = MagicMock()
+    qd.query_points.side_effect = Exception("collection not found")
+    out = lookup_faq("test", _client=qd, _embedder=emb)
+    assert out["hit"] is False
+    assert out["payload"] is None
+    assert out["top1_score"] is None
+    assert out["top2_score"] is None
+    assert len(out["dense_vec"]) == 1024
+
+
 def test_stream_faq_hit_emits_sources_tokens_done():
     from backend.faq_cache import stream_faq_hit
     payload = {

@@ -10,8 +10,6 @@ from backend.constants import (
     FAQ_STREAM_CHUNK_CHARS,
     FAQ_STREAM_DELAY_MS,
 )
-from backend.config import _normalize_faq_query
-
 _logger = logging.getLogger("fai_chat_api.faq")
 _WORD_RE = re.compile(r"\S+\s*")
 _MARGIN_EPS = 1e-9  # IEEE 754 tolerance for float subtraction at the margin boundary
@@ -49,25 +47,36 @@ def lookup_faq(query: str, _client=None, _embedder=None) -> dict:
     """Embed query, query the cache, return hit/miss + shared dense_vec.
 
     The dense_vec is returned regardless of hit so the API can forward it to
-    search_documents on a miss (saves ~40 ms re-embed).
+    search_documents on a miss (saves ~40 ms re-embed). Embeds the RAW query
+    text so the vector matches what search_documents would compute itself.
     """
     from backend.config import client as _default_client, embedding_model
     qd = _client or _default_client
     emb = _embedder or embedding_model
 
-    normalized = _normalize_faq_query(query)
     t0 = time.perf_counter()
-    dense_vec = emb.encode([normalized])[0].tolist()
+    dense_vec = emb.encode([query])[0].tolist()
     embed_ms = (time.perf_counter() - t0) * 1000.0
 
     t0 = time.perf_counter()
-    result = qd.query_points(
-        collection_name=FAQ_COLLECTION_NAME,
-        query=dense_vec,
-        using="dense",
-        limit=2,
-        with_payload=True,
-    )
+    try:
+        result = qd.query_points(
+            collection_name=FAQ_COLLECTION_NAME,
+            query=dense_vec,
+            using="dense",
+            limit=2,
+            with_payload=True,
+        )
+    except Exception as e:
+        _logger.warning(
+            "faq_lookup qdrant_error q=%r err=%s — falling through to RAG",
+            query[:80], type(e).__name__,
+        )
+        return {
+            "hit": False, "payload": None,
+            "top1_score": None, "top2_score": None,
+            "dense_vec": dense_vec,
+        }
     lookup_ms = (time.perf_counter() - t0) * 1000.0
     points = list(result.points)
 
@@ -87,10 +96,8 @@ def lookup_faq(query: str, _client=None, _embedder=None) -> dict:
     )
 
     return {
-        "hit": hit,
-        "payload": payload,
-        "top1_score": top1,
-        "top2_score": top2,
+        "hit": hit, "payload": payload,
+        "top1_score": top1, "top2_score": top2,
         "dense_vec": dense_vec,
     }
 
