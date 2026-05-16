@@ -257,3 +257,26 @@ def test_stream_faq_hit_empty_sources():
     }))
     assert events[0] == ("sources", [])
     assert events[-1] == ("done", None)
+
+
+def test_search_documents_skips_embed_when_dense_vec_passed(monkeypatch):
+    """When dense_vec is provided, embedding_model.encode must NOT be called for the primary query."""
+    from backend import search as search_mod
+
+    calls = []
+    orig_encode = search_mod.embedding_model.encode
+
+    def spy(texts, *a, **kw):
+        calls.append(list(texts))
+        return orig_encode(texts, *a, **kw)
+
+    monkeypatch.setattr(search_mod.embedding_model, "encode", spy)
+
+    # Real call against live Qdrant — verify the primary-query embed was skipped.
+    dense = [0.0] * 1024
+    docs = search_mod.search_documents("uredni hodiny", n_results=3, dense_vec=dense)
+    assert isinstance(docs, list)
+    # If the primary embed was skipped, the only encode call would be for the
+    # diacritic-stripped variant (if triggered). For ASCII-only queries the
+    # stripped path is also skipped → calls == [] or just the stripped variant.
+    assert not any(c == ["uredni hodiny"] for c in calls)
