@@ -13,6 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
+import requests
+
+from backend.config import _normalize_faq_query
+from backend.constants import (
+    OLLAMA_DEFAULT_URL,
+    OLLAMA_JUDGE_MODEL_DEFAULT,
+    OLLAMA_NUM_CTX,
+)
+from backend.ingest.faq_loader import load_faq_yaml, validate_payload
+
 _FAQ_DIR = Path(__file__).resolve().parent.parent / "data" / "faq"
 
 
@@ -56,6 +66,66 @@ _BOOTSTRAP = [
 # ⛔ checkpoint when filling in canonical_answer.
 
 
+_PROMPT = """Přepiš tuto OTÁZKU do 6 různých variant. Každá varianta MUSÍ být otázka.
+Původní otázka: {q}
+
+Pravidla:
+- Varianta 1: neformální studentská čeština
+- Varianta 2: obsahuje 1-2 typické překlepy
+- Varianta 3: zkrácená na maximálně 5 slov
+- Varianta 4: úplně jiná formulace, stejný záměr
+- Varianta 5: bez diakritiky
+- Varianta 6: ještě jedna neformální varianta s jiným slovosledem
+
+FORMÁT: 6 řádků, BEZ číslování, BEZ vysvětlení, BEZ odrážek."""
+
+
+def _merge_variants(existing: list[str], generated: list[str]) -> list[str]:
+    """Dedupe via _normalize_faq_query; preserve existing-first ordering."""
+    seen: dict[str, str] = {}
+    for v in existing:
+        key = _normalize_faq_query(v)
+        if key and key not in seen:
+            seen[key] = v
+    for v in generated:
+        key = _normalize_faq_query(v)
+        if key and key not in seen:
+            seen[key] = v
+    return list(seen.values())
+
+
+def _call_ollama(question: str) -> list[str]:
+    url = OLLAMA_DEFAULT_URL.replace("/api/generate", "/api/chat")
+    payload = {
+        "model": OLLAMA_JUDGE_MODEL_DEFAULT,
+        "messages": [{"role": "user", "content": _PROMPT.format(q=question)}],
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0.7, "num_predict": 300, "num_ctx": OLLAMA_NUM_CTX},
+        "keep_alive": -1,
+    }
+    r = requests.post(url, json=payload, timeout=120)
+    r.raise_for_status()
+    content = r.json().get("message", {}).get("content", "")
+    return [ln.strip().lstrip("-*•").strip()
+            for ln in content.splitlines()
+            if ln.strip() and "?" in ln][:8]
+
+
+def process(path: Path) -> None:
+    """Fill variants for one FAQ YAML via qwen3:14b. Idempotent."""
+    data = validate_payload(load_faq_yaml(path))
+    if data.get("status") == "needs_verification":
+        print(f"   ⚠ {path.name}: status=needs_verification, přeskakuji "
+              f"(nejdřív vyplňte canonical_answer)")
+        return
+    generated = _call_ollama(data["canonical_question"])
+    data["variants"] = _merge_variants(data.get("variants", []), generated)
+    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8")
+    print(f"   ✅ {path.name}: {len(data['variants'])} variants")
+
+
 def bootstrap() -> None:
     _FAQ_DIR.mkdir(parents=True, exist_ok=True)
     for cid, cat, question, url in _BOOTSTRAP:
@@ -91,8 +161,8 @@ def main() -> None:
         return
     if not args.paths:
         ap.error("Provide --bootstrap or one or more YAML paths")
-    # variant generation lives in Task C1
-    raise SystemExit("variant generation lives in Task C1 — run bootstrap first")
+    for p in args.paths:
+        process(p)
 
 
 if __name__ == "__main__":

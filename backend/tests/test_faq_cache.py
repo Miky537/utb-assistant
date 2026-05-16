@@ -116,3 +116,25 @@ def test_chunker_emits_multiple_tokens_for_long_text():
 
 def test_chunker_handles_empty():
     assert list(_chunk_markdown("")) == []
+
+
+from scripts.generate_faq_variants import _merge_variants
+
+
+def test_merge_preserves_existing_first():
+    existing = ["Kdy je otevřeno?", "Úřední hodiny FAI"]
+    new = ["Kdy je otevreno?", "Otevírací doba"]  # 1st dup of existing[0]
+    out = _merge_variants(existing, new)
+    assert out[:2] == existing
+    assert "Otevírací doba" in out
+    assert len(out) == 3                          # the dup is dropped
+
+
+def test_merge_dedupes_via_normalization():
+    existing = ["Úřední hodiny"]
+    new = ["UREDNI HODINY", "uředni hodiny "]     # both normalize the same
+    assert _merge_variants(existing, new) == existing
+
+
+def test_merge_skips_empty():
+    assert _merge_variants(["x"], ["", "  "]) == ["x"]
