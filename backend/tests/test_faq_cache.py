@@ -229,3 +229,31 @@ def test_lookup_no_results_returns_dense_vec():
     assert out["top1_score"] is None
     assert out["top2_score"] is None
     assert len(out["dense_vec"]) == 1024
+
+
+def test_stream_faq_hit_emits_sources_tokens_done():
+    from backend.faq_cache import stream_faq_hit
+    payload = {
+        "canonical_question": "Q?",
+        "canonical_answer": "Krátká odpověď.",
+        "source_urls": ["https://fai.utb.cz/x", "https://fai.utb.cz/y"],
+    }
+    events = list(stream_faq_hit(payload))
+    assert events[0][0] == "sources"
+    assert len(events[0][1]) == 2
+    assert events[0][1][0]["url"] == "https://fai.utb.cz/x"
+    assert events[0][1][0]["title"] == "Q?"
+    token_events = [e for e in events if e[0] == "token"]
+    assert "".join(t for _, t in token_events) == "Krátká odpověď."
+    assert events[-1] == ("done", None)
+
+
+def test_stream_faq_hit_empty_sources():
+    from backend.faq_cache import stream_faq_hit
+    events = list(stream_faq_hit({
+        "canonical_question": "Q?",
+        "canonical_answer": "A.",
+        "source_urls": [],
+    }))
+    assert events[0] == ("sources", [])
+    assert events[-1] == ("done", None)

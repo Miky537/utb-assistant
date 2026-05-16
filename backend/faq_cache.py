@@ -93,3 +93,19 @@ def lookup_faq(query: str, _client=None, _embedder=None) -> dict:
         "top2_score": top2,
         "dense_vec": dense_vec,
     }
+
+
+def _payload_to_sources(payload: dict) -> list[dict]:
+    """Convert FAQ payload source_urls into docs_to_sources-compatible dicts."""
+    title = payload.get("canonical_question", "FAQ")
+    return [
+        {"title": title, "url": url, "source": url, "source_type": "web"}
+        for url in (payload.get("source_urls") or [])
+    ]
+
+
+def stream_faq_hit(payload: dict):
+    """Yield cache-hit event sequence: sources -> tokens -> done."""
+    yield ("sources", _payload_to_sources(payload))
+    yield from _chunk_markdown(payload.get("canonical_answer", ""))
+    yield ("done", None)
