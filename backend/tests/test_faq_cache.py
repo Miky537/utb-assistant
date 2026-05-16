@@ -1,4 +1,6 @@
 """Unit tests for the FAQ semantic cache."""
+import os
+
 import pytest
 
 from backend.config import _normalize_faq_query
@@ -320,3 +322,103 @@ def test_metrics_false_positive():
     assert m["fp"] == 1
     assert m["tn"] == 1
     assert m["fp_rate"] == 0.5
+
+
+from fastapi.testclient import TestClient
+
+
+def _make_client(monkeypatch):
+    """Create a TestClient with warmup-triggering functions patched out."""
+    import backend.rag_chatbot as chatbot_mod
+    import backend.intent as intent_mod
+    monkeypatch.setattr(chatbot_mod, "chat_stream",
+                        lambda *a, **kw: iter([("token", "x"), ("done", None)]))
+    monkeypatch.setattr(intent_mod, "expand_query", lambda q: q)
+    monkeypatch.setattr(intent_mod, "rewrite_query", lambda q: q)
+    api_key = "test-key"
+    monkeypatch.setenv("FAI_CHAT_API_KEY", api_key)
+    from backend.api.main import app
+    return TestClient(app, raise_server_exceptions=False), api_key
+
+
+def test_chat_endpoint_faq_hit_streams_canned_answer(monkeypatch):
+    """First-turn /chat with cache HIT yields canned answer events, no chat_stream call."""
+    from backend.api import routes as routes_mod
+
+    fake_payload = {
+        "canonical_question": "Q?",
+        "canonical_answer": "Krátká odpověď.",
+        "source_urls": ["https://fai.utb.cz/x"],
+    }
+    monkeypatch.setattr(routes_mod, "lookup_faq",
+                        lambda q: {"hit": True, "payload": fake_payload,
+                                   "top1_score": 0.95, "top2_score": 0.80,
+                                   "dense_vec": [0.0]*1024})
+    chat_stream_called = []
+    monkeypatch.setattr(routes_mod, "chat_stream",
+                        lambda *a, **kw: chat_stream_called.append(True) or iter([]))
+
+    client, api_key = _make_client(monkeypatch)
+    r = client.post("/chat",
+                    headers={"x-api-key": api_key},
+                    json={"query": "test", "history": []})
+    assert r.status_code == 200
+    body = r.text
+    assert '"type": "sources"' in body
+    assert '"type": "token"' in body
+    assert '"type": "done"' in body
+    assert chat_stream_called == []  # cache hit means chat_stream NOT called
+
+
+def test_chat_endpoint_faq_miss_falls_through_to_rag(monkeypatch):
+    """First-turn /chat with cache MISS forwards dense_vec to search_documents."""
+    from backend.api import routes as routes_mod
+
+    fake_dense = [0.1] * 1024
+    monkeypatch.setattr(routes_mod, "lookup_faq",
+                        lambda q: {"hit": False, "payload": None,
+                                   "top1_score": 0.50, "top2_score": None,
+                                   "dense_vec": fake_dense})
+    search_calls = []
+    def fake_search(query, dense_vec=None, **kw):
+        search_calls.append({"query": query, "dense_vec": dense_vec})
+        return [{"text": "doc", "url": "u", "source": "u"}]
+    monkeypatch.setattr(routes_mod, "search_documents", fake_search)
+    chat_stream_calls = []
+    def fake_chat(*args, **kw):
+        chat_stream_calls.append({"args": args, "documents": kw.get("documents")})
+        yield ("token", "answer")
+        yield ("done", None)
+    monkeypatch.setattr(routes_mod, "chat_stream", fake_chat)
+
+    client, api_key = _make_client(monkeypatch)
+    r = client.post("/chat",
+                    headers={"x-api-key": api_key},
+                    json={"query": "test", "history": []})
+    assert r.status_code == 200
+    assert len(search_calls) == 1
+    assert search_calls[0]["dense_vec"] == fake_dense  # shared dense_vec forwarded
+    assert len(chat_stream_calls) == 1
+    assert chat_stream_calls[0]["documents"] is not None  # docs passed to chat_stream
+
+
+def test_chat_endpoint_multiturn_skips_faq_cache(monkeypatch):
+    """Multi-turn /chat (history non-empty) goes through full RAG, never calls lookup_faq."""
+    from backend.api import routes as routes_mod
+
+    lookup_calls = []
+    monkeypatch.setattr(routes_mod, "lookup_faq",
+                        lambda q: lookup_calls.append(q) or {"hit": True, "payload": {}, "top1_score": 1, "top2_score": 0, "dense_vec": [0.0]*1024})
+    monkeypatch.setattr(routes_mod, "chat_stream",
+                        lambda *a, **kw: iter([("token", "x"), ("done", None)]))
+
+    client, api_key = _make_client(monkeypatch)
+    r = client.post("/chat",
+                    headers={"x-api-key": api_key},
+                    json={"query": "follow-up?",
+                          "history": [
+                              {"role": "user", "content": "prev q"},
+                              {"role": "assistant", "content": "prev a"},
+                          ]})
+    assert r.status_code == 200
+    assert lookup_calls == []  # FAQ NOT consulted on multi-turn
