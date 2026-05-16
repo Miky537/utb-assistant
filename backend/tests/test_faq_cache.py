@@ -67,3 +67,52 @@ def test_empty_variants_raises():
 def test_status_field_optional():
     ok = dict(_VALID); ok["status"] = "needs_verification"
     assert validate_payload(ok) == ok
+
+
+from backend.faq_cache import _check_faq_hit, _chunk_markdown
+
+
+# threshold logic
+@pytest.mark.parametrize("t1,t2,expected", [
+    (0.95, 0.80, True),    # strong hit
+    (0.85, 0.70, False),   # below threshold
+    (0.95, 0.93, False),   # margin too small
+    (0.95, None, True),    # only 1 result
+    (None, None, False),   # empty
+    (0.90, 0.85, True),    # threshold boundary inclusive
+    (0.94, 0.90, True),    # margin boundary inclusive
+    (0.90, 0.90, False),   # zero margin tied at threshold
+])
+def test_check_faq_hit(t1, t2, expected):
+    assert _check_faq_hit(t1, t2) is expected
+
+
+# chunker — word-aware, never splits inside a token
+def test_chunker_preserves_text():
+    text = "Úřední hodiny: pondělí 8:00–11:00.\nKontakt: studium@fai.utb.cz"
+    assembled = "".join(chunk for _, chunk in _chunk_markdown(text))
+    assert assembled == text
+
+
+def test_chunker_preserves_markdown_links():
+    """[label](url) must not be split mid-token — protects against bracket
+    breakage that breaks frontend markdown rendering."""
+    text = "Viz [úřední hodiny](https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/) pro detail."
+    events = list(_chunk_markdown(text))
+    for _, chunk in events:
+        # No chunk should end mid-token (whitespace boundary only or stream end)
+        assert not chunk or chunk[-1].isspace() or chunk == events[-1][1]
+    assembled = "".join(chunk for _, chunk in events)
+    assert assembled == text
+
+
+def test_chunker_emits_multiple_tokens_for_long_text():
+    text = " ".join(["word%d" % i for i in range(20)])  # ~140 chars
+    events = list(_chunk_markdown(text))
+    assert len(events) >= 2
+    assembled = "".join(chunk for _, chunk in events)
+    assert assembled == text
+
+
+def test_chunker_handles_empty():
+    assert list(_chunk_markdown("")) == []
