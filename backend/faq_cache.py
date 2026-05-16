@@ -10,6 +10,7 @@ from backend.constants import (
     FAQ_STREAM_CHUNK_CHARS,
     FAQ_STREAM_DELAY_MS,
 )
+from backend.config import _normalize_faq_query
 
 _logger = logging.getLogger("fai_chat_api.faq")
 _WORD_RE = re.compile(r"\S+\s*")
@@ -42,3 +43,53 @@ def _chunk_markdown(text: str):
             buf += tok
     if buf:
         yield ("token", buf)
+
+
+def lookup_faq(query: str, _client=None, _embedder=None) -> dict:
+    """Embed query, query the cache, return hit/miss + shared dense_vec.
+
+    The dense_vec is returned regardless of hit so the API can forward it to
+    search_documents on a miss (saves ~40 ms re-embed).
+    """
+    from backend.config import client as _default_client, embedding_model
+    qd = _client or _default_client
+    emb = _embedder or embedding_model
+
+    normalized = _normalize_faq_query(query)
+    t0 = time.perf_counter()
+    dense_vec = emb.encode([normalized])[0].tolist()
+    embed_ms = (time.perf_counter() - t0) * 1000.0
+
+    t0 = time.perf_counter()
+    result = qd.query_points(
+        collection_name=FAQ_COLLECTION_NAME,
+        query=dense_vec,
+        using="dense",
+        limit=2,
+        with_payload=True,
+    )
+    lookup_ms = (time.perf_counter() - t0) * 1000.0
+    points = list(result.points)
+
+    top1 = points[0].score if points else None
+    top2 = points[1].score if len(points) >= 2 else None
+    hit = _check_faq_hit(top1, top2)
+    payload = points[0].payload if (hit and points) else None
+
+    _logger.info(
+        "faq_lookup q=%r hit=%s top1=%s top2=%s canonical_id=%s "
+        "embed_ms=%.1f lookup_ms=%.1f",
+        query[:80], hit,
+        f"{top1:.3f}" if top1 is not None else None,
+        f"{top2:.3f}" if top2 is not None else None,
+        (payload or {}).get("canonical_id"),
+        embed_ms, lookup_ms,
+    )
+
+    return {
+        "hit": hit,
+        "payload": payload,
+        "top1_score": top1,
+        "top2_score": top2,
+        "dense_vec": dense_vec,
+    }

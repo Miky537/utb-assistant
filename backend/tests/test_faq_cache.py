@@ -170,3 +170,62 @@ def test_build_points_one_per_variant():
     assert points[1].payload["canonical_answer"] == "A."
     assert points[1].payload["canonical_id"] == "faq_test"
     assert list(points[0].vector.keys()) == ["dense"]
+
+
+def _mk_scored(score, payload):
+    sp = MagicMock()
+    sp.score = score
+    sp.payload = payload
+    return sp
+
+
+def _mk_result(points):
+    r = MagicMock()
+    r.points = points
+    return r
+
+
+def test_lookup_hit_returns_payload_and_scores():
+    from backend.faq_cache import lookup_faq
+    emb = MagicMock()
+    emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
+    qd = MagicMock()
+    qd.query_points.return_value = _mk_result([
+        _mk_scored(0.95, {"canonical_id": "faq_test", "canonical_answer": "A"}),
+        _mk_scored(0.80, {"canonical_id": "faq_other"}),
+    ])
+    out = lookup_faq("test", _client=qd, _embedder=emb)
+    assert out["hit"] is True
+    assert out["top1_score"] == 0.95
+    assert out["top2_score"] == 0.80
+    assert out["payload"]["canonical_id"] == "faq_test"
+    assert len(out["dense_vec"]) == 1024
+
+
+def test_lookup_ambiguous_miss():
+    from backend.faq_cache import lookup_faq
+    emb = MagicMock()
+    emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
+    qd = MagicMock()
+    qd.query_points.return_value = _mk_result([
+        _mk_scored(0.92, {"canonical_id": "a"}),
+        _mk_scored(0.91, {"canonical_id": "b"}),
+    ])
+    out = lookup_faq("test", _client=qd, _embedder=emb)
+    assert out["hit"] is False
+    assert out["payload"] is None
+    assert len(out["dense_vec"]) == 1024
+
+
+def test_lookup_no_results_returns_dense_vec():
+    from backend.faq_cache import lookup_faq
+    emb = MagicMock()
+    emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
+    qd = MagicMock()
+    qd.query_points.return_value = _mk_result([])
+    out = lookup_faq("test", _client=qd, _embedder=emb)
+    assert out["hit"] is False
+    assert out["payload"] is None
+    assert out["top1_score"] is None
+    assert out["top2_score"] is None
+    assert len(out["dense_vec"]) == 1024
