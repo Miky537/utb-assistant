@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from backend.rag_chatbot import chat_stream, MAX_HISTORY
+from backend.faq_cache import lookup_faq, stream_faq_hit
+from backend.search import search_documents
 
 from .adapters import docs_to_sources, history_to_tuples
 from .auth import require_api_key
@@ -45,10 +47,22 @@ async def chat_endpoint(req: ChatRequest, request: Request) -> StreamingResponse
 
     def producer() -> None:
         try:
-            for event_type, payload in chat_stream(req.query, history_tuples):
-                loop.call_soon_threadsafe(queue.put_nowait, (event_type, payload))
+            if not history_tuples:
+                decision = lookup_faq(req.query)
+                if decision["hit"]:
+                    for event_type, payload in stream_faq_hit(decision["payload"]):
+                        loop.call_soon_threadsafe(queue.put_nowait, (event_type, payload))
+                    return
+                # miss: pre-retrieve with shared dense_vec, then full RAG
+                docs = search_documents(req.query, dense_vec=decision["dense_vec"])
+                for event_type, payload in chat_stream(req.query, history_tuples, documents=docs):
+                    loop.call_soon_threadsafe(queue.put_nowait, (event_type, payload))
+            else:
+                # multi-turn: full RAG path (follow-ups may need _reformulate_followup)
+                for event_type, payload in chat_stream(req.query, history_tuples):
+                    loop.call_soon_threadsafe(queue.put_nowait, (event_type, payload))
         except Exception as e:
-            logger.exception("chat_stream crashed rid=%s", rid)
+            logger.exception("chat producer crashed rid=%s", rid)
             loop.call_soon_threadsafe(queue.put_nowait, ('error', str(e)))
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, _STREAM_END)
