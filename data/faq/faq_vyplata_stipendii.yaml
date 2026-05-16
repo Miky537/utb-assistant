@@ -1,0 +1,11 @@
+canonical_id: faq_vyplata_stipendii
+canonical_question: Kdy se vyplácejí stipendia?
+category: stipendia
+canonical_answer: TBD — vyplňte ručně z https://www.utb.cz/studenti/stipendia/
+source_urls:
+- https://www.utb.cz/studenti/stipendia/
+variants:
+- Kdy se vyplácejí stipendia?
+last_validated_at: TBD
+status: needs_verification
+version: 1

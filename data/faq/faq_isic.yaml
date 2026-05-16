@@ -1,0 +1,11 @@
+canonical_id: faq_isic
+canonical_question: Jak získat nebo aktivovat ISIC?
+category: prvaci
+canonical_answer: TBD — vyplňte ručně z https://www.utb.cz/studenti/isic/
+source_urls:
+- https://www.utb.cz/studenti/isic/
+variants:
+- Jak získat nebo aktivovat ISIC?
+last_validated_at: TBD
+status: needs_verification
+version: 1
