@@ -193,7 +193,9 @@ def _extract_html_tables(raw_html: str) -> list[dict]:
                 md_lines.append('| ' + ' | '.join('---' for _ in range(num_cols)) + ' |')
             for row in data_rows:
                 padded = row + [''] * (num_cols - len(row))
-                md_lines.append('| ' + ' | '.join(padded) + ' |')
+                rendered = ['[prázdná buňka]' if c.strip() in ('-', '–', '—') else c
+                            for c in padded]
+                md_lines.append('| ' + ' | '.join(rendered) + ' |')
 
             results.append({
                 'table_index': table_index,
@@ -245,6 +247,11 @@ def _strip_html_tables(raw_html: str) -> str:
     return re.sub(r'<table[\s\S]*?</table>', ' ', raw_html, flags=re.IGNORECASE)
 
 
+_DASH_TD_RE = re.compile(
+    r'(?is)<td[^>]*>\s*(?:&#8211;|&ndash;|&mdash;|[-–—])\s*</td>'
+)
+
+
 def clean_html(text: str) -> str:
     """Strip HTML tags and clean up text while preserving paragraph boundaries."""
     if not text:
@@ -254,13 +261,15 @@ def clean_html(text: str) -> str:
     clean = re.sub(r'<!--.*?-->', ' ', clean, flags=re.DOTALL)
     clean = re.sub(r'(?i)<br\s*/?>', '\n', clean)
     clean = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n\n', clean)
+    clean = _DASH_TD_RE.sub('<td>[prázdná buňka]</td>', clean)
     # Drop inline formatting without adding a space so "2026/2<strong>7</strong>" -> "2026/27"
     clean = re.sub(r'(?i)</?(?:strong|b|em|i|u|s|mark|span|a|abbr|cite|code|sup|sub)[^>]*>', '', clean)
     clean = re.sub(r'<[^>]+>', ' ', clean)
     clean = html.unescape(clean)
     clean = normalize_meta_fields(clean)
-    # WordPress shortcodes, e.g. [gallery ids="1,2"]
-    clean = re.sub(r'\[/?[\w-]+[^\]]*\]', ' ', clean)
+    # WordPress shortcodes always start with lowercase ASCII (e.g. [gallery ids="1,2"]).
+    # Tight match preserves Czech-text brackets like [prázdná buňka] used as cell markers.
+    clean = re.sub(r'\[/?[a-z][a-z0-9_-]*(?:\s[^\]]{0,200})?\]', ' ', clean)
     clean = re.sub(r'[ \t]+', ' ', clean)
     clean = re.sub(r'\n\s*\n+', '\n\n', clean)
     clean = '\n'.join(line.strip() for line in clean.split('\n'))
