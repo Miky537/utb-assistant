@@ -13,6 +13,8 @@ Usage:
 """
 import argparse
 import datetime as _dt
+import json as _json
+import re
 import sys
 from pathlib import Path
 
@@ -23,6 +25,50 @@ import yaml
 from backend.ingest.faq_loader import load_faq_yaml, validate_payload
 
 _FAQ_DIR = Path(__file__).resolve().parent.parent / "data" / "faq"
+
+_NO_INFO_PHRASES = (
+    "nemám v databázi dostatek informací",
+    "nemám dostatek informací",
+    "nemám informace",
+    "v databázi není dostatek",
+    "neznám odpověď",
+)
+
+_SCRAPED_DIR = Path(__file__).resolve().parent.parent / "backend" / "data" / "scraped"
+_scraped_files = sorted(_SCRAPED_DIR.glob("utb-fai-*.json"))
+_SCRAPED_JSON: Path | None = _scraped_files[-1] if _scraped_files else None
+if _SCRAPED_JSON is None:
+    print(
+        f"WARN: no utb-fai-*.json under {_SCRAPED_DIR} — empty-content guard disabled",
+        file=sys.stderr,
+    )
+
+
+_WHITESPACE_RE = re.compile(r'\s+')
+
+
+def _source_urls_with_empty_content(urls: list[str]) -> list[str]:
+    """Return source URLs whose scraped post_content is empty/missing."""
+    if _SCRAPED_JSON is None or not urls:
+        return []
+    wanted = set(urls)
+    seen = {u: False for u in urls}
+    raw = _SCRAPED_JSON.read_text(encoding="utf-8")
+    dec = _json.JSONDecoder()
+    i = 0
+    n = len(raw)
+    while i < n:
+        m = _WHITESPACE_RE.match(raw, i)
+        if m:
+            i = m.end()
+        if i >= n:
+            break
+        obj, i = dec.raw_decode(raw, i)
+        src = obj.get("_source", {})
+        perm = src.get("permalink", "")
+        if perm in wanted and (src.get("post_content") or "").strip():
+            seen[perm] = True
+    return [u for u, ok in seen.items() if not ok]
 
 
 def _strip_zdroje(text: str) -> str:
@@ -35,17 +81,26 @@ def _strip_zdroje(text: str) -> str:
 
 
 def draft_one(path: Path, force: bool = False) -> str:
-    """Returns 'drafted' / 'skipped' / 'error'."""
+    """Returns 'drafted (N chars)' / 'skipped (...)' / 'refused (...)'."""
     data = validate_payload(load_faq_yaml(path))
     if data.get("status") == "verified" and not force:
         return "skipped (verified)"
     if data.get("canonical_answer") and "TBD" not in data["canonical_answer"] and not force:
         return "skipped (already drafted)"
 
+    empty = _source_urls_with_empty_content(list(data.get("source_urls", [])))
+    if empty:
+        print(f"   WARN: source_urls with empty post_content in scraped JSON: {empty}",
+              file=sys.stderr)
+
     # Lazy import — chat() loads embedder + LLM warmup, ~7s
     from backend.rag_chatbot import chat
     answer, _ = chat(data["canonical_question"])
     answer = _strip_zdroje(answer)
+
+    low = answer.lower()
+    if any(phrase in low for phrase in _NO_INFO_PHRASES):
+        return f"refused (no-info draft; first 80 chars: {answer[:80]!r})"
 
     data["canonical_answer"] = answer
     data["last_validated_at"] = _dt.date.today().isoformat()
