@@ -23,12 +23,33 @@ export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProp
   const canCopy = !isUser && message.content.length > 0
 
   const handleCopy = async () => {
+    const text = message.content
+    let ok = false
     try {
-      await navigator.clipboard.writeText(message.content)
+      if (window.isSecureContext && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        ok = true
+      } else {
+        // Insecure context (HTTP) fallback: legacy textarea + execCommand.
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.setAttribute('readonly', '')
+        ta.style.position = 'fixed'
+        ta.style.top = '0'
+        ta.style.left = '0'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.focus()
+        ta.select()
+        ok = document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+    } catch {
+      ok = false
+    }
+    if (ok) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
-    } catch {
-      // navigator.clipboard unavailable (insecure context, old browser) — no-op.
     }
   }
 
@@ -83,61 +104,65 @@ export function MessageBubble({ message, onRephrasingSelect }: MessageBubbleProp
           </div>
         )}
 
-        {canCopy && (
-          <button
-            type="button"
-            onClick={handleCopy}
-            aria-label={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
-            title={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
-            className="-mt-0.5 self-end rounded-md p-1 text-muted-foreground/70 opacity-0 transition-opacity hover:text-utb-primary focus-visible:opacity-100 focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40 group-hover:opacity-100 [@media(hover:none)]:opacity-60"
-          >
-            {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
-          </button>
+        {(canCopy || hasSources) && (
+          <div className="flex w-full items-center gap-2">
+            {hasSources && (
+              <button
+                type="button"
+                onClick={() => setSourcesOpen((o) => !o)}
+                aria-expanded={sourcesOpen}
+                aria-controls={`${message.id}-sources`}
+                className="group inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-utb-primary focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40"
+              >
+                <ChevronDown
+                  className={cn(
+                    'h-3 w-3 transition-transform duration-200',
+                    sourcesOpen && 'rotate-180',
+                  )}
+                  aria-hidden
+                />
+                <span className="underline-offset-2 group-hover:underline">
+                  Z čeho jsem čerpal?
+                </span>
+                <span className="text-muted-foreground/60 group-hover:text-utb-primary/60">
+                  ({message.sources!.length})
+                </span>
+              </button>
+            )}
+            {canCopy && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                aria-label={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
+                title={copied ? 'Zkopírováno' : 'Kopírovat odpověď'}
+                className="ml-auto rounded-md p-1 text-muted-foreground/70 opacity-0 transition-opacity hover:text-utb-primary focus-visible:opacity-100 focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40 group-hover:opacity-100 [@media(hover:none)]:opacity-60"
+              >
+                {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
+              </button>
+            )}
+          </div>
         )}
 
         {hasSources && (
-          <div className="w-full">
-            <button
-              type="button"
-              onClick={() => setSourcesOpen((o) => !o)}
-              aria-expanded={sourcesOpen}
-              aria-controls={`${message.id}-sources`}
-              className="group inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-utb-primary focus-visible:text-utb-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-utb-primary/40"
-            >
-              <ChevronDown
-                className={cn(
-                  'h-3 w-3 transition-transform duration-200',
-                  sourcesOpen && 'rotate-180',
-                )}
-                aria-hidden
-              />
-              <span className="underline-offset-2 group-hover:underline">
-                Z čeho jsem čerpal?
-              </span>
-              <span className="text-muted-foreground/60 group-hover:text-utb-primary/60">
-                ({message.sources!.length})
-              </span>
-            </button>
-            <AnimatePresence initial={false}>
-              {sourcesOpen && (
-                <motion.div
-                  key="sources"
-                  id={`${message.id}-sources`}
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div className="flex flex-wrap gap-1.5 pt-2">
-                    {message.sources!.map((source, i) => (
-                      <SourceChip key={`${message.id}-src-${i}`} source={source} index={i} />
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          <AnimatePresence initial={false}>
+            {sourcesOpen && (
+              <motion.div
+                key="sources"
+                id={`${message.id}-sources`}
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full overflow-hidden"
+              >
+                <div className="flex flex-wrap gap-1.5 pt-2">
+                  {message.sources!.map((source, i) => (
+                    <SourceChip key={`${message.id}-src-${i}`} source={source} index={i} />
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         )}
 
         {hasRephrasings && onRephrasingSelect && (
