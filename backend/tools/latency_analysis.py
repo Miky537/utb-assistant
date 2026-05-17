@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone latency / per-stage breakdown for FAI UTB chatbot.
-
-Runs 20 curated queries × 6 variants × 2 modes = 240 measurements.
-Captures TIMING <stage> <ms> log lines emitted by `backend._timing`
-and aggregates per-stage mean/p50/p95/cold-vs-warm.
-
-Usage:
-    FAI_TIMING_ENABLED=1 python -u backend/tools/latency_analysis.py \
-        [--out test_logs/latency_report_<date>.md] [--mode A,B] [--queries N]
-
-Modes:
-  A  search_documents only (no LLM)
-  B  chat() full path (search + reorder + format_context + Ollama)
-
-Default --mode A,B runs both. --queries N caps to first N curated queries
-(useful for smoke tests). Cold variants drop the Ollama model with
-keep_alive=0 between runs; warm variants are sequential.
-"""
+"""Standalone latency / per-stage breakdown for FAI UTB chatbot."""
 from __future__ import annotations
 
 import argparse
@@ -33,26 +16,22 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-# Force the harness on BEFORE any backend module is imported (env is read at import time).
+# Force timing harness on before any backend import (env read at import time).
 os.environ['FAI_TIMING_ENABLED'] = '1'
 
 import requests  # noqa: E402
 
-# These imports trigger heavy model loads (BGE, Jina, Qdrant, Ollama warmup).
 print("Loading models and DB...", flush=True)
 from backend.search import search_documents  # noqa: E402
 from backend.rag_chatbot import chat_stream, OLLAMA_MODEL, OLLAMA_URL  # noqa: E402
 from backend import _timing as T  # noqa: E402
 
 
-# -----------------------------------------------------------------------------
-# Curated query set: 18 CS quick + 2 EN canary = 20 (see report Setup section).
-# -----------------------------------------------------------------------------
 def load_query_set(limit: int | None = None) -> list[dict]:
     base = _REPO_ROOT / 'backend' / 'eval' / 'quick'
     cs = json.loads((base / 'paraphrases_cs.json').read_text(encoding='utf-8'))
     en = json.loads((base / 'paraphrases_en.json').read_text(encoding='utf-8'))
-    en_canary_ids = {101, 102}  # Dean of FAI + Office hours — parallels CS bug class
+    en_canary_ids = {101, 102}
     queries = []
     for r in cs:
         queries.append({
@@ -76,9 +55,6 @@ def load_query_set(limit: int | None = None) -> list[dict]:
     return queries
 
 
-# -----------------------------------------------------------------------------
-# Capture handler: keep TIMING log lines in memory for the current run.
-# -----------------------------------------------------------------------------
 class _TimingCapture(logging.Handler):
     def __init__(self) -> None:
         super().__init__()
@@ -109,9 +85,6 @@ def _parse_lines(qidx: int, variant: str) -> dict[str, float]:
     return sums
 
 
-# -----------------------------------------------------------------------------
-# Ollama context drop for "cold" runs.
-# -----------------------------------------------------------------------------
 def _drop_ollama_model() -> None:
     """Send keep_alive=0 to unload the model from VRAM (returns immediately)."""
     base = OLLAMA_URL.replace('/api/generate', '').replace('/api/chat', '')
@@ -123,13 +96,9 @@ def _drop_ollama_model() -> None:
         )
     except Exception as e:
         print(f"[warn] ollama unload failed: {e}", file=sys.stderr)
-    # Brief settle so the next query genuinely re-warms.
     time.sleep(2.0)
 
 
-# -----------------------------------------------------------------------------
-# Run one measurement.
-# -----------------------------------------------------------------------------
 def _run_one(mode: str, qrec: dict, variant: str) -> dict:
     qidx = qrec['qidx']
     query = qrec['query']
@@ -174,9 +143,6 @@ def _run_one(mode: str, qrec: dict, variant: str) -> dict:
     }
 
 
-# -----------------------------------------------------------------------------
-# Aggregation helpers.
-# -----------------------------------------------------------------------------
 def _percentile(values: list[float], p: float) -> float:
     if not values:
         return 0.0
@@ -232,7 +198,6 @@ def _cold_vs_warm(results: list[dict]) -> dict[str, dict]:
 
 
 def _top_slowest_queries(results: list[dict], k: int = 5) -> list[dict]:
-    # Use the warm-N runs (steady state) — cold dominated by model load.
     warm = [r for r in results if not r['is_cold']]
     by_query: dict[int, list[dict]] = {}
     for r in warm:
@@ -241,14 +206,11 @@ def _top_slowest_queries(results: list[dict], k: int = 5) -> list[dict]:
     for qidx, runs in by_query.items():
         means = statistics.mean(r['total_ms'] for r in runs)
         sample = runs[0]
-        # Bottleneck = slowest stage (averaged across the warm runs).
         stage_means: dict[str, float] = {}
         for r in runs:
             for stage, ms in r['stages'].items():
                 stage_means.setdefault(stage, []).append(ms)  # type: ignore
-        # collapse list to mean
         sm = {k_: statistics.mean(v) for k_, v in stage_means.items()}  # type: ignore
-        # exclude the synthetic "search_documents_total" / "ollama_generate_total" parents
         bottleneck_candidates = {
             k_: v for k_, v in sm.items()
             if k_ not in {'search_documents_total', 'rrf_ce_core_total'}
@@ -268,9 +230,6 @@ def _top_slowest_queries(results: list[dict], k: int = 5) -> list[dict]:
     return rows[:k]
 
 
-# -----------------------------------------------------------------------------
-# Markdown report.
-# -----------------------------------------------------------------------------
 def _md_table(headers: list[str], rows: list[list]) -> str:
     out = ['| ' + ' | '.join(headers) + ' |']
     out.append('|' + '|'.join('---' for _ in headers) + '|')
@@ -460,9 +419,6 @@ def _build_report(results: list[dict], cli_args, queries: list[dict]) -> str:
     return '\n'.join(parts)
 
 
-# -----------------------------------------------------------------------------
-# Entry point.
-# -----------------------------------------------------------------------------
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--mode', default='A,B', help='Comma-separated: A, B, or A,B')
@@ -478,23 +434,20 @@ def main() -> int:
         print("--mode must contain A and/or B", file=sys.stderr)
         return 2
 
-    # Wire the capture handler.
     timing_logger = logging.getLogger('fai_timing')
     timing_logger.setLevel(logging.INFO)
     timing_logger.addHandler(_capture)
-    timing_logger.propagate = False  # Don't double-log via root.
+    timing_logger.propagate = False
 
     queries = load_query_set(limit=args.queries)
     print(f"Loaded {len(queries)} queries.", flush=True)
 
-    # Single warmup so first measurement is not the genuine cold-start of everything.
     print("Warmup: 1 throwaway query (chat_stream)...", flush=True)
     _capture.lines.clear()
     T.set_run(-1, 'warmup')
     for evt, payload in chat_stream("FAI UTB co je?"):
         if evt == 'token':
-            break  # break after TTFT — full warmup not needed
-    # drain remaining chunks so the connection closes cleanly
+            break
     T.reset_run()
     _capture.lines.clear()
 
@@ -520,12 +473,10 @@ def main() -> int:
                     flush=True,
                 )
 
-    # Optional raw dump for re-aggregation later.
     if args.raw:
         Path(args.raw).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
         print(f"\nRaw runs → {args.raw}", flush=True)
 
-    # Build + write the markdown report.
     out_path = args.out or f"test_logs/latency_report_{datetime.date.today().isoformat()}.md"
     out_path = str(_REPO_ROOT / out_path) if not os.path.isabs(out_path) else out_path
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)

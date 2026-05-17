@@ -8,7 +8,6 @@ import os
 import sys
 import uuid
 
-# Fix Windows console encoding for emoji/Unicode output
 if sys.platform == "win32" and sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -33,14 +32,14 @@ try:
         VectorParams,
     )
 except ImportError:
-    print("❌ qdrant-client není nainstalován!")
+    print("qdrant-client není nainstalován!")
     print("   pip install qdrant-client[fastembed]")
     sys.exit(1)
 
 try:
     from fastembed import SparseTextEmbedding
 except ImportError:
-    print("❌ fastembed není nainstalován!")
+    print("fastembed není nainstalován!")
     print("   pip install qdrant-client[fastembed]")
     sys.exit(1)
 
@@ -55,7 +54,7 @@ import logging
 logging.getLogger("pdfminer").setLevel(logging.ERROR)
 
 from backend.ingest.text_utils import (
-    clean_text, is_meaningful,
+    is_meaningful,
     _normalize_tags, _is_document_wrapper,
     _extract_academic_year, _academic_year_start, _extract_program_name,
     _page_category, _is_archive_page, _is_low_priority_page,
@@ -75,10 +74,10 @@ def _load_contextual_descriptions() -> dict[str, str]:
         with open(CONTEXTUAL_DESCRIPTIONS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict) and data:
-            print(f"📝 Načteno {len(data)} kontextuálních popisů z {CONTEXTUAL_DESCRIPTIONS_FILE.name}")
+            print(f"Načteno {len(data)} kontextuálních popisů z {CONTEXTUAL_DESCRIPTIONS_FILE.name}")
         return data if isinstance(data, dict) else {}
     except Exception as e:
-        print(f"⚠  Nepodařilo se načíst {CONTEXTUAL_DESCRIPTIONS_FILE.name}: {e}")
+        print(f"Nepodařilo se načíst {CONTEXTUAL_DESCRIPTIONS_FILE.name}: {e}")
         return {}
 
 
@@ -98,32 +97,32 @@ INDEXABLE_WEB_POST_TYPES = {
 }
 
 
-# MD5 hash of text content (for change detection).
 def hash_text(text: str) -> str:
+    """MD5 hash of text content (for change detection)."""
     return hashlib.md5(text.encode()).hexdigest()
 
 
-# MD5 hash of a JSON-serializable value.
 def hash_payload(value) -> str:
+    """MD5 hash of a JSON-serializable value."""
     serialized = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.md5(serialized.encode('utf-8')).hexdigest()
 
 
-# Deterministic UUID from a string ID (stable across runs).
 def stable_uuid(string_id: str) -> str:
+    """Deterministic UUID from a string ID (stable across runs)."""
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, string_id))
 
 
-# Load web content from the scraped JSON export.
 def load_web_content(content_file: Path) -> list[dict]:
+    """Load web content from the scraped JSON export."""
     if not content_file.exists():
-        print(f"⚠️  Soubor {content_file} neexistuje")
+        print(f"Soubor {content_file} neexistuje")
         return []
 
     with open(content_file, 'r', encoding='utf-8') as f:
         data = json.load(f)
 
-    print(f"📄 Načteno {len(data)} záznamů z webu")
+    print(f"Načteno {len(data)} záznamů z webu")
 
     documents = []
     for item in data:
@@ -205,7 +204,7 @@ def load_web_content(content_file: Path) -> list[dict]:
             doc['section_heading'] = html_headings[0][:120]
         documents.append(doc)
 
-    print(f"✅ {len(documents)} kvalitních webových dokumentů")
+    print(f"{len(documents)} kvalitních webových dokumentů")
     return documents
 
 
@@ -255,12 +254,12 @@ def build_synthetic_chunks() -> list[dict]:
     }]
 
 
-# Create the Qdrant collection if it doesn't exist yet.
 def get_or_create_collection(client: QdrantClient, collection_name: str):
+    """Create the Qdrant collection if it doesn't exist yet."""
     existing = [c.name for c in client.get_collections().collections]
 
     if collection_name not in existing:
-        print(f"🆕 Vytvářím novou kolekci: {collection_name}")
+        print(f"Vytvářím novou kolekci: {collection_name}")
         client.create_collection(
             collection_name=collection_name,
             vectors_config={
@@ -280,11 +279,11 @@ def get_or_create_collection(client: QdrantClient, collection_name: str):
             ),
         )
     else:
-        print(f"✅ Připojeno ke kolekci: {collection_name}")
+        print(f"Připojeno ke kolekci: {collection_name}")
 
 
-# All existing {string_id: content_hash} pairs from the collection.
 def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str, str]:
+    """All existing {string_id: content_hash} pairs from the collection."""
     hashes = {}
     offset = None
 
@@ -308,7 +307,6 @@ def get_existing_hashes(client: QdrantClient, collection_name: str) -> dict[str,
     return hashes
 
 
-# Chunk, embed, and upsert only changed documents.
 def process_documents(
     documents: list[dict],
     dense_model,
@@ -318,6 +316,7 @@ def process_documents(
     existing_hashes: dict[str, str],
     contextual_descriptions: dict[str, str] | None = None,
 ) -> tuple[int, int, int, set[str]]:
+    """Chunk, embed, and upsert only changed documents."""
     all_chunks = []
     all_chunk_ids = set()
     ctx_applied = 0
@@ -434,13 +433,13 @@ def process_documents(
     return added, updated, skipped, all_chunk_ids
 
 
-# Delete chunks that are no longer in the current data export.
 def delete_removed_chunks(
     client: QdrantClient,
     collection_name: str,
     existing_hashes: dict[str, str],
     current_chunk_ids: set[str]
 ) -> int:
+    """Delete chunks that are no longer in the current data export."""
     to_delete = [
         stable_uuid(sid)
         for sid in existing_hashes
@@ -459,24 +458,24 @@ def delete_removed_chunks(
     return len(to_delete)
 
 
-# Smoke test on a few queries; use test_retrieval.py for real quality checks.
 def test_search(
     client: QdrantClient,
     dense_model,
     sparse_model: SparseTextEmbedding,
     collection_name: str
 ):
+    """Smoke test on a few queries; use test_retrieval.py for real quality checks."""
     queries = [
         "přijímací řízení bakalářské studium",
         "státní závěrečné zkoušky",
         "kontakt děkan"
     ]
 
-    print("\n🧪 Testovací dotazy (hybrid search):")
+    print("\nTestovací dotazy (hybrid search):")
     print("-" * 50)
 
     for query in queries:
-        print(f"\n🔍 '{query}'")
+        print(f"\n'{query}'")
         dense_vec = dense_model.encode([query])[0].tolist()
         sparse_vec = list(sparse_model.embed([query]))[0]
 
@@ -530,25 +529,25 @@ def main():
     print("QDRANT RAG PIPELINE — FAI UTB")
     print("=" * 60)
 
-    print("\n🤖 Načítám dense embedding model (BGE-M3 remote API)...")
+    print("\nNačítám dense embedding model (BGE-M3 remote API)...")
     from backend.bge_client import BgeM3Embedder
     dense_model = BgeM3Embedder()
     if not dense_model.is_available():
-        print("⚠️  BGE-M3 API nedostupné, bude se používat lokální CPU fallback")
+        print("BGE-M3 API nedostupné, bude se používat lokální CPU fallback")
 
-    print("🤖 Načítám sparse model (BM25)...")
+    print("Načítám sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
     qdrant_url = os.getenv("QDRANT_URL")
     if not qdrant_url:
-        print("⚠️  QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
+        print("QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
         print("   Spusťte: docker compose up -d qdrant")
         sys.exit(1)
-    print(f"\n💾 Připojuji se k Qdrant serveru: {qdrant_url}")
+    print(f"\nPřipojuji se k Qdrant serveru: {qdrant_url}")
     client = QdrantClient(url=qdrant_url, timeout=300)
 
     if args.reset:
-        print("⚠️  Reset: mažu existující kolekci...")
+        print("Reset: mažu existující kolekci...")
         try:
             client.delete_collection(args.collection)
         except Exception:
@@ -556,7 +555,7 @@ def main():
 
     get_or_create_collection(client, args.collection)
 
-    print("\n🔍 Načítám existující hashe z databáze...")
+    print("\nNačítám existující hashe z databáze...")
     existing_hashes = get_existing_hashes(client, args.collection)
     print(f"   Existující chunků v DB: {len(existing_hashes)}")
 
@@ -564,9 +563,9 @@ def main():
     content_path = Path(args.content)
     if args.input_export and not content_path.exists():
         if not args.input_export.exists():
-            print(f"❌ ES export neexistuje: {args.input_export}")
+            print(f"ES export neexistuje: {args.input_export}")
             sys.exit(1)
-        print(f"\n📊 {content_path.name} chybí — generuji ze {args.input_export}")
+        print(f"\n{content_path.name} chybí — generuji ze {args.input_export}")
         from backend.tools.json_statistics import run_json_stats
         run_json_stats(args.input_export, content_path.parent)
 
@@ -574,14 +573,14 @@ def main():
         from backend.ingest.pdf_download import download_missing_pdfs
         pdf_urls_file = _REPO_ROOT / 'backend' / 'data' / 'scraped' / 'pdf_urls.txt'
         if pdf_urls_file.exists():
-            print("\n📥 Kontroluji a stahuji chybějící PDFka...")
+            print("\nKontroluji a stahuji chybějící PDFka...")
             dl, sk, fl = download_missing_pdfs(Path(args.pdfs), pdf_urls_file)
             print(f"   Staženo: {dl} | Už existovalo: {sk} | Chyby: {fl}")
         else:
-            print(f"\n⚠️  {pdf_urls_file} neexistuje — přeskakuji auto-download")
+            print(f"\n{pdf_urls_file} neexistuje — přeskakuji auto-download")
             print(f"   (předej --input-export <es_export.json> nebo vygeneruj přes json_statistics.py)")
 
-    print("\n📥 Načítám dokumenty...")
+    print("\nNačítám dokumenty...")
     content_resolved = Path(args.content).resolve()
     pdfs_resolved = Path(args.pdfs).resolve()
     web_docs = load_web_content(content_resolved)
@@ -600,24 +599,24 @@ def main():
     program_docs = []
     try:
         from backend.ingest.scrape_programs import build_program_chunks
-        print("\n🎓 Stahuji studijní programy z UTB...")
+        print("\nStahuji studijní programy z UTB...")
         program_docs = build_program_chunks()
         all_documents.extend(program_docs)
         print(f"   Program docs: {len(program_docs)}")
     except Exception as e:
-        print(f"⚠️  Nepodařilo se stáhnout studijní programy: {e}")
+        print(f"Nepodařilo se stáhnout studijní programy: {e}")
         print("   (pokračuji bez nich)")
 
     if not all_documents:
-        print("❌ Žádné dokumenty k zpracování!")
+        print("Žádné dokumenty k zpracování!")
         sys.exit(1)
 
-    print(f"\n📊 Celkem kvalitních dokumentů: {len(all_documents)} "
+    print(f"\nCelkem kvalitních dokumentů: {len(all_documents)} "
           f"(web={len(web_docs)} + pdf={len(pdf_docs)} + program={len(program_docs)})")
 
     contextual_descriptions = _load_contextual_descriptions()
 
-    print("\n🔢 Zpracovávám dokumenty...")
+    print("\nZpracovávám dokumenty...")
     added, updated, skipped, current_ids = process_documents(
         all_documents, dense_model, sparse_model,
         client, args.collection, existing_hashes,
@@ -628,7 +627,7 @@ def main():
 
     total = client.count(collection_name=args.collection).count
     print("\n" + "=" * 60)
-    print("✅ HOTOVO!")
+    print("HOTOVO!")
     print("=" * 60)
     print(f"   Přidáno:       {added}")
     print(f"   Aktualizováno: {updated}")

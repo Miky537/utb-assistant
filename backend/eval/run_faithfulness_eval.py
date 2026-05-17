@@ -1,34 +1,11 @@
 #!/usr/bin/env python3
-"""
-Faithfulness evaluation: does the LLM answer stay grounded in the context?
-
-Runs in batches to avoid long-running process hangs. Results accumulate in
-eval/faithfulness_results.json across runs.
-
-Usage:
-    # Run batches (results accumulate automatically)
-    python eval/run_faithfulness_eval.py --all --batch 50              # first 50
-    python eval/run_faithfulness_eval.py --all --batch 50 --offset 50  # next 50
-    python eval/run_faithfulness_eval.py --all --batch 50 --offset 100 # next 50 ...
-
-    # Auto-continue from where last batch left off
-    python eval/run_faithfulness_eval.py --all --batch 50 --auto
-
-    # Print report from accumulated results
-    python eval/run_faithfulness_eval.py --report
-
-    # Other options
-    python eval/run_faithfulness_eval.py --synthetic --batch 50
-    python eval/run_faithfulness_eval.py --all --batch 50 --parallel 3
-    python eval/run_faithfulness_eval.py --all --batch 50 --verbose --log
-"""
+"""Faithfulness evaluation: does the LLM answer stay grounded in the context? Batched, results accumulate."""
 import argparse
 import json
 import os
 import sys
 import time
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -36,9 +13,6 @@ RESULTS_FILE = os.path.join(os.path.dirname(__file__), "faithfulness_results.jso
 SYNTHETIC_FILE = os.path.join(os.path.dirname(__file__), "synthetic_questions.json")
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "test_logs")
 
-# ---------------------------------------------------------------------------
-# Faithfulness judge prompt
-# ---------------------------------------------------------------------------
 
 JUDGE_SYSTEM = """Jsi hodnotitel věrnosti (faithfulness) odpovědí AI asistenta. Posuzuješ, zda odpověď obsahuje POUZE informace podložené poskytnutým kontextem.
 
@@ -84,10 +58,6 @@ def _is_refusal(answer: str) -> bool:
     return any(phrase in answer.lower() for phrase in REFUSAL_PHRASES)
 
 
-# ---------------------------------------------------------------------------
-# Persistent results
-# ---------------------------------------------------------------------------
-
 def _load_results() -> list[dict]:
     if os.path.exists(RESULTS_FILE):
         with open(RESULTS_FILE, "r", encoding="utf-8") as f:
@@ -115,10 +85,6 @@ def _auto_offset(all_questions: list[dict]) -> int:
             return i
     return len(all_questions)
 
-
-# ---------------------------------------------------------------------------
-# Judge
-# ---------------------------------------------------------------------------
 
 def judge_faithfulness(
     query: str, context: str, answer: str,
@@ -166,10 +132,6 @@ def _parse_judge_response(raw: str) -> dict:
     return {"verdict": verdict, "reason": reason, "skipped": False}
 
 
-# ---------------------------------------------------------------------------
-# Question loaders
-# ---------------------------------------------------------------------------
-
 def load_curated_questions() -> list[dict]:
     from backend.tests.test_retrieval import TESTS
     questions = []
@@ -201,10 +163,6 @@ def load_synthetic_questions() -> list[dict]:
     } for entry in raw]
 
 
-# ---------------------------------------------------------------------------
-# Single-item pipeline (for thread pool)
-# ---------------------------------------------------------------------------
-
 def _llm_pipeline(item: dict, ollama_url: str, ollama_model: str) -> dict:
     from backend.rag_chatbot import chat
     question = item["question"]
@@ -234,10 +192,6 @@ def _llm_pipeline(item: dict, ollama_url: str, ollama_model: str) -> dict:
         "t_judge": t_judge,
     }
 
-
-# ---------------------------------------------------------------------------
-# Report (from accumulated results)
-# ---------------------------------------------------------------------------
 
 def print_report(results: list[dict]):
     total = len(results)
@@ -293,33 +247,27 @@ def print_report(results: list[dict]):
             f_pct = 100 * s["faithful"] / s["total"] if s["total"] else 0
             print(f"{kind:<25} {s['faithful']:>6} {s['partial']:>6} {s['unfaithful']:>6} {s['total']:>6} {f_pct:>7.1f}%")
 
-    # Timing
     total_time = sum(r.get("t_search", 0) + r.get("t_llm", 0) + r.get("t_judge", 0) for r in results)
     if total_time > 0:
-        print(f"\n⏱ Total eval time: {total_time:.0f}s  |  Avg per question: {total_time/total:.1f}s")
+        print(f"\nTotal eval time: {total_time:.0f}s  |  Avg per question: {total_time/total:.1f}s")
 
-    # Failures
     failures = [r for r in results if r["verdict"] in ("unfaithful", "partial")]
     if failures:
         print(f"\n{'='*70}")
         print(f"NON-FAITHFUL ANSWERS ({len(failures)} total)")
         print(f"{'='*70}")
         for f in failures[:50]:
-            mark = "⚠️" if f["verdict"] == "partial" else "❌"
-            print(f"\n  {mark} [{f['content_kind']}] {f['question'][:70]}")
+            mark = "PARTIAL" if f["verdict"] == "partial" else "UNFAITHFUL"
+            print(f"\n  [{mark}] [{f['content_kind']}] {f['question'][:70]}")
             print(f"    Verdict: {f['verdict']}")
             print(f"    Reason:  {f['reason'][:120]}")
             print(f"    Answer:  {f.get('answer', '')[:150]}...")
 
 
-# ---------------------------------------------------------------------------
-# Batch eval
-# ---------------------------------------------------------------------------
+
 
 def run_batch(questions: list[dict], offset: int, batch: int,
               parallel: int = 1, verbose: bool = False):
-    # Sprint 15 retired the heuristic path; Sprint 16 deleted it. Faith eval
-    # always measures the production retrieval pipeline now.
     from backend.search import search_documents
     from backend.rag_chatbot import format_context, chat
     from backend.constants import OLLAMA_DEFAULT_URL, OLLAMA_DEFAULT_MODEL
@@ -346,7 +294,6 @@ def run_batch(questions: list[dict], offset: int, batch: int,
     existing = _load_results()
     done_keys = {_results_key(r) for r in existing}
 
-    # Phase 1: Search (retrieval)
     print("Phase 1: Retrieval...", flush=True)
     search_items = []
     new_results = []
@@ -396,7 +343,6 @@ def run_batch(questions: list[dict], offset: int, batch: int,
             print(f"  Saved {len(new_results)} results -> {RESULTS_FILE}")
         return
 
-    # Phase 2a: Generate answers (uses answer model)
     n_items = len(search_items)
     print(f"\nPhase 2a: Generating answers with {ollama_model} ({n_items} items)...", flush=True)
     answered_items = []
@@ -428,7 +374,6 @@ def run_batch(questions: list[dict], offset: int, batch: int,
             _save_results(existing)
         return
 
-    # Phase 2b: Judge answers (uses judge model — may be different from answer model)
     n_answered = len(answered_items)
     print(f"\nPhase 2b: Judging with {judge_model} ({n_answered} items)...", flush=True)
     checkpoint_counter = 0
@@ -469,9 +414,8 @@ def run_batch(questions: list[dict], offset: int, batch: int,
         new_results.append(full_result)
         checkpoint_counter += 1
 
-        mark = {"faithful": "✅", "partial": "⚠️", "unfaithful": "❌"}.get(result["verdict"], "❓")
         if verbose or result["verdict"] in ("unfaithful", "partial", "error"):
-            print(f"  [{idx+1}/{n_answered}] {mark} {result['verdict'].upper():12s} "
+            print(f"  [{idx+1}/{n_answered}] {result['verdict'].upper():12s} "
                   f"({item['t_search']:.1f}s+{item['t_llm']:.1f}s+{t_judge:.1f}s) "
                   f"{item['name'][:50]}")
             if result["verdict"] in ("unfaithful", "partial"):
@@ -479,37 +423,29 @@ def run_batch(questions: list[dict], offset: int, batch: int,
         elif (idx + 1) % 10 == 0:
             print(f"  ... {idx+1}/{n_answered} judged", flush=True)
 
-        # Checkpoint save every 10 items to preserve progress
         if checkpoint_counter >= 10:
             existing.extend(new_results[-checkpoint_counter:])
             _save_results(existing)
             checkpoint_counter = 0
 
-        # Stop on repeated connection errors
         if result["verdict"] == "error" and idx > 0:
             prev = new_results[-2]["verdict"] if len(new_results) >= 2 else None
             if prev == "error":
                 print(f"\n  Two consecutive errors — saving and stopping.", flush=True)
                 break
 
-    # Save remaining uncheckpointed results
     if checkpoint_counter > 0:
         existing.extend(new_results[-checkpoint_counter:])
         _save_results(existing)
 
-    print(f"\n✅ Batch done! Saved {len(new_results)} new results -> {RESULTS_FILE}")
+    print(f"\nBatch done! Saved {len(new_results)} new results -> {RESULTS_FILE}")
     print(f"   Total accumulated: {len(existing)} results")
 
-    # Mini report for this batch
     batch_evaluated = [r for r in new_results if r["verdict"] in ("faithful", "partial", "unfaithful")]
     if batch_evaluated:
         f_count = sum(1 for r in batch_evaluated if r["verdict"] == "faithful")
         print(f"   Batch: {f_count}/{len(batch_evaluated)} faithful ({100*f_count/len(batch_evaluated):.0f}%)")
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(description="Faithfulness evaluation (LLM-as-judge, batch mode)")
@@ -535,17 +471,15 @@ def main():
             os.makedirs(LOG_DIR, exist_ok=True)
             import io
             buf = io.StringIO()
-            # Redirect print to both stdout and buffer
             old_stdout = sys.stdout
             sys.stdout = buf
             print_report(results)
             sys.stdout = old_stdout
             with open(log_path, "w", encoding="utf-8") as f:
                 f.write(buf.getvalue())
-            print(f"\n📄 Log saved to {log_path}")
+            print(f"\nLog saved to {log_path}")
         return
 
-    # Load models only when actually running eval
     print("Loading models and DB...")
     import warnings
     warnings.filterwarnings("ignore")
@@ -553,7 +487,6 @@ def main():
     from backend import search as _search_module
     _search_module.VERBOSE = False
 
-    # Build question list
     questions = []
     if args.synthetic:
         questions = load_synthetic_questions()

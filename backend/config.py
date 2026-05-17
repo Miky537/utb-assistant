@@ -2,7 +2,6 @@
 """Shared config, model init, and utilities for the RAG chatbot."""
 
 import functools
-import json
 import logging
 import os
 import re
@@ -21,8 +20,6 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 warnings.filterwarnings("ignore", message=".*torch_dtype.*")
 warnings.filterwarnings("ignore", message=".*flash_attn.*")
 logging.getLogger("transformers.modeling_utils").setLevel(logging.ERROR)
-
-import requests
 
 from backend._env import load_env
 load_env()
@@ -44,10 +41,7 @@ except ImportError:
     simplemma = None
     _SIMPLEMMA_AVAILABLE = False
 
-# =============================================================================
-# CONFIGURATION CONSTANTS — defaults from constants.py, env vars override
-# =============================================================================
-
+# Configuration constants — defaults from constants.py, env vars override.
 from backend.constants import (
     COLLECTION_NAME      as _DEF_COLLECTION,
     SPARSE_MODEL_NAME    as _DEF_SPARSE,
@@ -104,25 +98,13 @@ CE_ABS_FLOOR           = float(os.getenv("CE_ABS_FLOOR",       str(_DEF_CE_FLOOR
 CE_AUTHORITY_FLOOR     = float(os.getenv("CE_AUTHORITY_FLOOR", str(_DEF_CE_AUTH_FLOOR)))
 MAX_CONTEXT_CHARS      = int(os.getenv("MAX_CONTEXT_CHARS", str(_DEF_MAX_CTX_CHARS)))
 
-# =============================================================================
-# SHARED TYPES
-# =============================================================================
-
 class _SearchResults(list):
     """list subclass with a max_ce_score attribute."""
     max_ce_score: float | None = None
 
 
-# =============================================================================
-# MUTABLE GLOBAL STATE (populated during init)
-# =============================================================================
-
 _FAI_PROGRAMS: list[str] = []  # study programme names, loaded from DB at startup
 
-
-# =============================================================================
-# SHARED UTILITY FUNCTIONS
-# =============================================================================
 
 @functools.lru_cache(maxsize=65536)
 def _normalize_match_text(text: str) -> str:
@@ -171,10 +153,6 @@ def _merge_unique_points(*point_lists: list) -> list:
             merged.append(point)
     return merged
 
-
-# =============================================================================
-# MODEL & CLIENT INITIALIZATION
-# =============================================================================
 
 def _resolve_hf_snapshot(model_name: str) -> str:
     """Return local HF snapshot path if the model is cached, else the name itself."""
@@ -226,22 +204,22 @@ EMBEDDING_DEVICE, EMBEDDING_DEVICE_REASON = _select_embedding_device()
 _startup_t0 = time.perf_counter()
 
 _t = time.perf_counter()
-print("🔄 Načítám dense embedding model (BGE-M3 remote API)...")
+print("Načítám dense embedding model (BGE-M3 remote API)...")
 from backend.bge_client import BgeM3Embedder
 embedding_model = BgeM3Embedder()
 if not embedding_model.is_available():
-    print("⚠️  BGE-M3 API nedostupné, bude se používat lokální CPU fallback")
+    print("BGE-M3 API nedostupné, bude se používat lokální CPU fallback")
 else:
-    print("✅ BGE-M3 API dostupné")
-print(f"   ⏱ dense model init: {time.perf_counter()-_t:.1f}s")
+    print("BGE-M3 API dostupné")
+print(f"   dense model init: {time.perf_counter()-_t:.1f}s")
 
 _t = time.perf_counter()
-print("🔄 Načítám sparse model (BM25)...")
+print("Načítám sparse model (BM25)...")
 sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
-print(f"   ⏱ sparse model: {time.perf_counter()-_t:.1f}s")
+print(f"   sparse model: {time.perf_counter()-_t:.1f}s")
 
 _t = time.perf_counter()
-print("🔄 Načítám cross-encoder reranker...")
+print("Načítám cross-encoder reranker...")
 try:
     from sentence_transformers import CrossEncoder as _CrossEncoder
     _reranker_path = _resolve_hf_snapshot(RERANKER_MODEL)
@@ -255,17 +233,17 @@ try:
         tokenizer_kwargs={"fix_mistral_regex": True},
     )
     _RERANKER_AVAILABLE = True
-    print(f"✅ Reranker: {RERANKER_MODEL} (device: {EMBEDDING_DEVICE})")
+    print(f"Reranker: {RERANKER_MODEL} (device: {EMBEDDING_DEVICE})")
 except Exception as _reranker_err:
     reranker = None
     _RERANKER_AVAILABLE = False
-    print(f"⚠️  Reranker nedostupný ({_reranker_err}), pokračuji bez rerankingu")
-print(f"   ⏱ reranker: {time.perf_counter()-_t:.1f}s")
+    print(f"Reranker nedostupný ({_reranker_err}), pokračuji bez rerankingu")
+print(f"   reranker: {time.perf_counter()-_t:.1f}s")
 
 _t = time.perf_counter()
-print("🔄 Připojuji se k Qdrant...")
+print("Připojuji se k Qdrant...")
 if not QDRANT_URL:
-    print("⚠️  QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
+    print("QDRANT_URL není nastavena! Qdrant musí běžet v Dockeru.")
     print("   Spusťte: docker compose up -d qdrant")
     print("   Nebo nastavte QDRANT_URL v .env souboru.")
     sys.exit(1)
@@ -273,5 +251,5 @@ if not QDRANT_URL:
 client = QdrantClient(url=QDRANT_URL, timeout=30)
 print(f"   Režim: server ({QDRANT_URL})")
 total_chunks = client.count(collection_name=COLLECTION_NAME).count
-print(f"✅ Načteno {total_chunks} chunků (indexovaných úryvků) z databáze")
-print(f"   ⏱ Qdrant init: {time.perf_counter()-_t:.1f}s\n")
+print(f"Načteno {total_chunks} chunků (indexovaných úryvků) z databáze")
+print(f"   Qdrant init: {time.perf_counter()-_t:.1f}s\n")

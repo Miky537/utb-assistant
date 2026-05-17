@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild a clean Qdrant collection from scraped content (drops records that are only filenames).
-
-Usage:
-    python clean_database.py --content usable_content.json --output qdrant_database_clean/
-"""
+"""Rebuild a clean Qdrant collection from scraped content (drops records that are only filenames)."""
 
 import argparse
 import hashlib
@@ -30,7 +26,7 @@ try:
     from fastembed import SparseTextEmbedding
     from tqdm import tqdm
 except ImportError as e:
-    print(f"❌ Missing dependency: {e}")
+    print(f"Missing dependency: {e}")
     print("   Install: pip install qdrant-client[fastembed] tqdm")
     sys.exit(1)
 
@@ -172,14 +168,14 @@ def build_clean_database(
 ):
     """Build a clean Qdrant collection with hybrid (dense + sparse) vectors."""
 
-    print(f"\n🤖 Loading dense embedding model (BGE-M3)...")
+    print(f"\nLoading dense embedding model (BGE-M3)...")
     from backend.bge_client import BgeM3Embedder
     dense_model = BgeM3Embedder()
 
-    print(f"🤖 Loading sparse model (BM25)...")
+    print(f"Loading sparse model (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
-    print(f"💾 Creating Qdrant database at: {output_dir}")
+    print(f"Creating Qdrant database at: {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     client = QdrantClient(path=str(output_dir))
@@ -200,9 +196,9 @@ def build_clean_database(
         ),
     )
 
-    all_chunks = []   # (chunk_id, text, metadata)
+    all_chunks = []
 
-    print(f"\n📝 Processing {len(records)} records...")
+    print(f"\nProcessing {len(records)} records...")
 
     for item in tqdm(records, desc="Chunking"):
         text_parts = []
@@ -228,9 +224,9 @@ def build_clean_database(
                 }
             ))
 
-    print(f"✅ Created {len(all_chunks)} chunks")
+    print(f"Created {len(all_chunks)} chunks")
 
-    print(f"\n🔢 Generating embeddings and upserting to Qdrant...")
+    print(f"\nGenerating embeddings and upserting to Qdrant...")
 
     batch_size = 100
     for i in tqdm(range(0, len(all_chunks), batch_size), desc="Embedding & upsert"):
@@ -263,7 +259,7 @@ def build_clean_database(
         client.upsert(collection_name=collection_name, points=points)
 
     total = client.count(collection_name=collection_name).count
-    print(f"\n✅ Database built: {total} documents")
+    print(f"\nDatabase built: {total} documents")
 
     return client, dense_model, sparse_model
 
@@ -272,11 +268,11 @@ def test_search(client: QdrantClient, dense_model,
                 sparse_model: SparseTextEmbedding, collection_name: str,
                 queries: list[str]):
     """Smoke-test hybrid search with a few sample queries."""
-    print(f"\n🧪 Test queries (hybrid search):")
+    print(f"\nTest queries (hybrid search):")
     print("-" * 50)
 
     for query in queries:
-        print(f"\n🔍 '{query}'")
+        print(f"\n'{query}'")
 
         dense_vec = dense_model.encode([query])[0].tolist()
         sparse_vec = list(sparse_model.embed([query]))[0]
@@ -323,23 +319,23 @@ def main():
 
     content_file = Path(args.content)
     if not content_file.exists():
-        print(f"❌ File not found: {content_file}")
+        print(f"File not found: {content_file}")
         sys.exit(1)
 
-    print(f"\n📂 Loading: {content_file}")
+    print(f"\nLoading: {content_file}")
     with open(content_file, 'r', encoding='utf-8') as f:
         data = json.load(f)
 
     print(f"   Records total: {len(data)}")
 
-    print(f"\n🔍 Analyzing content quality...")
+    print(f"\nAnalyzing content quality...")
     result = analyze_content(data)
 
     stats = result['stats']
-    print(f"\n📊 STATS:")
+    print(f"\nSTATS:")
     print(f"   Total records: {stats['total']}")
-    print(f"   ✅ Good:    {len(result['good'])}")
-    print(f"   ❌ Dropped: {len(result['bad'])}")
+    print(f"   Good:    {len(result['good'])}")
+    print(f"   Dropped: {len(result['bad'])}")
 
     print(f"\n   By type (total → good):")
     for post_type, total in stats['by_type'].most_common():
@@ -351,7 +347,7 @@ def main():
         print(f"      {reason}: {count}")
 
     if not result['good']:
-        print("\n❌ No good records — check your input data.")
+        print("\nNo good records — check your input data.")
         sys.exit(1)
 
     output_dir = Path(args.output)
@@ -360,7 +356,7 @@ def main():
     rejected_file = output_dir / 'rejected_records.json'
     with open(rejected_file, 'w', encoding='utf-8') as f:
         json.dump(result['bad'][:100], f, indent=2, ensure_ascii=False)
-    print(f"\n📝 Sample of dropped records: {rejected_file}")
+    print(f"\nSample of dropped records: {rejected_file}")
 
     client, dense_model, sparse_model = build_clean_database(
         result['good'],
@@ -377,7 +373,7 @@ def main():
 
     total = client.count(collection_name="fai_utb_clean").count
     print("\n" + "=" * 60)
-    print("✅ DONE")
+    print("DONE")
     print("=" * 60)
     print(f"\nClean database: {args.output}/")
     print(f"Document count: {total}")

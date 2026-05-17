@@ -1,10 +1,4 @@
-"""Optional perf instrumentation. Default no-op; opt-in via FAI_TIMING_ENABLED=1.
-
-Used by latency_analysis.py to capture per-stage wall time across
-search.py and rag_chatbot.py without touching business logic. Production
-code paths only ever call `emit(stage, ms)` (a function call + dict
-lookup when disabled).
-"""
+"""Optional perf instrumentation. Default no-op; opt-in via FAI_TIMING_ENABLED=1."""
 
 from __future__ import annotations
 

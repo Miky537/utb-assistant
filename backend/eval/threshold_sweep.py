@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""
-Sweep MIN_CE_REJECT × MIN_CE_RELEVANCE thresholds against paraphrase + synthetic
-datasets. For each combo, report zone counts, accuracy per zone, and refusal rate.
-
-Per-query data (max_ce, time_aware, passed) is cached on first run so sweeps and
-ad-hoc analysis are cheap. Pass --rebuild to re-run retrieval.
-
-Usage:
-    python -u backend/eval/threshold_sweep.py            # collect (or use cache) + sweep
-    python -u backend/eval/threshold_sweep.py --rebuild  # force re-run retrieval
-    python -u backend/eval/threshold_sweep.py --diff 0.20:0.15 0.20:0.30   # compare two combos
-"""
+"""Sweep MIN_CE_REJECT × MIN_CE_RELEVANCE thresholds against paraphrase + synthetic datasets, with per-query cache."""
 import argparse
 import json
 import os
@@ -36,8 +25,6 @@ PARAPHRASES_FILE = os.path.join(os.path.dirname(__file__), "paraphrases.json")
 SYNTHETIC_FILE = os.path.join(os.path.dirname(__file__), "synthetic_questions.json")
 DEFAULT_CACHE = os.path.join(os.path.dirname(__file__), "threshold_sweep_cache.json")
 
-
-# ── Data collection ──────────────────────────────────────────────────────────
 
 def _row_from_docs(docs, query: str, passed: bool, **extra) -> dict:
     max_ce = getattr(docs, "max_ce_score", None)
@@ -112,8 +99,6 @@ def collect(cache_path: str, rebuild: bool) -> dict:
     return out
 
 
-# ── Zone simulation ──────────────────────────────────────────────────────────
-
 def zone_for(row: dict, min_reject: float, min_relevance: float) -> str:
     """Mirror _classify_for_llm zone selection (skipping 'ambiguous' branch)."""
     n_docs = row["n_docs"]
@@ -137,8 +122,6 @@ def _zone_stats(rows, min_reject, min_relevance):
             z[zk]["pass"] += 1
     return z
 
-
-# ── Reporting ────────────────────────────────────────────────────────────────
 
 def ce_distribution(rows, name):
     bins = [(0.00, 0.10), (0.10, 0.15), (0.15, 0.20), (0.20, 0.25),
@@ -247,14 +230,12 @@ def list_zone_movers(rows, name, baseline, candidate, max_show=10):
         for r in items[:max_show]:
             ce = f"{r['max_ce']:.3f}" if r["max_ce"] is not None else "  -- "
             ta = "T" if r["time_aware"] else " "
-            ok = "✓" if r["passed"] else "✗"
+            ok = "Y" if r["passed"] else "N"
             top = r.get("top_title") or r.get("top_url", "")
             print(f"    ce={ce} ta={ta} pass={ok}  q={r['query'][:55]:<55}  → {top[:45]}")
         if len(items) > max_show:
             print(f"    ... +{len(items)-max_show} more")
 
-
-# ── CLI ──────────────────────────────────────────────────────────────────────
 
 def parse_combo(s: str) -> tuple[float, float]:
     a, b = s.split(":")

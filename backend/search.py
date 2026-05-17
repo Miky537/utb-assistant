@@ -255,7 +255,7 @@ def search_documents(
     _t = time.perf_counter()
     if dense_vec is None:
         dense_vec = embedding_model.encode([query])[0].tolist()
-    if VERBOSE: print(f"   ⏱ dense embed: {time.perf_counter()-_t:.2f}s")
+    if VERBOSE: print(f"   dense embed: {time.perf_counter()-_t:.2f}s")
     _T_emit('embed_dense', (time.perf_counter()-_t) * 1000.0)
 
     _t = time.perf_counter()
@@ -266,7 +266,7 @@ def search_documents(
     # Weighted leg uses the raw query — index-side TF-injection already
     # carries the field weights; BM25 extras here would dilute the match.
     sparse_weighted_vec = list(sparse_model.embed([query]))[0]
-    if VERBOSE: print(f"   ⏱ BM25 embed: {time.perf_counter()-_t:.2f}s")
+    if VERBOSE: print(f"   BM25 embed: {time.perf_counter()-_t:.2f}s")
     _T_emit('embed_sparse', (time.perf_counter()-_t) * 1000.0)
 
     # Diacritic-stripped parallel streams (Czech typed without diacritics).
@@ -283,7 +283,7 @@ def search_documents(
         sparse_vec_stripped = list(sparse_model.embed([bm25_query_stripped]))[0]
         sparse_lemma_vec_stripped = list(sparse_model.embed([bm25_lemma_query_stripped]))[0]
         sparse_weighted_vec_stripped = list(sparse_model.embed([query_stripped]))[0]
-        if VERBOSE: print(f"   ⏱ stripped embed: {time.perf_counter()-_t:.2f}s")
+        if VERBOSE: print(f"   stripped embed: {time.perf_counter()-_t:.2f}s")
         _T_emit('embed_sparse_stripped', (time.perf_counter()-_t) * 1000.0)
 
     _t = time.perf_counter()
@@ -296,7 +296,7 @@ def search_documents(
         sparse_weighted_vec_stripped=sparse_weighted_vec_stripped,
         rerank_top_n=rerank_top_n,
     )
-    if VERBOSE: print(f"   ⏱ RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
+    if VERBOSE: print(f"   RRF + CE core ({len(candidates)} candidates): {time.perf_counter()-_t:.2f}s")
     _T_emit('rrf_ce_core_total', (time.perf_counter()-_t) * 1000.0)
 
     if ce_scores:
@@ -322,9 +322,9 @@ def search_documents(
     _T_emit('search_documents_total', (time.perf_counter()-_t_search) * 1000.0)
     if VERBOSE:
         if max_ce is not None:
-            print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})")
+            print(f"   SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, max_ce={max_ce:.2f})")
         else:
-            print(f"   ⏱ SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
+            print(f"   SEARCH TOTAL: {time.perf_counter()-_t_search:.2f}s  ({len(docs)} docs, no CE)")
 
     # Observability: one-line retrieval log for journalctl — top-N URLs + CE
     # scores so a long-running API process can be diffed against a healthy

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for backend/ingest/pdf_download.py — mimetype rejection at download.
-
-Pytest-compatible, also runnable directly:
-    .venv/bin/python -m pytest backend/tests/test_pdf_download.py -v
-"""
+"""Tests for backend/ingest/pdf_download.py — mimetype rejection at download."""
 import os
 import sys
 import pathlib
@@ -19,9 +15,6 @@ def _fake_response(payload: bytes, status: int = 200, content_type: str = "appli
     resp = MagicMock()
     resp.status_code = status
     resp.headers = {"Content-Type": content_type}
-    # iter_content is called with a chunk_size kwarg; return the whole payload as
-    # one chunk for simplicity (real-world chunks could be split, but for the
-    # mimetype check we only care about the first 5 bytes).
     resp.iter_content = lambda chunk_size=8192: [payload]
     resp.raise_for_status = lambda: None
     return resp

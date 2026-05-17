@@ -20,7 +20,7 @@ _FAQ_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "faq"
 def _get_or_create_collection(client: QdrantClient, name: str) -> None:
     existing = [c.name for c in client.get_collections().collections]
     if name not in existing:
-        print(f"🆕 Vytvářím kolekci {name}")
+        print(f"Vytvářím kolekci {name}")
         client.create_collection(
             collection_name=name,
             vectors_config={
@@ -28,7 +28,7 @@ def _get_or_create_collection(client: QdrantClient, name: str) -> None:
             },
         )
     else:
-        print(f"✅ Připojeno ke kolekci {name}")
+        print(f"Připojeno ke kolekci {name}")
 
 
 def build_points(data: dict, embedder) -> list[PointStruct]:
@@ -65,14 +65,14 @@ def main():
 
     qdrant_url = os.getenv("QDRANT_URL")
     if not qdrant_url:
-        print("❌ QDRANT_URL není nastavena")
+        print("QDRANT_URL není nastavena")
         sys.exit(1)
     client = QdrantClient(url=qdrant_url, timeout=60)
 
     if args.reset:
         try:
             client.delete_collection(args.collection)
-            print(f"🗑️  Smazána kolekce {args.collection}")
+            print(f"Smazána kolekce {args.collection}")
         except Exception:
             pass
     _get_or_create_collection(client, args.collection)
@@ -81,22 +81,22 @@ def main():
     from backend.bge_client import BgeM3Embedder
     embedder = BgeM3Embedder()
     yamls = sorted(args.faq_dir.glob("*.yaml"))
-    print(f"📄 Načítám {len(yamls)} FAQ souborů z {args.faq_dir}")
+    print(f"Načítám {len(yamls)} FAQ souborů z {args.faq_dir}")
     total = 0
     for path in yamls:
         data = validate_payload(load_faq_yaml(path))
         if data.get("status") == "needs_verification":
-            print(f"   ⚠ {path.name}: needs_verification, přeskakuji")
+            print(f"   {path.name}: needs_verification, přeskakuji")
             continue
         if not data["variants"]:
-            print(f"   ⚠ {path.name}: žádné varianty, přeskakuji")
+            print(f"   {path.name}: žádné varianty, přeskakuji")
             continue
         points = build_points(data, embedder)
         client.upsert(collection_name=args.collection, points=points)
         total += len(points)
-        print(f"   ✅ {path.name}: {len(points)} bodů")
+        print(f"   {path.name}: {len(points)} bodů")
     n = client.count(collection_name=args.collection).count
-    print(f"\n🎯 Hotovo: indexováno {total} variant; v kolekci {n} bodů celkem")
+    print(f"\nHotovo: indexováno {total} variant; v kolekci {n} bodů celkem")
 
 
 if __name__ == "__main__":

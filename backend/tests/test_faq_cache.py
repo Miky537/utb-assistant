@@ -1,6 +1,4 @@
 """Unit tests for the FAQ semantic cache."""
-import os
-
 import pytest
 
 from backend.config import _normalize_faq_query
@@ -74,28 +72,23 @@ def test_status_field_optional():
 from backend.faq_cache import _check_faq_hit, _chunk_markdown
 
 
-# threshold logic
 @pytest.mark.parametrize("t1,t2,id1,id2,expected", [
-    # threshold + margin (different canonical_ids)
-    (0.95, 0.80, "a", "b", True),    # strong hit, ids differ, margin fine
-    (0.70, 0.50, "a", "b", False),   # below threshold (0.78)
-    (0.95, 0.93, "a", "b", False),   # ids differ, margin too small → ambiguous
-    (0.95, None, "a", None, True),   # only 1 result
-    (None, None, None, None, False), # empty
-    (0.78, 0.50, "a", "b", True),    # at threshold (inclusive)
-    (0.94, 0.90, "a", "b", True),    # ids differ, margin == 0.04 inclusive
-    # same-id bypass (margin doesn't apply)
-    (0.95, 0.94, "a", "a", True),    # ids match → tiny margin OK
-    (0.81, 0.80, "a", "a", True),    # ids match → near-tie OK
-    (0.77, 0.50, "a", "a", False),   # ids match but BELOW threshold → still no hit
-    # mixed None handling
-    (0.95, 0.93, "a", None, False),  # top2_id None + ids treated as different → margin applies
+    (0.95, 0.80, "a", "b", True),
+    (0.70, 0.50, "a", "b", False),
+    (0.95, 0.93, "a", "b", False),
+    (0.95, None, "a", None, True),
+    (None, None, None, None, False),
+    (0.78, 0.50, "a", "b", True),
+    (0.94, 0.90, "a", "b", True),
+    (0.95, 0.94, "a", "a", True),
+    (0.81, 0.80, "a", "a", True),
+    (0.77, 0.50, "a", "a", False),
+    (0.95, 0.93, "a", None, False),
 ])
 def test_check_faq_hit(t1, t2, id1, id2, expected):
     assert _check_faq_hit(t1, t2, id1, id2) is expected
 
 
-# chunker — word-aware, never splits inside a token
 def test_chunker_preserves_text():
     text = "Úřední hodiny: pondělí 8:00–11:00.\nKontakt: studium@fai.utb.cz"
     assembled = "".join(chunk for _, chunk in _chunk_markdown(text))
@@ -103,19 +96,17 @@ def test_chunker_preserves_text():
 
 
 def test_chunker_preserves_markdown_links():
-    """[label](url) must not be split mid-token — protects against bracket
-    breakage that breaks frontend markdown rendering."""
+    """[label](url) must not be split mid-token."""
     text = "Viz [úřední hodiny](https://fai.utb.cz/studium/studijni-oddeleni/uredni-hodiny/) pro detail."
     events = list(_chunk_markdown(text))
     for _, chunk in events:
-        # No chunk should end mid-token (whitespace boundary only or stream end)
         assert not chunk or chunk[-1].isspace() or chunk == events[-1][1]
     assembled = "".join(chunk for _, chunk in events)
     assert assembled == text
 
 
 def test_chunker_emits_multiple_tokens_for_long_text():
-    text = " ".join(["word%d" % i for i in range(20)])  # ~140 chars
+    text = " ".join(["word%d" % i for i in range(20)])
     events = list(_chunk_markdown(text))
     assert len(events) >= 2
     assembled = "".join(chunk for _, chunk in events)
@@ -131,16 +122,16 @@ from scripts.generate_faq_variants import _merge_variants
 
 def test_merge_preserves_existing_first():
     existing = ["Kdy je otevřeno?", "Úřední hodiny FAI"]
-    new = ["Kdy je otevreno?", "Otevírací doba"]  # 1st dup of existing[0]
+    new = ["Kdy je otevreno?", "Otevírací doba"]
     out = _merge_variants(existing, new)
     assert out[:2] == existing
     assert "Otevírací doba" in out
-    assert len(out) == 3                          # the dup is dropped
+    assert len(out) == 3
 
 
 def test_merge_dedupes_via_normalization():
     existing = ["Úřední hodiny"]
-    new = ["UREDNI HODINY", "uředni hodiny "]     # both normalize the same
+    new = ["UREDNI HODINY", "uředni hodiny "]
     assert _merge_variants(existing, new) == existing
 
 
@@ -240,7 +231,7 @@ def test_lookup_no_results_returns_dense_vec():
 
 
 def test_lookup_faq_qdrant_error_falls_through():
-    """When Qdrant raises (e.g. collection 404), lookup must return a miss with dense_vec."""
+    """When Qdrant raises, lookup must return a miss with dense_vec."""
     from backend.faq_cache import lookup_faq
     emb = MagicMock()
     emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
@@ -295,13 +286,9 @@ def test_search_documents_skips_embed_when_dense_vec_passed(monkeypatch):
 
     monkeypatch.setattr(search_mod.embedding_model, "encode", spy)
 
-    # Real call against live Qdrant — verify the primary-query embed was skipped.
     dense = [0.0] * 1024
     docs = search_mod.search_documents("uredni hodiny", n_results=3, dense_vec=dense)
     assert isinstance(docs, list)
-    # If the primary embed was skipped, the only encode call would be for the
-    # diacritic-stripped variant (if triggered). For ASCII-only queries the
-    # stripped path is also skipped → calls == [] or just the stripped variant.
     assert not any(c == ["uredni hodiny"] for c in calls)
 
 
@@ -321,8 +308,8 @@ def test_metrics_perfect_precision_recall():
 
 def test_metrics_false_positive():
     rows = [
-        {"expected": None, "predicted": "faq_x"},   # FP
-        {"expected": None, "predicted": None},      # TN
+        {"expected": None, "predicted": "faq_x"},
+        {"expected": None, "predicted": None},
     ]
     m = compute_metrics(rows)
     assert m["fp"] == 1
@@ -334,7 +321,6 @@ from fastapi.testclient import TestClient
 
 
 def _make_client(monkeypatch):
-    """Create a TestClient with warmup-triggering functions patched out."""
     import backend.rag_chatbot as chatbot_mod
     import backend.intent as intent_mod
     monkeypatch.setattr(chatbot_mod, "chat_stream",
@@ -373,7 +359,7 @@ def test_chat_endpoint_faq_hit_streams_canned_answer(monkeypatch):
     assert '"type": "sources"' in body
     assert '"type": "token"' in body
     assert '"type": "done"' in body
-    assert chat_stream_called == []  # cache hit means chat_stream NOT called
+    assert chat_stream_called == []
 
 
 def test_chat_endpoint_faq_miss_falls_through_to_rag(monkeypatch):
@@ -403,9 +389,9 @@ def test_chat_endpoint_faq_miss_falls_through_to_rag(monkeypatch):
                     json={"query": "test", "history": []})
     assert r.status_code == 200
     assert len(search_calls) == 1
-    assert search_calls[0]["dense_vec"] == fake_dense  # shared dense_vec forwarded
+    assert search_calls[0]["dense_vec"] == fake_dense
     assert len(chat_stream_calls) == 1
-    assert chat_stream_calls[0]["documents"] is not None  # docs passed to chat_stream
+    assert chat_stream_calls[0]["documents"] is not None
 
 
 def test_chat_endpoint_multiturn_skips_faq_cache(monkeypatch):
@@ -427,18 +413,15 @@ def test_chat_endpoint_multiturn_skips_faq_cache(monkeypatch):
                               {"role": "assistant", "content": "prev a"},
                           ]})
     assert r.status_code == 200
-    assert lookup_calls == []  # FAQ NOT consulted on multi-turn
+    assert lookup_calls == []
 
 
 def test_lookup_faq_passes_canonical_ids_to_check():
-    """lookup_faq must extract canonical_id from each point payload and forward
-    to _check_faq_hit, so same-FAQ top1/top2 bypass the margin guard."""
+    """lookup_faq must forward canonical_ids to _check_faq_hit so same-FAQ top1/top2 bypass the margin guard."""
     from backend.faq_cache import lookup_faq
     emb = MagicMock()
     emb.encode.return_value = np.array([[0.1]*1024], dtype=np.float32)
     qd = MagicMock()
-    # Both points share canonical_id "faq_x" → would normally fail margin (0.81-0.80=0.01)
-    # but same-id rule must allow the hit.
     qd.query_points.return_value = _mk_result([
         _mk_scored(0.81, {"canonical_id": "faq_x", "canonical_answer": "A"}),
         _mk_scored(0.80, {"canonical_id": "faq_x", "canonical_answer": "B"}),

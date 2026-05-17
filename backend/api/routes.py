@@ -16,7 +16,7 @@ from backend.search import search_documents
 
 from .adapters import docs_to_sources, history_to_tuples
 from .auth import require_api_key
-from .schemas import ChatRequest, ChatResponse, HealthResponse, ReadinessResponse
+from .schemas import ChatRequest, HealthResponse, ReadinessResponse
 
 logger = logging.getLogger("fai_chat_api")
 router = APIRouter()

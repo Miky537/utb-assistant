@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Intent-helper unit tests.
-
-Each helper is a payload/embedding-keyed gate used by `backend/search.py`. The
-tests pin both the surface-form fallback path and the anchor-based positive
-path so a future refactor that drops one cannot silently regress recall.
-
-Pytest-compatible, also runnable directly:
-    .venv/bin/python -m pytest backend/tests/test_intent_helpers.py -v
-    .venv/bin/python backend/tests/test_intent_helpers.py
-"""
+"""Intent-helper unit tests."""
 import os
 import sys
 
@@ -19,14 +10,13 @@ def test_query_asks_archive_positive_surface_forms():
     from backend.intent import _query_asks_archive
     assert _query_asks_archive("kde najdu archiv aktualit")
     assert _query_asks_archive("seznam ředitelských rozhodnutí")
-    assert _query_asks_archive("starsi rozhodnuti dekana")  # diacritic-stripped
+    assert _query_asks_archive("starsi rozhodnuti dekana")
 
 
 def test_query_asks_archive_positive_paraphrase():
-    """Anchor-based semantic match — queries that don't surface 'archiv' /
-    'seznam' / 'starsi' / 'historick' but mean the same thing."""
+    """Anchor-based semantic match — paraphrases without surface keywords."""
     from backend.intent import _query_asks_archive
-    assert _query_asks_archive("kde najdu starší rozhodnutí děkana")  # 'starsi' under strip_diacritics
+    assert _query_asks_archive("kde najdu starší rozhodnutí děkana")
 
 
 def test_query_asks_archive_negative():

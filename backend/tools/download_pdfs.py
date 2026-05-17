@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""CLI wrapper around backend.ingest.pdf_download for standalone use; the pipeline calls it automatically.
-
-Usage:
-    python backend/tools/download_pdfs.py
-"""
+"""CLI wrapper around backend.ingest.pdf_download for standalone use; the pipeline calls it automatically."""
 
 import os
 import sys

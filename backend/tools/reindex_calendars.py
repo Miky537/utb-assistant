@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Scoped reindex of academic-calendar PDFs after Sprint 19 chunking fix.
-
-Deletes existing `content_kind == 'calendar_event'` chunks, re-runs the
-ingest pipeline for the 11 calendar PDFs only, leaves the other ~104K
-chunks untouched.
-
-Usage:
-    .venv/bin/python backend/tools/reindex_calendars.py
-"""
+"""Scoped reindex of academic-calendar PDFs (calendar_event content_kind) only; leaves other chunks untouched."""
 import os
 import sys
 from pathlib import Path
@@ -31,7 +23,6 @@ def main():
     print(f"Qdrant: {COLLECTION_NAME}")
     print(f"PDF dir: {pdf_dir}\n")
 
-    # Step 1: count + delete existing calendar_event chunks.
     flt = Filter(must=[FieldCondition(key='content_kind', match=MatchValue(value='calendar_event'))])
     old_ids = []
     offset = None
@@ -45,7 +36,6 @@ def main():
         client.delete(collection_name=COLLECTION_NAME, points_selector=old_ids)
         print(f"  deleted {len(old_ids)} chunks")
 
-    # Step 2: load calendar PDFs only.
     url_map = build_pdf_url_map(_DEFAULT_PDF_URLS_FILE)
     pdf_files = sorted(pdf_dir.glob('*.pdf'))
     docs = []
@@ -66,14 +56,13 @@ def main():
         print("No calendar docs found — aborting.")
         return
 
-    # Step 3: run normal pipeline with empty existing_hashes (forces upsert of all new chunks).
+    # empty existing_hashes forces upsert of all new chunks
     print(f"\nRe-ingesting...")
     added, updated, skipped, _ = process_documents(
         docs, embedding_model, sparse_model, client, COLLECTION_NAME, existing_hashes={},
     )
     print(f"\nadded={added}  updated={updated}  skipped={skipped}")
 
-    # Step 4: verify new count.
     new_count = 0
     offset = None
     while True:

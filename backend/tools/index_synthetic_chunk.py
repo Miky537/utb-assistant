@@ -25,25 +25,25 @@ from backend.ingest.update_pipeline import (
 def main() -> None:
     qdrant_url = os.getenv("QDRANT_URL")
     if not qdrant_url:
-        print("❌ QDRANT_URL is not set")
+        print("QDRANT_URL is not set")
         sys.exit(1)
 
-    print(f"💾 Qdrant: {qdrant_url} / collection: {COLLECTION_NAME}")
+    print(f"Qdrant: {qdrant_url} / collection: {COLLECTION_NAME}")
     client = QdrantClient(url=qdrant_url, timeout=120)
     get_or_create_collection(client, COLLECTION_NAME)
 
-    print("🤖 BGE-M3 embedder...")
+    print("BGE-M3 embedder...")
     dense_model = BgeM3Embedder()
     if not dense_model.is_available():
-        print("⚠️  BGE-M3 API unavailable — falling back to CPU (slow)")
-    print("🤖 Sparse (BM25)...")
+        print("BGE-M3 API unavailable — falling back to CPU (slow)")
+    print("Sparse (BM25)...")
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL_NAME)
 
-    print("\n🔍 Loading hashes for synthetic chunks...")
+    print("\nLoading hashes for synthetic chunks...")
     existing_hashes = get_existing_hashes(client, COLLECTION_NAME)
 
     docs = build_synthetic_chunks()
-    print(f"\n📄 Synthetic docs: {len(docs)}")
+    print(f"\nSynthetic docs: {len(docs)}")
     for d in docs:
         print(f"   - {d['id']}: {d['title']}")
 

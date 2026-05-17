@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""
-Generate synthetic Q&A pairs from Qdrant chunks via Ollama.
-Produces questions that test retrieval coverage beyond the 58 hand-written tests.
-
-Unlike paraphrase expansion (which tests robustness of known queries), synthetic
-generation discovers blind spots — topics in our data that no existing test covers.
-
-Usage:
-    python eval/generate_synthetic.py                    # generate ~300 questions
-    python eval/generate_synthetic.py --limit 50         # fewer questions
-    python eval/generate_synthetic.py --parallel 5       # 5 concurrent Ollama requests
-    python eval/generate_synthetic.py --dry-run          # preview chunks, no LLM calls
-    python eval/generate_synthetic.py --chunks 300       # sample fewer source chunks
-"""
+"""Generate synthetic Q&A pairs from Qdrant chunks via Ollama to test retrieval coverage beyond hand-written tests."""
 import argparse
 import hashlib
 import json
@@ -27,7 +14,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 import requests
 from qdrant_client import QdrantClient
 
-# Load config without importing heavy models (we only need Qdrant + Ollama)
 from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env"))
 
@@ -41,7 +27,6 @@ OLLAMA_CHAT_URL = OLLAMA_URL.replace("/api/generate", "/api/chat")
 
 OUTPUT_FILE = os.path.join(os.path.dirname(__file__), "synthetic_questions.json")
 
-# Chunk categories to sample from (ensures diversity)
 CONTENT_KINDS = [
     "web_page",
     "contact_card",
@@ -55,7 +40,6 @@ CONTENT_KINDS = [
     "content",
 ]
 
-# Skip chunks that are too short or too noisy to generate good questions from
 MIN_CHUNK_LENGTH = 150
 
 PROMPT_TEMPLATE = """Jsi student Fakulty aplikované informatiky UTB ve Zlíně. Na základě textu níže vymysli {n_questions} otázky, které bys reálně položil chatbotu fakulty, a ke každé napiš stručnou odpověď.
@@ -85,7 +69,6 @@ Q: Do kdy se podává přihláška na bakalářské studium? | A: Do 31. března
 
 Vygeneruj přesně {n_questions} řádků."""
 
-# Words that indicate a bad synthetic question (too vague, research, meta)
 BAD_QUESTION_PATTERNS = [
     "jak se nazývá kapitola", "co je příloha", "v jakém jazyce je výuka",
     "v jakém jazyce jsou vyučovány", "která fakulta je zodpovědná",
@@ -148,7 +131,6 @@ def sample_diverse_chunks(chunks: list[dict], target: int) -> list[dict]:
         kind = chunk["content_kind"]
         by_kind.setdefault(kind, []).append(chunk)
 
-    # Shuffle within each category
     for kind in by_kind:
         random.shuffle(by_kind[kind])
 
@@ -156,7 +138,6 @@ def sample_diverse_chunks(chunks: list[dict], target: int) -> list[dict]:
     for kind in sorted(by_kind, key=lambda k: -len(by_kind[k])):
         print(f"  {kind:<25} {len(by_kind[kind]):>5}")
 
-    # Round-robin sample across categories
     sampled = []
     category_iters = {k: iter(v) for k, v in by_kind.items()}
     while len(sampled) < target and category_iters:
@@ -179,7 +160,7 @@ def _is_bad_question(question: str) -> bool:
     """Check if a generated question matches known bad patterns."""
     q_lower = question.lower()
     if "?" not in question:
-        return True  # statements, not questions
+        return True
     for pattern in BAD_QUESTION_PATTERNS:
         if pattern in q_lower:
             return True
@@ -202,7 +183,6 @@ def _is_duplicate(question: str, existing: set[str], threshold: float = 0.7) -> 
 def generate_qa_from_chunk(chunk: dict, dry_run: bool = False) -> list[dict]:
     """Call Ollama to generate Q&A pairs from a single chunk."""
     text = chunk["text"]
-    # More questions for richer chunks
     n_questions = 3 if len(text) > 800 else 2 if len(text) > 400 else 1
 
     prompt = PROMPT_TEMPLATE.format(chunk_text=text[:3000], n_questions=n_questions)
@@ -227,13 +207,11 @@ def generate_qa_from_chunk(chunk: dict, dry_run: bool = False) -> list[dict]:
         print(f"  ERROR: {e}")
         return []
 
-    # Parse "Q: ... | A: ..." lines
     pairs = []
     for line in text_resp.splitlines():
         line = line.strip()
         if not line:
             continue
-        # Strip leading numbering
         for prefix in ("1.", "2.", "3.", "1)", "2)", "3)", "- ", "* "):
             if line.startswith(prefix):
                 line = line[len(prefix):].strip()
@@ -271,7 +249,6 @@ def main():
     print(f"Fetching chunks from Qdrant ({QDRANT_URL})...")
     all_chunks = fetch_chunks(QDRANT_URL, COLLECTION_NAME, max_chunks=args.chunks)
 
-    # Estimate: ~1.5 questions per chunk after filtering
     n_chunks_needed = min(len(all_chunks), int(args.limit / 1.5) + 20)
     sampled = sample_diverse_chunks(all_chunks, n_chunks_needed)
     print(f"\nSampled {len(sampled)} chunks (targeting ~{args.limit} questions)")
@@ -318,7 +295,6 @@ def main():
 
     n_workers = max(1, args.parallel)
     if n_workers == 1:
-        # Sequential mode (original behavior)
         for i, chunk in enumerate(sampled):
             if total_questions >= args.limit:
                 break
@@ -328,7 +304,6 @@ def main():
             if not args.dry_run and i < len(sampled) - 1:
                 time.sleep(0.3)
     else:
-        # Parallel mode — submit batches to thread pool
         print(f"\nUsing {n_workers} parallel workers")
         with ThreadPoolExecutor(max_workers=n_workers) as pool:
             batch_start = 0
@@ -341,7 +316,6 @@ def main():
                     for idx, chunk in batch
                 }
 
-                # Collect in submission order for deterministic output
                 for future in as_completed(futures):
                     idx, chunk = futures[future]
                     print(f"\n[{idx+1}/{len(sampled)}] {chunk['content_kind']}: {chunk['title'][:50]}")
@@ -353,7 +327,6 @@ def main():
 
                 batch_start = batch_end
 
-    # Save
     if not args.dry_run:
         with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
             json.dump(results, f, ensure_ascii=False, indent=2)
@@ -361,7 +334,6 @@ def main():
         print(f"Saved {len(results)} synthetic questions to {OUTPUT_FILE}")
         print(f"Filtered: {filtered_bad} bad, {filtered_dup} duplicates")
 
-        # Stats
         by_kind: dict[str, int] = {}
         for r in results:
             by_kind[r["content_kind"]] = by_kind.get(r["content_kind"], 0) + 1

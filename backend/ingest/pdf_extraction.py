@@ -54,14 +54,14 @@ _STUDY_PLAN_ROW_RE = re.compile(
 )
 
 
-# True if the header has subject code + credits columns (study plan).
 def _is_study_plan_table(header_text: str) -> bool:
+    """True if the header has subject code + credits columns (study plan)."""
     h = header_text.lower()
     return 'zkratka' in h and ('kredity' in h or 'kr.' in h)
 
 
-# Format a study plan row as a readable subject line.
 def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
+    """Format a study plan row as a readable subject line."""
     plain = raw_row
     if header_text and plain.startswith(header_text):
         plain = plain[len(header_text):].lstrip(': ')
@@ -99,19 +99,18 @@ def _format_study_plan_row(raw_row: str, doc: dict, header_text: str) -> str:
     return '\n'.join(line for line in [line1, line2] if line)
 
 
-# Clean a single table cell value.
 def _clean_table_cell(cell) -> str:
     return clean_text(str(cell).replace('\n', ' '), keep_pipes=True) if cell is not None else ''
 
 
-# Expand abbreviated column headers (e.g. "kr." -> "Kredity").
 def _normalize_table_header(cell: str, index: int) -> str:
+    """Expand abbreviated column headers (e.g. "kr." -> "Kredity")."""
     key = cell.strip().lower().rstrip(':')
     return _HEADER_EXPAND.get(key, cell.strip() or f"Sloupec {index + 1}")
 
 
-# Parse raw table data into header string + row dicts.
 def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
+    """Parse raw table data into header string + row dicts."""
     rows_raw = [[_clean_table_cell(c) for c in row] for row in (table_data or [])]
     rows_raw = [row for row in rows_raw if any(row)]
     if not rows_raw:
@@ -145,16 +144,16 @@ def _table_to_rows(table_data: list) -> tuple[str, list[dict]]:
     return header_text, rows
 
 
-# Convert table data to plain text (header + rows).
 def _table_to_text(table_data: list) -> str:
+    """Convert table data to plain text (header + rows)."""
     header_text, rows = _table_to_rows(table_data)
     lines = [header_text] if header_text else []
     lines.extend(row['text'] for row in rows)
     return '\n'.join(line for line in lines if line)
 
 
-# Use the first short line as the section heading.
 def _extract_section_heading(text: str) -> str:
+    """Use the first short line as the section heading."""
     for line in clean_text(text, preserve_lines=True).splitlines():
         line = line.strip()
         if 4 <= len(line) <= 120:
@@ -162,8 +161,8 @@ def _extract_section_heading(text: str) -> str:
     return ""
 
 
-# Detect bold/italic from a PDF font name.
 def _detect_char_style(fontname: str) -> tuple[bool, bool]:
+    """Detect bold/italic from a PDF font name."""
     fn = fontname.lower()
     is_bold = 'bold' in fn or fn.endswith('bd') or ',bold' in fn or '-bd' in fn
     is_italic = ('italic' in fn or 'oblique' in fn
@@ -172,8 +171,8 @@ def _detect_char_style(fontname: str) -> tuple[bool, bool]:
     return is_bold, is_italic
 
 
-# True if the RGB color is red.
 def _is_red_color(color) -> bool:
+    """True if the RGB color is red."""
     if not color or not isinstance(color, (list, tuple)):
         return False
     if len(color) >= 3:
@@ -182,8 +181,8 @@ def _is_red_color(color) -> bool:
     return False
 
 
-# Reconstruct page text from individual chars, adding markdown markers.
 def _extract_text_with_formatting(page) -> str:
+    """Reconstruct page text from individual chars, adding markdown markers."""
     chars = page.chars
     if not chars:
         return page.extract_text() or ''
@@ -294,8 +293,8 @@ def _extract_text_with_formatting(page) -> str:
     return ''.join(parts)
 
 
-# Extract text and tables from one PDF page.
 def _extract_page_payload(page, page_number: int) -> dict:
+    """Extract text and tables from one PDF page."""
     try:
         table_objects = page.find_tables()
     except Exception:
@@ -362,8 +361,8 @@ def _extract_page_payload(page, page_number: int) -> dict:
     }
 
 
-# Convert a PDF URL to a filesystem-safe local filename.
 def _url_to_pdf_filename(url: str) -> str:
+    """Convert a PDF URL to a filesystem-safe local filename."""
     parsed = urlparse(url)
     if 'mdocs-file=' in parsed.query:
         for part in parsed.query.split('&'):
@@ -380,8 +379,8 @@ def _url_to_pdf_filename(url: str) -> str:
     return filename
 
 
-# Map local PDF filenames to their original URLs.
 def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
+    """Map local PDF filenames to their original URLs."""
     if not pdf_urls_file.exists():
         return {}
     url_map: dict[str, str] = {}
@@ -392,8 +391,8 @@ def build_pdf_url_map(pdf_urls_file: Path) -> dict[str, str]:
     return url_map
 
 
-# Pick a descriptive title from the first lines of PDF text.
 def _pdf_title_from_text(text: str, fallback: str) -> str:
+    """Pick a descriptive title from the first lines of PDF text."""
     lines = [ln.strip() for ln in text.split('\n') if ln.strip()]
 
     def _extend(idx: int) -> str:
@@ -446,8 +445,8 @@ def _pdf_title_from_text(text: str, fallback: str) -> str:
 _PAGE_SEP = '\f'
 
 
-# Extract all pages from a PDF file (with disk caching).
 def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
+    """Extract all pages from a PDF file (with disk caching)."""
     cache_path = pdf_path.with_suffix('.cache.json')
 
     if cache_path.exists() and cache_path.stat().st_mtime >= pdf_path.stat().st_mtime:
@@ -476,8 +475,8 @@ def _extract_pdf_pages(pdf_path: Path) -> list[dict]:
     return pages
 
 
-# Process one PDF: extract pages and build document payloads.
 def _process_one_pdf(args: tuple) -> list[dict]:
+    """Process one PDF: extract pages and build document payloads."""
     pdf_path, source_url = args
     try:
         pages = _extract_pdf_pages(pdf_path)
@@ -559,11 +558,7 @@ def _process_one_pdf(args: tuple) -> list[dict]:
 
 
 def _extract_calendar_rows_spatial(pdf_path: Path) -> list[dict]:
-    """Spatial row clustering for 2-column calendar PDFs.
-
-    Returns merged rows in document order: continuation lines (rows with no
-    detectable column boundary) are folded into the preceding data row's desc.
-    """
+    """Spatial row clustering for 2-column calendar PDFs; folds continuation lines into preceding row."""
     if not HAS_PDFPLUMBER:
         return []
     raw_rows: list[dict] = []
@@ -628,26 +623,26 @@ def _extract_calendar_rows_spatial(pdf_path: Path) -> list[dict]:
 _DEFAULT_PDF_URLS_FILE = Path(__file__).resolve().parent.parent.parent / 'backend' / 'data' / 'scraped' / 'pdf_urls.txt'
 
 
-# Load all PDFs from a directory in parallel, return document dicts.
 def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = _DEFAULT_PDF_URLS_FILE) -> list[dict]:
+    """Load all PDFs from a directory in parallel, return document dicts."""
     if not HAS_PDFPLUMBER:
         return []
 
     if not pdf_dir.exists():
-        print(f"⚠️  Složka {pdf_dir} neexistuje")
+        print(f"Složka {pdf_dir} neexistuje")
         return []
 
     url_map = build_pdf_url_map(pdf_urls_file)
     pdf_files = list(pdf_dir.glob('*.pdf'))
     workers = max(1, cpu_count() - 1)
-    print(f"📄 Nalezeno {len(pdf_files)} PDF souborů (paralelní extrakce, {workers} jader)")
+    print(f"Nalezeno {len(pdf_files)} PDF souborů (paralelní extrakce, {workers} jader)")
 
     # Warn about PDFs listed in pdf_urls.txt but missing locally.
     if url_map:
         local_names = {p.name for p in pdf_files}
         missing = [name for name in url_map if name not in local_names]
         if missing:
-            print(f"⚠️  CHYBÍ {len(missing)} z {len(url_map)} očekávaných PDF "
+            print(f"CHYBÍ {len(missing)} z {len(url_map)} očekávaných PDF "
                   f"({len(missing)/len(url_map)*100:.0f}% chybí)")
             for name in missing[:10]:
                 print(f"     - {name}")
@@ -666,5 +661,5 @@ def load_pdfs(pdf_dir: Path, pdf_urls_file: Path = _DEFAULT_PDF_URLS_FILE) -> li
             results = pool.map(_process_one_pdf, tasks)
 
     documents = [doc for page_docs in results for doc in page_docs]
-    print(f"✅ {len(documents)} PDF stránek")
+    print(f"{len(documents)} PDF stránek")
     return documents

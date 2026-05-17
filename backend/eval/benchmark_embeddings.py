@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""
-Compare embedding models by measuring query-document similarity discrimination.
-
-Takes synthetic eval queries (with known source_chunk_id), fetches chunk text
-from Qdrant, embeds query+chunk with both models, and compares:
-  - Relevant similarity: cosine(query, correct_chunk)
-  - Irrelevant similarity: cosine(query, random_chunk)
-  - Discrimination gap: relevant - irrelevant (higher = better retrieval)
-
-Usage:
-    python eval/benchmark_embeddings.py --limit 50
-    python eval/benchmark_embeddings.py --limit 50 --api-url <url>
-"""
+"""Compare embedding models by measuring query-document similarity discrimination."""
 import argparse
 import json
 import os
@@ -43,6 +31,7 @@ def embed_e5(texts: list[str], model, prefix: str) -> list[list[float]]:
     prefixed = [prefix + t for t in texts]
     vecs = model.encode(prefixed, normalize_embeddings=True, show_progress_bar=False)
     return vecs.tolist()
+
 
 
 def main():

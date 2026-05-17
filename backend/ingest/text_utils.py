@@ -27,8 +27,8 @@ except ImportError:
 from backend.constants import CZECH_STOPWORDS
 
 
-# Remove Czech stopwords (used by BM25 encoding).
 def strip_stopwords(text: str) -> str:
+    """Remove Czech stopwords (used by BM25 encoding)."""
     if not text:
         return text
     tokens = re.split(r'(\W+)', text)
@@ -38,16 +38,16 @@ def strip_stopwords(text: str) -> str:
     )
 
 
-# Strip Czech diacritics while preserving case.
 def strip_diacritics(text: str) -> str:
+    """Strip Czech diacritics while preserving case."""
     if not text:
         return text
     nfd = unicodedata.normalize('NFD', text)
     return ''.join(ch for ch in nfd if not unicodedata.combining(ch))
 
 
-# Replace each Czech word with its base form (for the BM25 lemma index).
 def lemmatize_text(text: str) -> str:
+    """Replace each Czech word with its base form (for the BM25 lemma index)."""
     if not _SIMPLEMMA_AVAILABLE or not text:
         return text
     tokens = re.split(r'(\W+)', text)
@@ -75,8 +75,8 @@ _DASH_TD_RE = re.compile(
 )
 
 
-# Strip HTML tags, shortcodes, entities; optionally keep line breaks.
 def clean_html(text: str, preserve_lines: bool = False) -> str:
+    """Strip HTML tags, shortcodes, entities; optionally keep line breaks."""
     if not text:
         return ""
     # WordPress shortcodes start lowercase; preserves [DŮLEŽITÉ], numeric refs [1].
@@ -103,8 +103,8 @@ def clean_html(text: str, preserve_lines: bool = False) -> str:
     return text.strip()
 
 
-# Clean HTML and strip special characters, keeping Czech letters and punctuation.
 def clean_text(text: str, preserve_lines: bool = False, keep_pipes: bool = False) -> str:
+    """Clean HTML and strip special characters, keeping Czech letters and punctuation."""
     text = clean_html(text, preserve_lines=preserve_lines)
     # Stitch year-range slashes split by inline HTML tags: "2026/2 7" -> "2026/27".
     text = re.sub(r'(\d{4})/(\d)\s+(\d)\b', r'\1/\2\3', text)
@@ -121,8 +121,8 @@ def clean_text(text: str, preserve_lines: bool = False, keep_pipes: bool = False
     return text.strip()
 
 
-# True if the text has enough unique words and isn't boilerplate.
 def is_meaningful(text: str, title: str = "") -> bool:
+    """True if the text has enough unique words and isn't boilerplate."""
     cleaned = clean_html(text)
 
     if len(cleaned) < MIN_CONTENT_LENGTH:
@@ -147,13 +147,13 @@ def is_meaningful(text: str, title: str = "") -> bool:
     return True
 
 
-# Deduplicate and sort tags, limit to 20.
 def _normalize_tags(tags: list[str]) -> list[str]:
+    """Deduplicate and sort tags, limit to 20."""
     return sorted({tag.strip() for tag in tags if tag and tag.strip()})[:20]
 
 
-# True if the page is just a wrapper around a PDF download.
 def _is_document_wrapper(post_type: str, text: str, pdf_urls: list[str]) -> bool:
+    """True if the page is just a wrapper around a PDF download."""
     if post_type == "attachment":
         return True
     if post_type != "mdocs-posts":
@@ -170,8 +170,8 @@ def _is_document_wrapper(post_type: str, text: str, pdf_urls: list[str]) -> bool
     return bool(pdf_urls) and wrapper_hits >= 2
 
 
-# Fixed-size sliding window over words; fallback when NLTK is unavailable.
 def _split_word_window(words: list[str], chunk_size: int, overlap: int) -> list[str]:
+    """Fixed-size sliding window over words; fallback when NLTK is unavailable."""
     chunks = []
     start = 0
     while start < len(words):
@@ -185,8 +185,8 @@ def _split_word_window(words: list[str], chunk_size: int, overlap: int) -> list[
     return chunks
 
 
-# Split text at sentence boundaries (NLTK) with word overlap.
 def _split_into_sentence_chunks(text: str, chunk_size: int, overlap: int) -> list[str]:
+    """Split text at sentence boundaries (NLTK) with word overlap."""
     if not _NLTK_AVAILABLE or not text.strip():
         return _split_word_window(text.split(), chunk_size, overlap)
 
@@ -244,8 +244,8 @@ _KNOWN_ROLES_RE = re.compile(
     re.UNICODE,
 )
 
-# Split a contact list page into individual person cards.
 def parse_contact_cards(text: str) -> list[str]:
+    """Split a contact list page into individual person cards."""
     if text.count('Telefon:') < 2:
         return []
 
@@ -284,8 +284,8 @@ def parse_contact_cards(text: str) -> list[str]:
     return cards
 
 
-# Extract department-level contacts (e.g. "Studijní oddělení – studium@fai.utb.cz").
 def parse_contact_group_cards(text: str) -> list[str]:
+    """Extract department-level contacts (e.g. "Studijní oddělení – studium@fai.utb.cz")."""
     if not text:
         return []
 
@@ -317,16 +317,11 @@ def parse_contact_group_cards(text: str) -> list[str]:
     return groups
 
 
-# Find the most recent academic year string (e.g. "2025/2026") in the texts.
 _ACADEMIC_YEAR_RE = re.compile(r'(20\d{2})\s*[/\-]\s*(20\d{2}|\d{2})\b')
 
 
 def _extract_academic_year(*texts: str) -> str:
-    """Extract the latest academic-year label of the form `YYYY/YYYY` or `YYYY/YY`.
-
-    Returns the canonical full form (e.g. `"2021/2022"`) and rejects non-consecutive
-    pairs so spurious patterns like `"2019 - 31"` don't match.
-    """
+    """Latest academic-year label `YYYY/YYYY` (canonical full form), rejects non-consecutive pairs."""
     best_label = ""
     best_start = 0
     for text in texts:
@@ -344,14 +339,14 @@ def _extract_academic_year(*texts: str) -> str:
     return best_label
 
 
-# Start year from "2025/2026" -> 2025, or 0.
 def _academic_year_start(label: str) -> int:
+    """Start year from "2025/2026" -> 2025, or 0."""
     match = re.match(r'(20\d{2})/(20\d{2})', label or "")
     return int(match.group(1)) if match else 0
 
 
-# Try to extract a study programme name from text.
 def _extract_program_name(*texts: str) -> str:
+    """Try to extract a study programme name from text."""
     patterns = [
         r'Studijní program:\s*(.+?)(?:\||\n|$)',
         r'Studijní plán:\s*(.+?)(?:\||\n|$)',
@@ -371,8 +366,8 @@ def _extract_program_name(*texts: str) -> str:
     return ""
 
 
-# Detect Czech vs English based on keyword frequency.
 def detect_language(text: str, default: str = "cs") -> str:
+    """Detect Czech vs English based on keyword frequency."""
     sample = clean_text(text).lower()[:4000]
     if not sample:
         return default
@@ -405,8 +400,8 @@ def detect_language(text: str, default: str = "cs") -> str:
 _HEADING_RE = re.compile(r'^(#{1,4}\s+.+)$', re.MULTILINE)
 
 
-# Split text into (heading, body) pairs by markdown headings.
 def _split_by_headings(text: str) -> list[tuple[str, str]]:
+    """Split text into (heading, body) pairs by markdown headings."""
     parts = _HEADING_RE.split(text)
     # With a capturing group: [pre, h1, body1, h2, body2, ...]
     if len(parts) == 1:
@@ -425,8 +420,8 @@ def _split_by_headings(text: str) -> list[tuple[str, str]]:
     return sections
 
 
-# Accumulate paragraph blocks into chunks fitting within chunk_size words.
 def _chunk_blocks(blocks: list[str], chunk_size: int, overlap: int) -> list[str]:
+    """Accumulate paragraph blocks into chunks fitting within chunk_size words."""
     chunks: list[str] = []
     current_blocks: list[str] = []
     current_words = 0
@@ -462,8 +457,8 @@ def _chunk_blocks(blocks: list[str], chunk_size: int, overlap: int) -> list[str]
     return chunks
 
 
-# Split text into overlapping chunks respecting markdown headings.
 def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    """Split text into overlapping chunks respecting markdown headings."""
     text = clean_text(text, preserve_lines=True)
     if not text:
         return []
@@ -498,10 +493,10 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     return _chunk_blocks(blocks, chunk_size, overlap)
 
 
-# Split a parent chunk into smaller child chunks for retrieval precision.
 def split_into_children(parent_text: str,
                         child_size: int = 120,
                         child_overlap: int = 20) -> list[str]:
+    """Split a parent chunk into smaller child chunks for retrieval precision."""
     words = parent_text.split()
     if len(words) <= child_size:
         return [parent_text]
@@ -539,16 +534,16 @@ _URL_CATEGORY_PATTERNS = [
     (r'/absolvent/',                 'alumni'),
 ]
 
-# Categorize a page by its URL path (study_office, admissions, news, ...).
 def _page_category(url: str) -> str:
+    """Categorize a page by its URL path (study_office, admissions, news, ...)."""
     for pattern, category in _URL_CATEGORY_PATTERNS:
         if re.search(pattern, url):
             return category
     return ''
 
 
-# True if the page is an archive or regulation-history listing.
 def _is_archive_page(url: str, title: str) -> bool:
+    """True if the page is an archive or regulation-history listing."""
     url_lower = (url or '').lower()
     title_lower = (title or '').lower()
     return bool(
@@ -570,8 +565,8 @@ _LOW_PRIORITY_TITLE_PATTERNS = (
 _LOW_PRIORITY_CATEGORIES = frozenset({'faculty_organs', 'dean_board'})
 
 
-# True for governance pages (senate minutes, dean's board).
 def _is_low_priority_page(url: str, title: str, page_category: str) -> bool:
+    """True for governance pages (senate minutes, dean's board)."""
     if page_category in _LOW_PRIORITY_CATEGORIES:
         return True
     title_lower = (title or '').lower()
@@ -579,14 +574,14 @@ def _is_low_priority_page(url: str, title: str, page_category: str) -> bool:
     return any(p in title_lower or p in url_lower for p in _LOW_PRIORITY_TITLE_PATTERNS)
 
 
-# Strip diacritics and lowercase for keyword matching.
 def _normalize_for_match(text: str) -> str:
+    """Strip diacritics and lowercase for keyword matching."""
     nfkd = unicodedata.normalize('NFKD', text)
     return ''.join(c for c in nfkd if not unicodedata.combining(c)).lower()
 
 
-# True if the PDF title matches "Časový plán výuky" (academic calendar).
 def _is_calendar_pdf(title: str) -> bool:
+    """True if the PDF title matches "Časový plán výuky" (academic calendar)."""
     t = _normalize_for_match(title)
     return 'casovy' in t and 'plan' in t and 'vyuk' in t
 
@@ -618,8 +613,8 @@ _DATE_RANGE_RE = re.compile(
 )
 
 
-# Parse a Czech date like "12. 9. 2025" into a datetime.date.
 def _parse_czech_date(text: str) -> datetime.date | None:
+    """Parse a Czech date like "12. 9. 2025" into a datetime.date."""
     m = _DATE_RE.search(text)
     if not m:
         return None
@@ -629,8 +624,8 @@ def _parse_czech_date(text: str) -> datetime.date | None:
         return None
 
 
-# Format date as "12. září 2025".
 def _format_czech_date(d: datetime.date) -> str:
+    """Format date as "12. září 2025"."""
     return f"{d.day}. {_CZECH_MONTH_NAMES[d.month]} {d.year}"
 
 
@@ -652,8 +647,8 @@ _EVENT_TYPE_RULES: list[tuple[str, list[str]]] = [
 ]
 
 
-# Classify event description into a type (exam_period, holidays, enrollment, ...).
 def _classify_calendar_event(description: str) -> str:
+    """Classify event description into a type (exam_period, holidays, enrollment, ...)."""
     norm = _normalize_for_match(description)
     for event_type, keywords in _EVENT_TYPE_RULES:
         if any(kw in norm for kw in keywords):
@@ -664,7 +659,6 @@ def _classify_calendar_event(description: str) -> str:
 _SEMESTER_LABELS = {'winter': 'zimním semestru', 'summer': 'letním semestru'}
 
 
-# Turn a calendar event into a readable Czech sentence.
 def _calendar_event_to_sentence(
     description: str,
     academic_year: str,
@@ -673,6 +667,7 @@ def _calendar_event_to_sentence(
     end: datetime.date | None,
     event_type: str,
 ) -> str:
+    """Turn a calendar event into a readable Czech sentence."""
     sem_label = _SEMESTER_LABELS.get(semester, '')
     year_label = f"akademického roku {academic_year}" if academic_year else ""
 
@@ -720,8 +715,8 @@ _EVENT_START_RE = re.compile(
 )
 
 
-# Parse the raw text of a calendar PDF into a list of event dicts.
 def _parse_calendar_events(raw_text: str, academic_year: str) -> list[dict]:
+    """Parse the raw text of a calendar PDF into a list of event dicts."""
     cleaned = raw_text
     cleaned = re.sub(r'---\s*PAGE\s*\d+\s*---', '\n', cleaned)
     # Strip chunk prefixes inserted by the indexing pipeline.
@@ -859,11 +854,7 @@ _DEGREE_TITLE_PATTERNS = (
 
 def _derive_degree_level(url: str = '', title: str = '',
                          body_text: str = '') -> str:
-    """Return 'bachelors' | 'masters' | 'doctoral' | '' from doc-level signals.
-
-    Deterministic, payload-keyed. Empty string when no clean signal — better
-    than guessing for generic pages (study office, fees, calendar, news).
-    """
+    """Return 'bachelors' | 'masters' | 'doctoral' | '' from doc-level signals; payload-keyed."""
     # 1. URL slug — most reliable.
     url_norm = (url or '').lower()
     for level, pattern in _DEGREE_URL_PATTERNS:

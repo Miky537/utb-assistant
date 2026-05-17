@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot LLM drafter for FAQ canonical_answer fields.
-
-Calls the production RAG pipeline (backend.rag_chatbot.chat) for each FAQ
-canonical_question and writes the answer into the corresponding YAML.
-Status stays 'needs_verification' — the user reviews each draft and
-flips it to 'verified' per-FAQ.
-
-Usage:
-    python scripts/draft_faq_answers.py                  # draft all needs_verification
-    python scripts/draft_faq_answers.py --force          # regenerate even verified
-    python scripts/draft_faq_answers.py data/faq/foo.yaml  # specific file(s)
-"""
+"""One-shot LLM drafter for FAQ canonical_answer fields."""
 import argparse
 import datetime as _dt
 import json as _json
@@ -104,7 +93,6 @@ def draft_one(path: Path, force: bool = False) -> str:
 
     data["canonical_answer"] = answer
     data["last_validated_at"] = _dt.date.today().isoformat()
-    # status stays needs_verification — user flips after review
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
                     encoding="utf-8")
     return f"drafted ({len(answer)} chars)"

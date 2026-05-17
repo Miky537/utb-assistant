@@ -20,7 +20,7 @@ def load_env() -> None:
                     k, v = line.split('=', 1)
                     os.environ.setdefault(k.strip(), v.strip())
         except PermissionError as e:
-            print(f"⚠️  {path} existuje, ale není čitelný ({e}). "
+            print(f"{path} existuje, ale není čitelný ({e}). "
                   f"Spusť skript jako fai-chat user (`sudo -u fai-chat ...`) "
                   f"nebo `sudo chmod 640 {path} && sudo chgrp fai-chat {path}`.")
             continue

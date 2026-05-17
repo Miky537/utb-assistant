@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
 """Single source of truth for tunable pipeline constants."""
 
-# =============================================================================
-# CHUNKING
-# =============================================================================
-
+# chunking
 CHUNK_SIZE           = 250   # words
 CHUNK_OVERLAP        = 30    # words
 SECTION_CHUNK_SIZE   = 500   # words
 MIN_CONTENT_LENGTH   = 100   # chars
 TABLE_GROUP_MAX_ROWS = 15    # max rows in a single web-table chunk
 
-# =============================================================================
-# EMBEDDING
-# =============================================================================
-
+# embedding
 EMBEDDING_MODEL_NAME = "BAAI/bge-m3"  # used by experimental scripts only; production loads via bge_client.BgeM3Embedder
 DENSE_VECTOR_SIZE    = 1024
 SPARSE_MODEL_NAME    = "Qdrant/bm25"
@@ -81,10 +75,7 @@ E5_QUERY_PREFIX      = ""
 E5_PASSAGE_PREFIX    = ""
 E5_MAX_SEQ_LENGTH    = 512   # legacy; only referenced by experiment_contextual.py
 
-# =============================================================================
-# RERANKER
-# =============================================================================
-
+# reranker
 RERANKER_MODEL_NAME  = "BAAI/bge-reranker-v2-m3"
 RERANKER_DTYPE_NAME  = "float16"  # BGE-v2-m3's HF default is FP32; force FP16 — 2.27→1.14 GB VRAM, ~3× faster CE batch, zero recall delta
 RERANKER_MAX_LENGTH  = 1024  # tokens
@@ -92,10 +83,7 @@ RERANKER_TEXT_CHARS  = 1500  # chars of chunk text passed to CE
 RERANK_TOP_N         = 80    # L4 (24GB) has headroom; 20 was a stale 4GB dev-box cap
 ADMIN_RERANK_CAP     = 30
 
-# =============================================================================
-# LLM  (Ollama)
-# =============================================================================
-
+# LLM (Ollama)
 OLLAMA_DEFAULT_URL   = "http://127.0.0.1:11434/api/generate"
 OLLAMA_TUNNEL_URL    = "https://wiring-earlier-musician-quiz.trycloudflare.com/api/generate"
 OLLAMA_DEFAULT_MODEL = "llama3.1:latest"
@@ -114,10 +102,7 @@ LLM_TEMPERATURE         = 0.3
 OLLAMA_NUM_CTX = 16384
 MAX_CONTEXT_CHARS    = 16000 # ~4K Czech tokens; Sprint 14 sweep-selected for TTFT
 
-# =============================================================================
-# FAQ SEMANTIC CACHE
-# =============================================================================
-
+# FAQ semantic cache
 FAQ_COLLECTION_NAME      = "faq_cache"
 FAQ_SIMILARITY_THRESHOLD = 0.78  # min cosine; calibrated against observed paraphrase distribution (0.74-0.91)
 FAQ_TOP1_TOP2_MARGIN     = 0.04  # min gap between best and 2nd best
@@ -125,10 +110,7 @@ FAQ_STREAM_CHUNK_CHARS   = 12    # chars per ('token', chunk) on cache hits
 FAQ_STREAM_DELAY_MS      = 30    # per-chunk delay so cache hits look like typing
 FAQ_HIT_THINKING_MS      = 1000  # pre-stream pause so cache hits don't feel jarring
 
-# =============================================================================
-# SEARCH
-# =============================================================================
-
+# search
 TOP_K_RESULTS              = 20
 DENSE_PREFETCH_LIMIT       = 300
 SPARSE_PREFETCH_LIMIT      = 500
@@ -166,10 +148,7 @@ CALENDAR_CATEGORY_DEMOTE_FACTOR = 0.3   # hard floor for stale calendar items
 # mid-CE cross-degree directives below the context margin.
 DEGREE_LEVEL_DEMOTE_FACTOR = 0.45
 
-# =============================================================================
-# RELEVANCE  THRESHOLDS
-# =============================================================================
-
+# relevance thresholds
 MIN_CE_RELEVANCE  = 0.30   # below -> low-confidence warning
 MIN_CE_REJECT     = 0.15   # below -> hard rejection
 CE_CONTEXT_MARGIN = 0.30   # margin from best CE score
@@ -177,33 +156,21 @@ CE_EXTRA_MARGIN   = 0.40   # wider margin for authority pages
 CE_ABS_FLOOR      = 0.20
 CE_AUTHORITY_FLOOR = 0.10
 
-# =============================================================================
-# INTENT  DETECTION  THRESHOLDS
-# =============================================================================
-
+# intent detection thresholds
 SPECIFIC_TOPIC_THRESHOLD  = 0.60  # cosine sim, BGE-M3 range 0.25-0.78
 OFFICE_HOURS_THRESHOLD    = 0.77  # cosine sim, BGE-M3 range 0.27-0.93
 CONTACT_QUERY_THRESHOLD   = 0.57  # cosine sim, BGE-M3 range 0.27-0.76
 ARCHIVE_QUERY_THRESHOLD   = 0.60  # cosine sim; mid-tight to avoid surfacing stale archives on current-info queries
 
-# =============================================================================
-# QDRANT
-# =============================================================================
-
+# qdrant
 COLLECTION_NAME = "fai_utb_bge"
 COLLECTION_NAME_LEGACY_E5 = "fai_utb"  # cold backup, not queried in production
 
-# =============================================================================
-# BGE-M3  (remote embedding API)
-# =============================================================================
-
+# BGE-M3 (remote embedding API)
 BGE_M3_API_URL_DEFAULT  = "http://127.0.0.1:8000/embed"
 BGE_M3_API_TIMEOUT      = 120   # seconds
 BGE_M3_API_BATCH_SIZE   = 32  # max_length=1024 fits 32 on GPU
 
-# =============================================================================
-# UPDATE  PIPELINE
-# =============================================================================
-
+# update pipeline
 INDEXING_BATCH_SIZE     = 32   # 32 chunks fits 4GB VRAM with e5-large
 CHUNK_SCHEMA_VERSION   = 11   # Sprint 15 Phase 2: html_table_group non-hours anchor

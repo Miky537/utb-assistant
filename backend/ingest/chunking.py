@@ -7,7 +7,7 @@ from backend.ingest.text_utils import (
     _extract_academic_year, _academic_year_start,
     parse_contact_cards, parse_contact_group_cards,
     _parse_calendar_events, _classify_calendar_event,
-    _DATE_RANGE_RE, _DATE_RE, _parse_czech_date,
+    _DATE_RANGE_RE, _parse_czech_date,
     _HISTORY_SPLIT_RE, _VEDE_OD_RE, _HIST_ENTRY_RE,
     _PHONE_RE, _MOBILE_RE, _EMAIL_FIELD_RE, _OFFICE_RE, _KNOWN_ROLES_RE,
 )
@@ -18,8 +18,8 @@ from backend.ingest.pdf_extraction import (
 from backend.constants import TABLE_GROUP_MAX_ROWS, SLANG_URL_ALIASES
 
 
-# Insert contextual description between the metadata prefix and the body.
 def prepend_context(chunk_text: str, description: str) -> str:
+    """Insert contextual description between the metadata prefix and the body."""
     parts = chunk_text.split("\n\n", 1)
     if len(parts) == 2:
         prefix, body = parts
@@ -282,8 +282,8 @@ def _build_weighted_text(doc: dict, body: str, section_heading: str = '') -> str
     return ' '.join(parts)
 
 
-# Build the chunk prefix (title, programme, year, breadcrumb, ...).
 def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
+    """Build the chunk prefix (title, programme, year, breadcrumb, ...)."""
     lines = []
     # Temporal-type label disambiguates evergreen pages from time-bound aktuality.
     post_type = doc.get('post_type', '')
@@ -321,8 +321,8 @@ def _build_chunk_prefix(doc: dict, extra_lines: list[str] | None = None) -> str:
     return '\n'.join(lines)
 
 
-# Split a single-person org page into current-contact and predecessor-history chunks.
 def _try_split_person_history(text: str, page_title: str) -> list[dict] | None:
+    """Split a single-person org page into current-contact and predecessor-history chunks."""
     if text.count('Telefon:') != 1:
         return None
     hist_match = _HISTORY_SPLIT_RE.search(text)
@@ -381,8 +381,8 @@ def _try_split_person_history(text: str, page_title: str) -> list[dict] | None:
     return chunks
 
 
-# Split a document into chunks (contacts, calendar, tables, or narrative).
 def _build_document_chunks(doc: dict) -> list[dict]:
+    """Split a document into chunks (contacts, calendar, tables, or narrative)."""
     raw_chunks = []
 
     # Prebuilt chunks (e.g. scraped study programs) skip further splitting.
@@ -703,8 +703,8 @@ def _build_document_chunks(doc: dict) -> list[dict]:
     return raw_chunks
 
 
-# Build the metadata dict for one chunk.
 def _chunk_metadata(doc: dict, local_index: int, total_chunks: int, extra_meta: dict) -> dict:
+    """Build the metadata dict for one chunk."""
     meta = {
         'source': doc['source'],
         'source_type': doc['source_type'],

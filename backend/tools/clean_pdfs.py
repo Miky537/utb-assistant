@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Clean up downloaded_pdfs: remove timestamp-suffix duplicates and unreadable PDFs.
-
-Usage:
-    python clean_pdfs.py              # dry run
-    python clean_pdfs.py --delete     # actually delete
-"""
+"""Clean up downloaded_pdfs: remove timestamp-suffix duplicates and unreadable PDFs."""
 
 import argparse
 import re
@@ -15,7 +10,7 @@ from pathlib import Path
 try:
     import pdfplumber
 except ImportError:
-    print("❌ pdfplumber not installed: pip install pdfplumber")
+    print("pdfplumber not installed: pip install pdfplumber")
     sys.exit(1)
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -82,11 +77,11 @@ def main():
 
     pdf_dir = Path(args.dir)
     if not pdf_dir.exists():
-        print(f"❌ Folder not found: {pdf_dir}")
+        print(f"Folder not found: {pdf_dir}")
         sys.exit(1)
 
     all_pdfs = list(pdf_dir.glob("*.pdf"))
-    print(f"📂 Found {len(all_pdfs)} PDF files in {pdf_dir}\n")
+    print(f"Found {len(all_pdfs)} PDF files in {pdf_dir}\n")
 
     print("=== Pass 1: Timestamp-suffix duplicates ===")
     dup_delete, after_dedup = find_duplicates(pdf_dir)
@@ -95,7 +90,7 @@ def main():
     if dup_delete:
         print("  Examples:")
         for f in dup_delete[:8]:
-            print(f"    ✗ {f.name}")
+            print(f"    {f.name}")
         if len(dup_delete) > 8:
             print(f"    … and {len(dup_delete) - 8} more")
 
@@ -106,7 +101,7 @@ def main():
     if inv_delete:
         print("  Examples:")
         for f in inv_delete[:8]:
-            print(f"    ✗ {f.name}")
+            print(f"    {f.name}")
         if len(inv_delete) > 8:
             print(f"    … and {len(inv_delete) - 8} more")
 
@@ -116,19 +111,19 @@ def main():
     print(f"Clean PDFs left  : {len(valid_files)}")
 
     if not args.delete:
-        print("\n⚠️  DRY RUN — nothing deleted. Re-run with --delete to apply.")
+        print("\nDRY RUN — nothing deleted. Re-run with --delete to apply.")
         return
 
-    print("\n🗑️  Deleting...")
+    print("\nDeleting...")
     deleted = 0
     for f in total_delete:
         try:
             f.unlink()
             deleted += 1
         except Exception as e:
-            print(f"  ⚠️  Could not delete {f.name}: {e}")
+            print(f"  Could not delete {f.name}: {e}")
 
-    print(f"✅ Deleted {deleted} files. {len(valid_files)} clean PDFs remain.")
+    print(f"Deleted {deleted} files. {len(valid_files)} clean PDFs remain.")
 
 
 if __name__ == "__main__":

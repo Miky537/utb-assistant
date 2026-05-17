@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Retrieval quality test suite for FAI UTB chatbot.
-
-Default: full LLM checks + log file. Pass --no-full or --no-log to disable.
-
-Usage:
-    python test_retrieval.py                  # retrieval + LLM, log written
-    python test_retrieval.py --no-full        # retrieval-only (fast)
-    python test_retrieval.py --no-log         # do not write a log file
-    python test_retrieval.py --test SWI       # only tests whose name contains "SWI"
-"""
+"""Retrieval quality test suite for FAI UTB chatbot."""
 
 import sys
 import os
@@ -31,7 +22,6 @@ from backend.rag_chatbot import chat
 
 # fmt: off
 TESTS = [
-    # Regression tests for known past failures
     {
         "name": "Děkan FAI — aktuální osoba",
         "query": "Kdo je děkan FAI UTB?",
@@ -72,7 +62,6 @@ TESTS = [
         "answer_must_not_contain": ["nemám v databázi dostatek informací"],
     },
 
-    # SWI Bc. study plans
     {
         "name": "SWI Bc. 1. ročník — nominative",
         "query": "Jaké předměty jsou v 1. ročníku bakalářského studia softwarového inženýrství?",
@@ -152,7 +141,6 @@ TESTS = [
         ],
     },
 
-    # Academic calendar
     {
         "name": "Harmonogram — začátek zimního semestru",
         "query": "Kdy začíná zimní semestr?",
@@ -789,17 +777,17 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
             timing_parts.append(f"llm {t_llm:.1f}s")
         if timing_parts:
             timing_parts.append(f"total {t_total:.2f}s")
-        timing_str = "  ⏱ " + " | ".join(timing_parts) if timing_parts else ""
+        timing_str = "  " + " | ".join(timing_parts) if timing_parts else ""
 
         if passed:
-            print(f"       ✅ PASS{timing_str}")
+            print(f"       PASS{timing_str}")
         elif warn_only:
-            print(f"       ⚠  WARN (known limitation){timing_str}")
+            print(f"       WARN (known limitation){timing_str}")
             for f in failures:
                 for line in f.splitlines():
                     print(f"          {line}")
         else:
-            print(f"       ❌ FAIL{timing_str}")
+            print(f"       FAIL{timing_str}")
             for f in failures:
                 for line in f.splitlines():
                     print(f"          {line}")
@@ -808,8 +796,7 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
         results.append({"id": test_id, "name": name, "status": status, "t_retrieval": t_retrieval, "t_llm": t_llm})
 
         if log:
-            icon = {"pass": "✅", "warn": "⚠ ", "fail": "❌"}.get(status, "  ")
-            log_lines.append(f"\n{icon} [{status.upper()}] #{test_id} {name}")
+            log_lines.append(f"\n[{status.upper()}] #{test_id} {name}")
             log_lines.append(f"   Dotaz:   {query}")
             if timing_str:
                 log_lines.append(f"   {timing_str.strip()}")
@@ -822,7 +809,7 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
                 log_lines.append(f"   Zdroje:  {', '.join(top_sources)}")
             if failures:
                 for f in failures:
-                    log_lines.append(f"   ⚠ {f}")
+                    log_lines.append(f"   {f}")
 
         print()
 
@@ -851,26 +838,26 @@ def run_tests(full: bool = False, filter_str: str = "", log: bool = False):
     print("=" * 55)
     print(summary)
     if failed_n == 0:
-        print("All mandatory tests passed ✅")
+        print("All mandatory tests passed")
     else:
         print("Failed tests:")
         for r in results:
             if r["status"] == "fail":
-                print(f"  • #{r['id']} {r['name']}   (re-run: --test {r['id']})")
+                print(f"  #{r['id']} {r['name']}   (re-run: --test {r['id']})")
     print("=" * 55)
 
     if warn_n:
         print("Warnings (known limitations):")
         for r in results:
             if r["status"] == "warn":
-                print(f"  • #{r['id']} {r['name']}")
+                print(f"  #{r['id']} {r['name']}")
 
     if log:
-        log_lines.append(f"\n{'─' * 55}")
+        log_lines.append(f"\n{'-' * 55}")
         log_lines.append(summary)
-        log_lines.append("─" * 55)
+        log_lines.append("-" * 55)
         _write_log(log_lines, log_path)
-        print(f"\nLog written → {log_path}")
+        print(f"\nLog written to {log_path}")
 
     return failed_n == 0
 

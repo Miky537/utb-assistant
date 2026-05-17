@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
-"""
-Eval reporter for the production retrieval path, with an optional A/B against
-an alternative RERANK_TOP_N value.
-
-Usage:
-    python eval/compare_variants.py                       # single-path eval
-    python eval/compare_variants.py --rerank-top-n 20     # A/B prod (80) vs N=20
-    python eval/compare_variants.py --only para           # paraphrase only (faster)
-    python eval/compare_variants.py --only synth          # synthetic only
-    python eval/compare_variants.py --verbose             # per-query details
-    python eval/compare_variants.py --log                 # save to test_logs/
-
-Sprint 16: the prior heuristic vs baseline A/B was retired after the
-heuristic path itself was deleted (see EVAL_RESULTS.md Sprint 15 row).
-The remaining A/B handle on the production path is `RERANK_TOP_N` — Sprint
-15 moved it from 20 to 80, and this script now lets us sweep that or any
-future single-knob change without rebuilding the harness.
-"""
+"""Eval reporter for the production retrieval path, with an optional A/B against an alternative RERANK_TOP_N value."""
 import argparse
 import os
 import sys
@@ -92,7 +75,7 @@ def main():
     QUICK_SYNTH_FILE = os.path.join(QUICK_DIR, "synthetic.json")
 
     if args.quick and not os.path.isdir(QUICK_DIR):
-        print(f"❌ --quick requires {QUICK_DIR}/. Run tools/build_quick_eval.py first.")
+        print(f"--quick requires {QUICK_DIR}/. Run tools/build_quick_eval.py first.")
         sys.exit(1)
 
     cs_para_path = QUICK_CS_FILE if args.quick else None  # None → default CS file

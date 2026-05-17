@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Build a curated quick-eval subset (~50-60 queries) from full datasets and per-query A/B outcomes.
-
-Run:
-    python -u backend/eval/compare_variants.py --workers 8 --per-query-out /tmp/per_query.json
-    python backend/tools/build_quick_eval.py /tmp/per_query.json
-"""
+"""Build a curated quick-eval subset from full datasets and per-query A/B outcomes."""
 import argparse
 import json
 import os
@@ -154,7 +149,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if not os.path.exists(args.per_query_path):
-        print(f"❌ {args.per_query_path} not found", file=sys.stderr)
+        print(f"{args.per_query_path} not found", file=sys.stderr)
         sys.exit(1)
 
     pq = _load(args.per_query_path)

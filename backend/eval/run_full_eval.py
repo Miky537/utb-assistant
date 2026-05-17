@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""
-Unified evaluation runner — runs all eval types and prints a single report.
-
-  1. Paraphrase robustness  (retrieval-only, ~2 min)
-  2. Synthetic recall        (retrieval-only, ~5 min)
-  3. Faithfulness            (reads from saved results, or runs live with --live-faithfulness)
-
-Usage:
-    python eval/run_full_eval.py              # run paraphrase + synthetic, read faithfulness from file
-    python eval/run_full_eval.py --log        # also write report to test_logs/
-    python eval/run_full_eval.py --verbose    # show per-query details
-    python eval/run_full_eval.py --only para  # only paraphrase
-    python eval/run_full_eval.py --only synth # only synthetic
-    python eval/run_full_eval.py --only faith # only faithfulness (from file)
-"""
+"""Unified evaluation runner — runs all eval types (paraphrase, synthetic, faithfulness) and prints a single report."""
 import argparse
 import json
 import os
@@ -36,16 +22,11 @@ FAITHFULNESS_FILE = os.path.join(EVAL_DIR, "faithfulness_results.json")
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(EVAL_DIR)), "test_logs")
 
 
-# ---------------------------------------------------------------------------
-# 1. Paraphrase evaluation
-# ---------------------------------------------------------------------------
-
 def run_paraphrase_eval(verbose: bool = False, search_fn=None,
                         paraphrases_path: str | None = None,
                         max_workers: int = 1) -> dict:
     """Run paraphrase robustness eval. Returns summary dict."""
-    # max_workers > 1 parallelises retrievals; GPU-bound CE rerank still
-    # serialises internally, but BGE-M3 API + Ollama expand + Qdrant + BM25 overlap.
+    # max_workers > 1 parallelises retrievals; CE rerank serialises but BGE-M3 + Ollama + Qdrant + BM25 overlap.
     if search_fn is None:
         from backend.search import search_documents
         search_fn = search_documents
@@ -65,7 +46,6 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
     failures = []
     per_query: list[dict] = []
 
-    # Flatten so worker pool can index into a shared results array.
     tasks: list[tuple[dict, dict]] = [
         (entry, variant) for entry in data for variant in entry["variants"]
     ]
@@ -110,7 +90,7 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(_search_one, i) for i in range(total_expected)]
             for fut in as_completed(futures):
-                fut.result()  # surface exceptions
+                fut.result()
                 _bump_progress()
 
     total_search_time = sum(timings)
@@ -164,15 +144,10 @@ def run_paraphrase_eval(verbose: bool = False, search_fn=None,
     }
 
 
-# ---------------------------------------------------------------------------
-# 2. Synthetic recall evaluation
-# ---------------------------------------------------------------------------
-
 def run_synthetic_eval(verbose: bool = False, search_fn=None,
                         synthetic_path: str | None = None,
                         max_workers: int = 1) -> dict:
     """Run synthetic recall eval. Returns summary dict."""
-    # Same parallelisation caveats as run_paraphrase_eval.
     if search_fn is None:
         from backend.search import search_documents
         search_fn = search_documents
@@ -286,10 +261,6 @@ def run_synthetic_eval(verbose: bool = False, search_fn=None,
     }
 
 
-# ---------------------------------------------------------------------------
-# 3. Faithfulness (from saved results)
-# ---------------------------------------------------------------------------
-
 def load_faithfulness_results() -> dict:
     """Load faithfulness results from JSON file."""
     if not os.path.exists(FAITHFULNESS_FILE):
@@ -338,10 +309,6 @@ def load_faithfulness_results() -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Combined report
-# ---------------------------------------------------------------------------
-
 def print_report(para: dict | None, synth: dict | None, faith: dict | None,
                  verbose: bool = False) -> str:
     """Print combined report. Returns the report as a string."""
@@ -355,7 +322,6 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
     p(f"FULL EVALUATION REPORT  {time.strftime('%d-%m-%Y %H:%M:%S')}")
     p(f"{'='*70}")
 
-    # ── Summary table ─────────────────────────────────────────────────────
     p(f"\n{'Metric':<30} {'Result':>10} {'Detail':>20}")
     p("-" * 65)
 
@@ -380,7 +346,6 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
 
     p("-" * 65)
 
-    # ── Paraphrase detail ─────────────────────────────────────────────────
     if para and "error" not in para and para.get("by_type"):
         p(f"\n--- Paraphrase by variant type ---")
         p(f"{'Type':<16} {'Pass':>6} {'Fail':>6} {'Pass%':>7}")
@@ -393,7 +358,6 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
             pct = 100 * s["pass"] / t
             p(f"{vtype:<16} {s['pass']:>6} {s['fail']:>6} {pct:>6.1f}%")
 
-    # ── Synthetic detail ──────────────────────────────────────────────────
     if synth and "error" not in synth and synth.get("by_kind"):
         p(f"\n--- Synthetic recall by content kind ---")
         p(f"{'Content Kind':<25} {'Pass':>6} {'Fail':>6} {'Recall':>8}")
@@ -404,7 +368,6 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
             pct = 100 * s["pass"] / t if t else 0
             p(f"{kind:<25} {s['pass']:>6} {s['fail']:>6} {pct:>7.1f}%")
 
-    # ── Faithfulness detail ───────────────────────────────────────────────
     if faith and "error" not in faith and faith.get("by_kind"):
         p(f"\n--- Faithfulness by content kind ---")
         p(f"{'Content Kind':<25} {'Faith':>6} {'Part':>6} {'Unfth':>6} {'Total':>6} {'Faith%':>8}")
@@ -414,7 +377,6 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
             f_pct = 100 * s["faithful"] / s["total"] if s["total"] else 0
             p(f"{kind:<25} {s['faithful']:>6} {s['partial']:>6} {s['unfaithful']:>6} {s['total']:>6} {f_pct:>7.1f}%")
 
-    # ── Failures summary ──────────────────────────────────────────────────
     all_failures = []
     if para and "error" not in para:
         all_failures += [(f"[para] {f['type']:12s} {f['query']}", f['reasons'][0] if f['reasons'] else "") for f in para.get("failures", [])[:10]]
@@ -435,16 +397,8 @@ def print_report(para: dict | None, synth: dict | None, faith: dict | None,
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
 def print_comparison_report(a: dict, b: dict, label: str) -> str:
-    """Print side-by-side A/B comparison. Returns report string.
-
-    `a` is the reference (e.g. production), `b` is the variant. Deltas are
-    expressed as `b − a` so a positive delta means the variant improved.
-    """
+    """Print side-by-side A/B comparison. Deltas are b − a (positive = variant improved)."""
     lines = []
 
     def p(text=""):
@@ -465,7 +419,6 @@ def print_comparison_report(a: dict, b: dict, label: str) -> str:
     p(f"{'Pass count':<20} {a.get('passed',0):>12} {b.get('passed',0):>12}")
     p(f"{'Total':<20} {a.get('total',0):>12} {b.get('total',0):>12}")
 
-    # Per-type/kind breakdown
     a_breakdown = a.get("by_type") or a.get("by_kind") or {}
     b_breakdown = b.get("by_type") or b.get("by_kind") or {}
     all_keys = sorted(set(list(a_breakdown.keys()) + list(b_breakdown.keys())))
@@ -483,7 +436,6 @@ def print_comparison_report(a: dict, b: dict, label: str) -> str:
             d = b_p - a_p
             p(f"{key:<25} {a_p:>7.1f}% {b_p:>7.1f}% {d:>+7.1f}%")
 
-    # Queries A passes but B fails (regressions introduced by the variant).
     a_fail_set = {f.get("query", f.get("question", "")) for f in a.get("failures", [])}
     b_fail_set = {f.get("query", f.get("question", "")) for f in b.get("failures", [])}
     b_only_fails = b_fail_set - a_fail_set

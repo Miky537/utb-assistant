@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""
-Evaluate paraphrased query variants against the same retrieval assertions
-as the original test cases.
-
-Usage:
-    python eval/run_paraphrase_eval.py                  # all paraphrases
-    python eval/run_paraphrase_eval.py --test 5         # single original test #
-    python eval/run_paraphrase_eval.py --type informal  # single variant type
-    python eval/run_paraphrase_eval.py --verbose        # show per-query details
-"""
+"""Evaluate paraphrased query variants against the same retrieval assertions as the original test cases."""
 import argparse
 import json
 import os
@@ -27,8 +18,6 @@ _search_module.VERBOSE = False
 
 PARAPHRASES_FILE = os.path.join(os.path.dirname(__file__), "paraphrases.json")
 
-
-# ── Assertion checking (mirrors test_retrieval._check_retrieval) ─────────────
 
 def _matches(doc: dict, field: str, substr: str) -> bool:
     return substr.lower() in str(doc.get(field, "")).lower()
@@ -92,8 +81,6 @@ def check_retrieval(assertions: dict, docs: list[dict]) -> tuple[bool, list[str]
 
     return len(failures) == 0, failures
 
-
-# ── Main ─────────────────────────────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate paraphrase variants")
@@ -167,7 +154,6 @@ def main():
                     for reason in failures:
                         print(f"               {reason}")
 
-    # ── Report ────────────────────────────────────────────────────────────────
     print(f"\n{'='*70}")
     print("PARAPHRASE EVALUATION RESULTS")
     print(f"{'='*70}")
@@ -189,7 +175,6 @@ def main():
         print(f"{'TOTAL':<16} {total_passed:>6} {total_variants - total_passed:>6} "
               f"{total_variants:>6} {100*total_passed/total_variants:>6.1f}%")
 
-    # ── Failed queries detail ─────────────────────────────────────────────────
     all_failures = []
     for vtype in stats:
         all_failures.extend(stats[vtype]["failures"])

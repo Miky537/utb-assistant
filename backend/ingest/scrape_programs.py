@@ -30,10 +30,8 @@ DEGREE_MAP = {
 }
 
 
-# ── HTML parsing ────────────────────────────────────────────────────────────
-
-# Extract a field value from the info sidebar (e.g. "Program: ...").
 def _extract_info_field(info_div: BeautifulSoup, label: str) -> str:
+    """Extract a field value from the info sidebar (e.g. "Program: ...")."""
     strong = info_div.find("strong", string=re.compile(rf"^\s*{re.escape(label)}\s*:"))
     if not strong:
         return ""
@@ -48,7 +46,6 @@ def _extract_info_field(info_div: BeautifulSoup, label: str) -> str:
     return ""
 
 
-# Parse one program section from the HTML.
 def _parse_section(section) -> dict | None:
     h3 = section.find("h3")
     if not h3:
@@ -96,7 +93,6 @@ def _parse_section(section) -> dict | None:
     }
 
 
-# Fetch the UTB program listing page and parse all program sections.
 def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
     resp = requests.get(url, timeout=REQUEST_TIMEOUT)
     resp.raise_for_status()
@@ -114,9 +110,6 @@ def fetch_programs(url: str = PROGRAMS_URL) -> list[dict]:
     return programs
 
 
-# ── Build artificial chunks ─────────────────────────────────────────────────
-
-# Build the chunk text for one program.
 def _program_chunk_text(p: dict) -> str:
     lines = []
 
@@ -174,7 +167,6 @@ def _program_chunk_text(p: dict) -> str:
     return "\n".join(lines)
 
 
-# Stable string ID for deduplication across pipeline runs.
 def _program_chunk_id(p: dict) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", p["name"].lower().strip())
     slug = slug.strip("-")[:60]
@@ -183,10 +175,8 @@ def _program_chunk_id(p: dict) -> str:
     return f"program_{slug}_{degree}_{lang}"
 
 
-# Fetch all programs and build document dicts for Qdrant ingestion.
 def build_program_chunks() -> list[dict]:
     raw = fetch_programs()
-    # Each language variant is a separate chunk for cleaner embeddings.
     programs = raw
 
     documents = []
@@ -221,8 +211,6 @@ def build_program_chunks() -> list[dict]:
 
     return documents
 
-
-# ── CLI ─────────────────────────────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(description="Scrape FAI study programs from UTB")

@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke retrieval check: top-3 per query with score, content_kind,
-page_category, post_type, published_at. Reads queries from argv (one
-per arg), or from stdin (one per line) if no argv. Quiet — no model
-load chatter, just the per-query block."""
+"""Smoke retrieval check: top-3 per query with score, content_kind, page_category, post_type, published_at."""
 
 import argparse
 import io

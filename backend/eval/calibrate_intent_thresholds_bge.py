@@ -1,9 +1,4 @@
-"""Calibrate BGE-M3 intent thresholds by ranking eval queries against anchor sets.
-
-Embeds the existing intent anchor lists with BGE-M3, embeds all 413 eval queries,
-and prints the top-30 queries by max-similarity for each intent. The natural cut
-between true positives and false positives is the new threshold.
-"""
+"""Calibrate BGE-M3 intent thresholds by ranking eval queries against anchor sets."""
 
 import json
 import sys

@@ -33,7 +33,7 @@ def main():
     args = ap.parse_args()
 
     cal = json.loads(args.calibration.read_text(encoding="utf-8"))
-    cal = [c for c in cal if isinstance(c, dict) and c.get("query")]  # skip _meta
+    cal = [c for c in cal if isinstance(c, dict) and c.get("query")]
     rows = []
     latencies_ms: list[float] = []
     for entry in cal:
@@ -82,7 +82,7 @@ def main():
         lines.append(f"| {r['query'][:60]} | {r['kind']} | {r['expected'] or '—'} | "
                      f"{r['predicted'] or '—'} | {t1} | {t2} | {r['latency_ms']:.1f} |")
     args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"✅ Written: {args.out}")
+    print(f"Written: {args.out}")
     print(f"   Precision={metrics['precision']:.3f}  Recall={metrics['recall']:.3f}  "
           f"FP={metrics['fp_rate']:.3f}  p50={p50:.1f}ms  p95={p95:.1f}ms")
 

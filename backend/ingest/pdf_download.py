@@ -140,12 +140,12 @@ def download_missing_pdfs(
 def _print_summary(downloaded: int, skipped: int, failed: int, elapsed: float) -> None:
     print()
     print("=" * 40)
-    print("📊 STATISTIKY")
+    print("STATISTIKY")
     print("=" * 40)
-    print(f"✅ Staženo:        {downloaded}")
-    print(f"⏭  Už existovalo: {skipped}")
-    print(f"❌ Chyby:          {failed}")
-    print(f"⏱  Čas:           {elapsed:.1f}s")
+    print(f"Staženo:        {downloaded}")
+    print(f"Už existovalo: {skipped}")
+    print(f"Chyby:          {failed}")
+    print(f"Čas:           {elapsed:.1f}s")
 
 
 def main() -> None:
@@ -155,7 +155,7 @@ def main() -> None:
     pdf_dir = project_root / "backend" / "data" / "downloaded_pdfs"
 
     if not pdf_urls_file.exists():
-        print(f"❌ Soubor {pdf_urls_file} nebyl nalezen!")
+        print(f"Soubor {pdf_urls_file} nebyl nalezen!")
         sys.exit(1)
 
     failures: list[tuple[str, str]] = []
@@ -174,7 +174,7 @@ def main() -> None:
             f.write("=" * 70 + "\n\n")
             for url, msg in failures:
                 f.write(f"URL: {url}\n  → {msg}\n\n")
-        print(f"📝 Detailní log chyb: {log_path}")
+        print(f"Detailní log chyb: {log_path}")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""
-Evaluate synthetic questions: does retrieval find the source chunk?
-
-Usage:
-    python eval/run_synthetic_eval.py                  # all questions
-    python eval/run_synthetic_eval.py --kind web_page  # filter by content_kind
-    python eval/run_synthetic_eval.py --verbose        # show per-query details
-"""
+"""Evaluate synthetic questions: does retrieval find the source chunk?"""
 import argparse
 import json
 import os
@@ -130,7 +123,6 @@ def main():
                 if docs:
                     print(f"         Got:      {docs[0].get('title', '')[:50]}")
 
-    # ── Report ────────────────────────────────────────────────────────────────
     total_pass = sum(s["pass"] for s in stats.values())
     total_fail = sum(s["fail"] for s in stats.values())
     total = total_pass + total_fail
@@ -154,7 +146,6 @@ def main():
         print(f"{'TOTAL':<25} {total_pass:>6} {total_fail:>6} {total:>6} "
               f"{100*total_pass/total:>7.1f}%")
 
-    # ── Failed queries ────────────────────────────────────────────────────────
     if all_failures:
         print(f"\n{'='*70}")
         print(f"FAILED QUERIES ({len(all_failures)} total)")

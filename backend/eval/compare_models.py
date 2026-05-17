@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""
-Multi-model LLM comparison: paraphrase + synthetic + faithfulness per model,
-appended to EVAL_RESULTS.md. Retrieval is held constant; only the LLM swaps.
-Faithfulness uses one fixed judge model for fair cross-model comparison.
-
-Usage:
-    python -u eval/compare_models.py                       # all models
-    python -u eval/compare_models.py --only llama3.1:8b    # single model
-    python -u eval/compare_models.py --skip-faith          # skip faithfulness (faster)
-    python -u eval/compare_models.py --faith-batch 30      # smaller batches (default 50)
-    python -u eval/compare_models.py --dry-run             # print plan, don't run
-"""
+"""Multi-model LLM comparison: paraphrase + synthetic + faithfulness per model, appended to EVAL_RESULTS.md."""
 import argparse
 import glob
 import json
@@ -28,20 +17,12 @@ from backend.constants import (
     OLLAMA_JUDGE_MODEL_DEFAULT,
 )
 
-# ---------------------------------------------------------------------------
-# Paths
-# ---------------------------------------------------------------------------
-
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EVAL_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(PROJECT_DIR, "test_logs")
 FAITH_FILE = os.path.join(EVAL_DIR, "faithfulness_results.json")
 EVAL_RESULTS_MD = os.path.join(PROJECT_DIR, "backend", "docs", "EVAL_RESULTS.md")
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _safe_name(model: str) -> str:
     """Make a model name safe for use in filenames."""
@@ -129,10 +110,6 @@ def _run(cmd: list[str], env_override: dict, label: str) -> tuple[int, str]:
     return proc.returncode, "".join(output_lines)
 
 
-# ---------------------------------------------------------------------------
-# Result parsers
-# ---------------------------------------------------------------------------
-
 def _parse_compare_output(output: str, skip_baseline: bool = False) -> dict:
     """Extract Para(H), Para(B), Synth(H), Synth(B) from compare_variants stdout."""
     results = {}
@@ -187,10 +164,6 @@ def _parse_faithfulness(path: str) -> dict:
         "total": total,
     }
 
-
-# ---------------------------------------------------------------------------
-# EVAL_RESULTS.md writer
-# ---------------------------------------------------------------------------
 
 MODEL_COMPARISON_HEADER = """
 ## Model comparison (LLM swap, retrieval constant)
@@ -247,10 +220,6 @@ def _append_eval_row(model: str, results: dict, log_path: str | None):
     print(f"\n  -> Row appended to EVAL_RESULTS.md")
 
 
-# ---------------------------------------------------------------------------
-# Baseline (run once, reuse for all models)
-# ---------------------------------------------------------------------------
-
 def run_baseline_once(tunnel_url: str) -> dict:
     """Run baseline eval once. Returns cached Para(B)/Synth(B) for reuse across models."""
     print(f"\n{'='*60}")
@@ -287,10 +256,6 @@ def run_baseline_once(tunnel_url: str) -> dict:
           f"Synth(B)={baseline.get('synth_b','?')}%")
     return baseline
 
-
-# ---------------------------------------------------------------------------
-# Single model run
-# ---------------------------------------------------------------------------
 
 def run_model(model: str, tunnel_url: str, judge_model: str,
               skip_faith: bool = False, faith_batch: int = 50) -> dict:
@@ -384,10 +349,6 @@ def run_model(model: str, tunnel_url: str, judge_model: str,
     return results
 
 
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
-
 def print_summary(all_results: dict[str, dict], baseline: dict):
     """Print the final cross-model comparison table."""
     print(f"\n\n{'='*70}")
@@ -414,10 +375,6 @@ def print_summary(all_results: dict[str, dict], baseline: dict):
     print(f"\n  Para(B) / Synth(B) are LLM-independent (single baseline run).")
     print(f"\n{'='*70}")
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(

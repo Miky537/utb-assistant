@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Analyse the FAI UTB Elasticsearch JSON export and emit scrape outputs (pdf_urls.txt, usable_content.json, stats.json).
-
-Usage:
-    python backend/tools/json_statistics.py path/to/export.json
-    python backend/tools/json_statistics.py path/to/export.json --output-dir backend/data/scraped
-"""
+"""Analyse the FAI UTB Elasticsearch JSON export and emit scrape outputs (pdf_urls.txt, usable_content.json, stats.json)."""
 
 import argparse
 import html
@@ -95,10 +90,8 @@ def normalize_meta_fields(text: str) -> str:
 
 
 def _nearest_preceding_heading(tag) -> str:
-    """Return the nearest preceding heading or <strong> section label.
-
-    FAI pages frequently use <strong> instead of real heading tags for section labels.
-    """
+    """Return the nearest preceding heading or <strong> section label."""
+    # FAI pages frequently use <strong> instead of real heading tags for section labels.
     def _is_heading(t) -> bool:
         return getattr(t, 'name', None) in ('h1', 'h2', 'h3', 'h4')
 
@@ -290,13 +283,12 @@ def extract_usable_content(record: dict) -> dict | None:
     post_modified = source.get('post_modified', '')
     effective_date = max((value for value in (post_date, post_modified) if value), default='')
 
+    # use newest timestamp so RAG doesn't carry stale "2018" metadata when FAI pages are updated in place
     result = {
         'id': source.get('ID', record.get('_id')),
         'post_type': post_type,
         'title': source.get('post_title', ''),
         'url': source.get('permalink', ''),
-        # Many FAI pages get updated in place for each admission year; use the
-        # newest known timestamp so RAG doesn't carry stale "2018" metadata.
         'date': effective_date,
         'original_date': post_date,
         'modified_at': post_modified,
@@ -318,11 +310,7 @@ def extract_usable_content(record: dict) -> dict | None:
             if isinstance(lang, dict) and lang.get('slug') == 'en':
                 result['language'] = 'en'
 
-        # Preserve the raw `terms` dict so `update_pipeline.load_web_content`
-        # can extract `wp_categories`, `wp_tags`, `org_structure` for the
-        # `_news_category_factor` / canonical priors. Pruned to the subkeys
-        # that priors / search actually consume — keeps usable_content.json
-        # from ballooning with bookkeeping fields (term_id, parent, facet…).
+        # Pruned to subkeys priors/search consume so usable_content.json stays compact (drops term_id, parent, facet…).
         pruned: dict[str, list[dict]] = {}
         for taxonomy in ('category', 'post_tag', 'organization_structure'):
             entries = terms.get(taxonomy)
@@ -456,51 +444,51 @@ def print_report(stats: dict):
     print("ANALÝZA ELASTICSEARCH EXPORTU - FAI UTB (v2)")
     print("=" * 70)
 
-    print(f"\n📊 CELKOVÝ POČET ZÁZNAMŮ: {stats['total_records']:,}")
+    print(f"\nCELKOVÝ POČET ZÁZNAMŮ: {stats['total_records']:,}")
 
-    print(f"\n📄 TYPY POSTŮ:")
+    print(f"\nTYPY POSTŮ:")
     for post_type, count in stats['post_types'].most_common():
         print(f"   {post_type}: {count:,}")
 
-    print(f"\n📌 STATUSY:")
+    print(f"\nSTATUSY:")
     for status, count in stats['post_status'].most_common():
         print(f"   {status}: {count:,}")
 
     if stats['mime_types']:
-        print(f"\n📎 MIME TYPY (přílohy):")
+        print(f"\nMIME TYPY (přílohy):")
         for mime, count in stats['mime_types'].most_common(10):
             print(f"   {mime}: {count:,}")
 
     if stats['languages']:
-        print(f"\n🌐 JAZYKY:")
+        print(f"\nJAZYKY:")
         for lang, count in stats['languages'].most_common():
             print(f"   {lang}: {count:,}")
 
     if stats['years']:
-        print(f"\n📅 ROKY (top 5):")
+        print(f"\nROKY (top 5):")
         for year, count in stats['years'].most_common(5):
             print(f"   {year}: {count:,}")
 
     if stats['tags']:
-        print(f"\n🏷️  TAGY (top 10):")
+        print(f"\nTAGY (top 10):")
         for tag, count in stats['tags'].most_common(10):
             print(f"   {tag}: {count:,}")
 
-    print(f"\n📝 POUŽITELNOST PRO RAG:")
+    print(f"\nPOUŽITELNOST PRO RAG:")
     print(f"   Záznamy s textovým obsahem: {stats['records_with_text']:,}")
     print(f"   Záznamy s odkazy na PDF: {stats['records_with_pdf']:,}")
     print(f"   Celkem použitelných záznamů: {len(stats['usable_records']):,}")
 
-    print(f"\n📚 PDF SOUBORY:")
+    print(f"\nPDF SOUBORY:")
     print(f"   Unikátních PDF URL: {len(stats['pdf_urls']):,}")
 
-    print(f"\n📋 UKÁZKY PODLE TYPU:")
+    print(f"\nUKÁZKY PODLE TYPU:")
     for post_type, samples in stats['samples_by_type'].items():
         print(f"\n   [{post_type}]")
         for s in samples:
-            content_status = "✓ má obsah" if s['has_content'] else "✗ bez obsahu"
-            pdf_status = f"📎 {s['pdf_count']} PDF" if s['pdf_count'] else ""
-            print(f"      • {s['title'][:60]}...")
+            content_status = "ma obsah" if s['has_content'] else "bez obsahu"
+            pdf_status = f"{s['pdf_count']} PDF" if s['pdf_count'] else ""
+            print(f"      {s['title'][:60]}...")
             print(f"        {content_status} {pdf_status}")
 
 
@@ -512,12 +500,12 @@ def save_outputs(stats: dict, output_dir: Path):
     with open(pdf_file, 'w', encoding='utf-8') as f:
         for url in sorted(stats['pdf_urls']):
             f.write(url + '\n')
-    print(f"\n✅ Seznam PDF URL ({len(stats['pdf_urls'])}): {pdf_file}")
+    print(f"\nSeznam PDF URL ({len(stats['pdf_urls'])}): {pdf_file}")
 
     usable_file = output_dir / 'usable_content.json'
     with open(usable_file, 'w', encoding='utf-8') as f:
         json.dump(stats['usable_records'], f, indent=2, ensure_ascii=False)
-    print(f"✅ Použitelný obsah ({len(stats['usable_records'])} záznamů): {usable_file}")
+    print(f"Použitelný obsah ({len(stats['usable_records'])} záznamů): {usable_file}")
 
     stats_file = output_dir / 'stats.json'
     stats_export = {
@@ -535,7 +523,7 @@ def save_outputs(stats: dict, output_dir: Path):
     }
     with open(stats_file, 'w', encoding='utf-8') as f:
         json.dump(stats_export, f, indent=2, ensure_ascii=False)
-    print(f"✅ Statistiky: {stats_file}")
+    print(f"Statistiky: {stats_file}")
 
 
 def run_json_stats(input_file: Path, output_dir: Path | None = None) -> None:
@@ -543,7 +531,7 @@ def run_json_stats(input_file: Path, output_dir: Path | None = None) -> None:
     if not input_file.exists():
         raise FileNotFoundError(f"ES export not found: {input_file}")
 
-    print(f"📂 Loading file: {input_file}")
+    print(f"Loading file: {input_file}")
     print(f"   Size: {input_file.stat().st_size / 1024 / 1024:.1f} MB")
 
     records = load_elasticsearch_records(str(input_file))
@@ -551,7 +539,7 @@ def run_json_stats(input_file: Path, output_dir: Path | None = None) -> None:
     if not records:
         raise ValueError(f"No ES documents found in {input_file}")
 
-    print("\n⏳ Analysing data...")
+    print("\nAnalysing data...")
     stats = analyze_records(records)
     print_report(stats)
 

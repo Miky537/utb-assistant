@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""
-Generate Czech paraphrase variants of existing test queries via Ollama.
-Run once, review output manually, then use run_paraphrase_eval.py to evaluate.
-
-Usage:
-    python eval/generate_paraphrases.py              # generate all
-    python eval/generate_paraphrases.py --test 5     # generate for test #5 only
-    python eval/generate_paraphrases.py --dry-run    # print prompts without calling LLM
-"""
+"""Generate Czech paraphrase variants of existing test queries via Ollama."""
 import argparse
 import json
 import os
@@ -69,22 +61,18 @@ def generate_variants(query: str, dry_run: bool = False) -> list[dict]:
         return []
 
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    # Strip leading numbering, labels, and prefixes
     cleaned = []
     for line in lines:
-        # Strip numbering
         for prefix in ("1.", "2.", "3.", "4.", "1)", "2)", "3)", "4)", "- ", "* "):
             if line.startswith(prefix):
                 line = line[len(prefix):].strip()
                 break
-        # Strip variant type labels (e.g. "NEFORMÁLNÍ:", "Varianta 1:")
         for label in ("NEFORMÁLNÍ:", "CHYBY:", "KRÁTKÁ:", "PŘEFORMULOVANÁ:",
                        "NEFORMÁLNÍ -", "CHYBY -", "KRÁTKÁ -", "PŘEFORMULOVANÁ -",
                        "Varianta 1:", "Varianta 2:", "Varianta 3:", "Varianta 4:"):
             if line.upper().startswith(label.upper()):
                 line = line[len(label):].strip()
                 break
-        # Only keep lines that look like questions (contain ?)
         if line and "?" in line:
             cleaned.append(line)
 
@@ -117,7 +105,6 @@ def main():
                         help="Number of parallel Ollama requests (default: 1, try 3-5)")
     args = parser.parse_args()
 
-    # Filter tests that have retrieval assertions (skip full_only / off-topic tests)
     eligible = []
     for i, test in enumerate(TESTS):
         if test.get("full_only"):
@@ -171,7 +158,6 @@ def main():
                     "original_query": test["query"],
                     "variants": variants, "assertions": assertions,
                 })
-        # Sort by test number for deterministic output
         results.sort(key=lambda r: r["test_number"])
 
     if not args.dry_run:

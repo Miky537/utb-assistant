@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Re-index all chunks from fai_utb into fai_utb_bge with BGE-M3 dense embeddings (sparse vectors copied as-is).
-
-Usage:
-    python tools/reindex_bge.py                     # resume from checkpoint
-    python tools/reindex_bge.py --reset-checkpoint  # start fresh
-    python tools/reindex_bge.py --batch-size 16     # smaller batches
-    python tools/reindex_bge.py --api-url <url>     # override API URL
-"""
+"""Re-index all chunks from fai_utb into fai_utb_bge with BGE-M3 dense embeddings (sparse vectors copied as-is)."""
 import argparse
 import json
 import os
@@ -154,7 +147,6 @@ def main():
     est_batches = remaining // args.batch_size + 1
     print(f"Remaining: ~{remaining} points (~{est_batches} batches)")
 
-    # Benchmark: ~50 texts / 6.8s via API -> ~0.14s per text
     est_seconds = remaining * 0.14
     print(f"Estimated time: ~{est_seconds/60:.0f} minutes")
 

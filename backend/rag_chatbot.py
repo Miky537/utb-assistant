@@ -27,17 +27,12 @@ from backend.constants import (
 _logger = logging.getLogger("fai_chat_api.chat")
 
 from backend.intent import (
-    _query_asks_subject_list, _query_program, _query_degree_level,
+    _query_asks_subject_list, _query_program,
 )
-from backend.config import _normalize_match_text
 from backend.authority import _load_program_names
 from backend.search import search_documents
 from backend._timing import emit as _T_emit
 
-
-# =============================================================================
-# OLLAMA DIAGNOSTICS
-# =============================================================================
 
 def _ollama_tags_url() -> str:
     if "/api/generate" in OLLAMA_URL:
@@ -150,31 +145,27 @@ def _check_ollama_status(timeout: float = 3.0) -> dict:
     }
 
 
-# =============================================================================
-# PROGRAMME NAME LOADER
-# =============================================================================
-
 _t = time.perf_counter()
-print("🔄 Načítám seznam studijních programů...")
+print("Načítám seznam studijních programů...")
 _FAI_PROGRAMS.clear()
 _FAI_PROGRAMS.extend(_load_program_names())
-print(f"✅ Načteno {len(_FAI_PROGRAMS)} studijních programů  ⏱ {time.perf_counter()-_t:.1f}s")
-print(f"🚀 Celková inicializace: {time.perf_counter()-_startup_t0:.1f}s")
+print(f"Načteno {len(_FAI_PROGRAMS)} studijních programů  {time.perf_counter()-_t:.1f}s")
+print(f"Celková inicializace: {time.perf_counter()-_startup_t0:.1f}s")
 
 # LLM connectivity check & warm-up
 _t = time.perf_counter()
-print(f"🔄 Testuji připojení k LLM ({OLLAMA_URL})...")
+print(f"Testuji připojení k LLM ({OLLAMA_URL})...")
 _ollama_status = _check_ollama_status()
 if not _ollama_status["reachable"]:
-    print(f"❌ LLM NEDOSTUPNÝ ({_ollama_status['message']})  ⏱ {time.perf_counter()-_t:.2f}s")
-    print("   → Odpovídání nebude fungovat. Zkontroluj VPN, endpoint a Ollama server.\n")
+    print(f"LLM NEDOSTUPNÝ ({_ollama_status['message']})  {time.perf_counter()-_t:.2f}s")
+    print("   Odpovídání nebude fungovat. Zkontroluj VPN, endpoint a Ollama server.\n")
 elif not _ollama_status["model_available"]:
-    print(f"⚠️  LLM server dostupný, ale model '{OLLAMA_MODEL}' nebyl nalezen  ⏱ {time.perf_counter()-_t:.2f}s")
-    print(f"   → Dostupné modely: {_format_model_list(_ollama_status['models'])}\n")
+    print(f"LLM server dostupný, ale model '{OLLAMA_MODEL}' nebyl nalezen  {time.perf_counter()-_t:.2f}s")
+    print(f"   Dostupné modely: {_format_model_list(_ollama_status['models'])}\n")
 else:
-    print(f"✅ LLM dostupný a model '{OLLAMA_MODEL}' existuje  ⏱ {time.perf_counter()-_t:.2f}s\n")
+    print(f"LLM dostupný a model '{OLLAMA_MODEL}' existuje  {time.perf_counter()-_t:.2f}s\n")
     _t = time.perf_counter()
-    print(f"🔄 Zahřívám LLM model ({OLLAMA_MODEL})...")
+    print(f"Zahřívám LLM model ({OLLAMA_MODEL})...")
     try:
         _warmup_resp = requests.post(
             OLLAMA_URL,
@@ -186,16 +177,12 @@ else:
             timeout=180,
         )
         if _warmup_resp.status_code == 200:
-            print(f"   ✅ Model připraven  ⏱ {time.perf_counter()-_t:.1f}s\n")
+            print(f"   Model připraven  {time.perf_counter()-_t:.1f}s\n")
         else:
-            print(f"   ⚠️  Warm-up selhal ({_format_ollama_api_error(_warmup_resp)})\n")
+            print(f"   Warm-up selhal ({_format_ollama_api_error(_warmup_resp)})\n")
     except Exception as _we:
-        print(f"   ⚠️  Warm-up selhal ({_we}) — první dotaz může být pomalejší\n")
+        print(f"   Warm-up selhal ({_we}) — první dotaz může být pomalejší\n")
 
-
-# =============================================================================
-# CONTEXT FORMATTING
-# =============================================================================
 
 _SAME_SOURCE_DEDUP_THRESHOLD = 0.50
 
@@ -466,10 +453,6 @@ def format_context(documents: list[dict]) -> str:
     return "\n\n".join(context_parts).replace("[prázdná buňka]", "—")
 
 
-# =============================================================================
-# CONVERSATION HISTORY
-# =============================================================================
-
 MAX_HISTORY = 6
 
 _CZECH_QUESTION_WORDS = frozenset({
@@ -495,10 +478,6 @@ def _reformulate_followup(user_input: str, history: list[tuple[str, str]]) -> st
                  user_input[:100], prev_question[:100], result[:150])
     return result
 
-
-# =============================================================================
-# PROMPT INJECTION DEFENSE
-# =============================================================================
 
 # Logged only, never blocked: false positives like "Zapomněl jsem heslo" are
 # common; the LLM system prompt makes the final decision.
@@ -531,10 +510,6 @@ def _log_injection_suspect(query: str) -> None:
             m.group(0), query[:160], len(query),
         )
 
-
-# =============================================================================
-# LLM INTERFACE
-# =============================================================================
 
 _SYSTEM_PROMPT = """Jsi AI asistent Fakulty aplikované informatiky (FAI) Univerzity Tomáše Bati ve Zlíně.
 
@@ -657,7 +632,7 @@ def ask_ollama(prompt: str, context: str, stream: bool = False,
             collected.append(token)
         print()
         if _first_token_time is not None:
-            print(f"   [⏱ první token: {_first_token_time:.1f}s]")
+            print(f"   [první token: {_first_token_time:.1f}s]")
         return "".join(collected)
 
     try:
@@ -679,10 +654,6 @@ def ask_ollama(prompt: str, context: str, stream: bool = False,
     return text
 
 
-# =============================================================================
-# SOURCE LINKS
-# =============================================================================
-
 def _append_source_links(answer: str, documents: list[dict]) -> str:
     if not documents or answer.startswith("❌") or answer.startswith("⚠️"):
         return answer
@@ -703,9 +674,6 @@ def _append_source_links(answer: str, documents: list[dict]) -> str:
     return answer
 
 
-# =============================================================================
-# THREE-ZONE ABSTENTION POLICY
-# =============================================================================
 # Three CE-keyed zones: ANSWER (>=MIN_CE_RELEVANCE), PARTIAL (between thresholds
 # or time-aware disambig fired), ABSTAIN_SOFT (<MIN_CE_REJECT or no docs).
 
@@ -828,10 +796,6 @@ def _generate_rephrasings(query: str) -> list[str]:
         return []
 
 
-# =============================================================================
-# CHAT FUNCTION
-# =============================================================================
-
 def _classify_for_llm(user_input: str,
                       history: list[tuple[str, str]] | None,
                       documents: list[dict] | None = None
@@ -953,13 +917,9 @@ def chat(user_input: str, documents: list[dict] | None = None,
     return answer, docs
 
 
-# =============================================================================
-# MAIN LOOP
-# =============================================================================
-
 def main():
     print("="*60)
-    print("🎓 FAI UTB Asistent")
+    print("FAI UTB Asistent")
     print("="*60)
     print("Zeptej se na cokoliv ohledně studia na FAI.")
     print("Pro ukončení napiš 'quit' nebo 'exit'.\n")
@@ -968,19 +928,19 @@ def main():
 
     while True:
         try:
-            user_input = input("👤 Ty: ").strip()
+            user_input = input("Ty: ").strip()
         except (KeyboardInterrupt, EOFError):
-            print("\n\n👋 Nashledanou!")
+            print("\n\nNashledanou!")
             break
 
         if not user_input:
             continue
 
         if user_input.lower() in ['quit', 'exit', 'bye', 'konec']:
-            print("\n👋 Nashledanou!")
+            print("\nNashledanou!")
             break
 
-        print("\n🔍 Hledám relevantní informace...")
+        print("\nHledám relevantní informace...")
         _t_query = time.perf_counter()
 
         recent_history = conversation_history[-MAX_HISTORY:]
@@ -989,7 +949,7 @@ def main():
         if search_query != user_input:
             print(f"   (reformulováno: {search_query})")
 
-        print("\n🤖 Asistent: ", end="", flush=True)
+        print("\nAsistent: ", end="", flush=True)
         _t = time.perf_counter()
         answer_parts: list[str] = []
         sources: list[dict] = []
@@ -1003,19 +963,19 @@ def main():
             elif event_type == 'rephrasings':
                 rephrasings = payload
         print()
-        print(f"   ⏱ LLM/response: {time.perf_counter()-_t:.2f}s")
+        print(f"   LLM/response: {time.perf_counter()-_t:.2f}s")
         answer = "".join(answer_parts)
 
         if rephrasings:
-            print("\n💡 Zkuste přeformulovat dotaz:")
+            print("\nZkuste přeformulovat dotaz:")
             for r in rephrasings:
-                print(f"   • {r}")
+                print(f"   - {r}")
 
         conversation_history.append((user_input, answer))
-        print(f"   ⏱ QUERY TOTAL: {time.perf_counter()-_t_query:.2f}s")
+        print(f"   QUERY TOTAL: {time.perf_counter()-_t_query:.2f}s")
 
         if sources:
-            print("\n📚 Zdroje:")
+            print("\nZdroje:")
             for i, src in enumerate(sources[:5], 1):
                 title = src['title'][:50] + "..." if len(src['title']) > 50 else src['title']
                 print(f"   {i}. {title}")

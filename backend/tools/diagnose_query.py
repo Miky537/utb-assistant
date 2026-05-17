@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-Diagnostics: trace exactly why a query does/doesn't return a target document.
-Run with the bot CLOSED (Qdrant lock must be free).
-"""
+"""Diagnostics: trace exactly why a query does/doesn't return a target document."""
 import argparse, sys, os, io, warnings
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
@@ -83,7 +80,6 @@ for pt in target_points[:4]:
     print(f"      source_type  : {p.get('source_type','')!r}")
     print(f"      language     : {p.get('language','')!r}")
     print(f"      text[:100]   : {p.get('text','')[:100]!r}")
-    # Test matching functions
     print(f"      _payload_matches_program({q_program!r}): {_payload_matches_program(p, q_program)}")
     print(f"      _payload_matches_study_year({q_year}): {_payload_matches_study_year(p, q_year)}")
     print(f"      _payload_matches_degree_level({q_degree!r}): {_payload_matches_degree_level(p, q_degree)}")
