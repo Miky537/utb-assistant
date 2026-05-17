@@ -9,6 +9,7 @@ from backend.constants import (
     FAQ_TOP1_TOP2_MARGIN,
     FAQ_STREAM_CHUNK_CHARS,
     FAQ_STREAM_DELAY_MS,
+    FAQ_HIT_THINKING_MS,
 )
 _logger = logging.getLogger("fai_chat_api.faq")
 _WORD_RE = re.compile(r"\S+\s*")
@@ -127,6 +128,9 @@ def _payload_to_sources(payload: dict) -> list[dict]:
 
 def stream_faq_hit(payload: dict):
     """Yield cache-hit event sequence: sources -> tokens -> done."""
+    # Pre-stream pause so an instant cache hit doesn't feel jarring vs. the LLM path.
+    if FAQ_HIT_THINKING_MS:
+        time.sleep(FAQ_HIT_THINKING_MS / 1000.0)
     yield ("sources", _payload_to_sources(payload))
     yield from _chunk_markdown(payload.get("canonical_answer", ""))
     yield ("done", None)
