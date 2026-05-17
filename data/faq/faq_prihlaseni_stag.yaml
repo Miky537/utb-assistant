@@ -1,0 +1,27 @@
+canonical_id: faq_prihlaseni_stag
+canonical_question: Jak se přihlásit do STAGu / portálu UTB?
+category: prvaci
+canonical_answer: "**Jak se na portál přihlásit?**  \nPři prvním přihlášení je potřeba:\
+  \  \n1. Otevřít **https://passwd.utb.cz/user/**  \n2. Zadat své **rodné číslo (bez\
+  \ lomítka)** do formuláře.  \n3. Na základě tohoto rodného čísla bude vyhledán uživatel\
+  \ a vytvořeno nové heslo, které bude spolu s uživatelským jménem zasláno na **soukromý\
+  \ email**, který jste zadali při zápisu do studia.  \n\n**Další přihlášení:**  \n\
+  1. Otevřít **http://stag.utb.cz**  \n2. Do přihlašovacích okének zadat **přihlašovací\
+  \ jméno a heslo**.  \n3. Vítejte na portále.  \n\nDůrazně doporučujeme **změnit\
+  \ si z bezpečnostních důvodů heslo** na adrese **http://passwd.utb.cz**."
+source_urls:
+- https://portal.utb.cz
+variants:
+- Jak se přihlásit do STAGu / portálu UTB?
+- Jak se přihlásit do STAGu nebo UTB portálu?
+- Jak se dostat do STAGu nebo UTB portálu?
+- Jak se přihlásit do portálu UTB nebo do STAGu?
+- Jaký je postup pro první přihlášení do STAGu?
+- Jakým způsobem se přihlásím do studentského portálu UTB?
+- Jak získám heslo do STAGu?
+- Nemůžu se přihlásit do STAGu, co dělat?
+- Kde si nastavím heslo do portálu UTB?
+- Jak se dostanu do studentského portálu?
+last_validated_at: '2026-05-16'
+status: verified
+version: 1

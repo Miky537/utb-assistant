@@ -132,6 +132,18 @@ def _normalize_match_text(text: str) -> str:
     return normalized.lower()
 
 
+_FAQ_PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
+_FAQ_WS_RE = re.compile(r"\s+")
+
+
+@functools.lru_cache(maxsize=65536)
+def _normalize_faq_query(text: str) -> str:
+    """NFKD + lowercase + strip diacritics + strip punctuation + collapse whitespace."""
+    base = _normalize_match_text(text or "")
+    base = _FAQ_PUNCT_RE.sub(" ", base)
+    return _FAQ_WS_RE.sub(" ", base).strip()
+
+
 def _query_has_any(query: str, needles: tuple[str, ...]) -> bool:
     """True if any needle appears in the normalized query."""
     normalized = _normalize_match_text(query)

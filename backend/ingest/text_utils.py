@@ -68,6 +68,13 @@ from backend.constants import (
 )
 
 
+# Dash-only <td> means "no entry"; without rewriting, linearization turns it into
+# a bare hyphen that reads as a time-range separator against the adjacent cell.
+_DASH_TD_RE = re.compile(
+    r'(?is)<td[^>]*>\s*(?:&#8211;|&ndash;|&mdash;|[-–—])\s*</td>'
+)
+
+
 # Strip HTML tags, shortcodes, entities; optionally keep line breaks.
 def clean_html(text: str, preserve_lines: bool = False) -> str:
     if not text:
@@ -81,6 +88,7 @@ def clean_html(text: str, preserve_lines: bool = False) -> str:
     text = re.sub(r'(?i)<h[456][^>]*>(.*?)</h[456]>', r'\n\n#### \1\n\n', text)
     text = re.sub(r'(?i)<br\s*/?>', '\n', text)
     text = re.sub(r'(?i)</(?:p|div|section|article|li|tr|h[1-6])\s*>', '\n', text)
+    text = _DASH_TD_RE.sub('<td>[prázdná buňka]</td>', text)
     # Strip inline formatting tags WITHOUT adding a space so "2026/2<strong>7</strong>"
     # becomes "2026/27" not "2026/2 7".
     text = re.sub(r'(?i)</?(?:strong|b|em|i|u|s|mark|span|a|abbr|cite|code|sup|sub)[^>]*>', '', text)

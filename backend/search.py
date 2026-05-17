@@ -234,6 +234,7 @@ def search_documents(
     query: str,
     n_results: int = TOP_K_RESULTS,
     rerank_top_n: int | None = None,
+    dense_vec: list[float] | None = None,
 ) -> list[dict]:
     """Production retrieval: dense + BM25 (incl. diacritic-stripped legs), RRF
     fusion, authority-prior re-sort, cross-encoder rerank, return top-N.
@@ -252,7 +253,8 @@ def search_documents(
     _t_search = time.perf_counter()
 
     _t = time.perf_counter()
-    dense_vec = embedding_model.encode([query])[0].tolist()
+    if dense_vec is None:
+        dense_vec = embedding_model.encode([query])[0].tolist()
     if VERBOSE: print(f"   ⏱ dense embed: {time.perf_counter()-_t:.2f}s")
     _T_emit('embed_dense', (time.perf_counter()-_t) * 1000.0)
 

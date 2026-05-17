@@ -51,12 +51,31 @@ User query -> backend/intent.py (classify & expand) -> backend/search.py (hybrid
 - **backend/rag_chatbot.py** -- Streamlit UI + LLM prompt construction + answer generation
 - **backend/bge_client.py** -- BGE-M3 remote embedding API wrapper (retry, batching, health check)
 
+## FAQ semantic cache layer (pre-RAG)
+
+A pre-RAG cache returns hand-curated Czech answers for ~15 common student
+FAQs. Hit path bypasses retrieval + LLM entirely; miss path falls back to
+the full RAG pipeline reusing the cache-lookup embedding (no re-embed).
+
+- Collection: `faq_cache` (dense-only, 1024-dim COSINE, no sparse vectors).
+- Threshold: `FAQ_SIMILARITY_THRESHOLD=0.90`; ambiguity margin `FAQ_TOP1_TOP2_MARGIN=0.04`.
+- Cache is consulted **only on first-turn queries** (`history` empty); multi-turn follow-ups always go through the full RAG path.
+- Data: `data/faq/<slug>.yaml` (committed; user-editable). One file per `canonical_id`. 5–10 paraphrase variants per canonical question, each becomes a separate Qdrant point sharing the same `canonical_answer`.
+- Indexer: `python backend/ingest/index_faq.py [--reset]`.
+- Variant generation (offline, qwen3:14b): `python scripts/generate_faq_variants.py data/faq/*.yaml`. Idempotent: manual variant edits are preserved across re-runs.
+- Calibration eval: `python scripts/eval_faq_cache.py` → `evaluation/faq_cache_results.md`.
+- Routing: `backend/faq_cache.py:lookup_faq` is called from `backend/api/routes.py:producer` before `chat_stream`.
+
+Out of MVP (Future-work in thesis): LLM-as-judge revalidation, source
+fingerprinting / chunk-hash invalidation, TTL by content volatility,
+admin UI, user-feedback button, log-mined FAQ candidates, L1 in-memory
+cache, per-item threshold overrides.
+
 ## Search variants (backend/search.py)
 
-- `search_documents(query, n_results, disabled=None)` -- production path with 4 heuristics (down from 30 after rank-sweep cleanup, then `orgpage_injection` removed): `h1_query_expansion` (LLM synonym expansion), `h3_contact_side_search`, `h5_admin_contact_ce`, `ce_pipeline`. `disabled` is a `frozenset[str]` of toggle names for ablation eval; default `None` = all on.
-- `search_documents_baseline()` -- pure retrieval, no heuristics (for A/B eval)
-- `search_documents_rewrite()` -- baseline + LLM query rewriting (ON HOLD, negative results)
-- `_retrieval_core()` -- shared helper: RRF fusion + CE rerank
+- `search_documents(query, n_results, rerank_top_n, dense_vec=None)` -- production path. `dense_vec` is optional; if supplied (e.g. by the FAQ cache lookup), skips the BGE re-embed. Includes 4 heuristics: `h1_query_expansion` (LLM synonym expansion), `h3_contact_side_search`, `h5_admin_contact_ce`, `ce_pipeline`. `disabled` is a `frozenset[str]` of toggle names for ablation eval; default `None` = all on.
+- `search_documents_baseline` and `search_documents_rewrite` were retired in Sprint 16; only the production path remains.
+- `_retrieval_core()` -- shared helper: RRF fusion + CE rerank, accepts pre-computed dense vectors.
 
 ## Tools (backend/tools/)
 

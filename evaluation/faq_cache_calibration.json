@@ -1,0 +1,33 @@
+[
+  {"_meta": "seed; augment to ~100 rows total. Target distribution: 30 exact/formal paraphrases (hit-must), 30 same-topic-different-intent (must-miss), 20 keyword-overlap (must-miss), 20 out-of-scope (must-miss). User invents the must-miss rows — they encode UTB-specific knowledge."},
+
+  {"query": "kdy ma uredko otevreno",                                     "expected_canonical_id": "faq_uradni_hodiny",         "kind": "exact_paraphrase"},
+  {"query": "Kdy má otevřeno studijní oddělení?",                         "expected_canonical_id": "faq_uradni_hodiny",         "kind": "exact_paraphrase"},
+  {"query": "kdy probiha predzapis",                                       "expected_canonical_id": "faq_predzapis",             "kind": "exact_paraphrase"},
+  {"query": "jak to funguje s tim isic",                                   "expected_canonical_id": "faq_isic",                 "kind": "exact_paraphrase"},
+  {"query": "kolik kreditu potrebuju aby me nevyhodili",                   "expected_canonical_id": "faq_kreditove_limity",      "kind": "exact_paraphrase"},
+
+  {"query": "V jakých hodinách je studijní oddělení FAI přístupné studentům?",              "expected_canonical_id": "faq_uradni_hodiny",         "kind": "formal_paraphrase"},
+  {"query": "Jaký je minimální počet kreditů pro postup do dalšího ročníku?",              "expected_canonical_id": "faq_kreditove_limity",      "kind": "formal_paraphrase"},
+  {"query": "Jakým způsobem probíhá předzápis povinně volitelných předmětů na FAI?",       "expected_canonical_id": "faq_predzapis",             "kind": "formal_paraphrase"},
+  {"query": "Za jakých podmínek a v jaké výši je přiznáváno prospěchové stipendium?",      "expected_canonical_id": "faq_prospechove_stipendium","kind": "formal_paraphrase"},
+  {"query": "Jaký je postup pro vydání nebo aktivaci průkazu ISIC na UTB?",                "expected_canonical_id": "faq_isic",                 "kind": "formal_paraphrase"},
+
+  {"query": "Jaká je adresa studijního oddělení FAI?",                                    "expected_canonical_id": null,                        "kind": "same_topic_diff_intent"},
+  {"query": "Kdo pracuje na studijním oddělení FAI?",                                     "expected_canonical_id": null,                        "kind": "same_topic_diff_intent"},
+  {"query": "Kdy začíná předzápis a kdo ho organizuje?",                                  "expected_canonical_id": null,                        "kind": "same_topic_diff_intent"},
+  {"query": "Kde si mohu stáhnout formulář pro prominutí kreditu?",                       "expected_canonical_id": null,                        "kind": "same_topic_diff_intent"},
+  {"query": "Jak dlouho platí ISIC průkaz a kde ho mohu dobít?",                          "expected_canonical_id": null,                        "kind": "same_topic_diff_intent"},
+
+  {"query": "stipendium kolej ubytovani",                                                  "expected_canonical_id": null,                        "kind": "keyword_overlap_negative"},
+  {"query": "kredity predmety zapis",                                                      "expected_canonical_id": null,                        "kind": "keyword_overlap_negative"},
+  {"query": "studijni oddeleni kontakt email",                                             "expected_canonical_id": null,                        "kind": "keyword_overlap_negative"},
+  {"query": "prospechove vysledky ročník hodnocení",                                       "expected_canonical_id": null,                        "kind": "keyword_overlap_negative"},
+  {"query": "isic sleva mhd doprava",                                                      "expected_canonical_id": null,                        "kind": "keyword_overlap_negative"},
+
+  {"query": "Jaké je dnes počasí v Praze?",                                                "expected_canonical_id": null,                        "kind": "out_of_scope"},
+  {"query": "Napiš mi recept na svíčkovou.",                                               "expected_canonical_id": null,                        "kind": "out_of_scope"},
+  {"query": "Jak se přihlásit na Facebook?",                                               "expected_canonical_id": null,                        "kind": "out_of_scope"},
+  {"query": "Co je to Python generator?",                                                  "expected_canonical_id": null,                        "kind": "out_of_scope"},
+  {"query": "Kdo vyhrál mistrovství světa ve fotbale 2022?",                               "expected_canonical_id": null,                        "kind": "out_of_scope"}
+]

@@ -462,7 +462,8 @@ def format_context(documents: list[dict]) -> str:
         context_parts.append(part)
         i += 1
 
-    return "\n\n".join(context_parts)
+    # Indexing-only sentinel; render as em-dash so LLM doesn't echo it verbatim.
+    return "\n\n".join(context_parts).replace("[prázdná buňka]", "—")
 
 
 # =============================================================================
