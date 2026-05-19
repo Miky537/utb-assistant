@@ -375,6 +375,33 @@ def run_batch(questions: list[dict], offset: int, batch: int,
         return
 
     n_answered = len(answered_items)
+
+    # Hardware exception to global keep_alive=-1: when generator and judge are
+    # different models and can't coexist in VRAM (L4 24 GB: 26B-A4B + qwen3:14b
+    # overflows), unload the generator before Phase 2b loads the judge.
+    # Also pre-warm the judge so the first judge call doesn't pay cold-load
+    # against the 60s judge timeout.
+    if use_separate_judge:
+        import re, requests
+        evict_url = re.sub(r"/api/(chat|generate)$", "/api/generate", ollama_url)
+        try:
+            requests.post(
+                evict_url,
+                json={"model": ollama_model, "prompt": "", "keep_alive": 0},
+                timeout=30,
+            )
+            print(f"  Unloaded generator {ollama_model} from VRAM", flush=True)
+            time.sleep(2)
+            requests.post(
+                evict_url,
+                json={"model": judge_model, "prompt": "ok", "keep_alive": -1,
+                      "options": {"num_predict": 1, "num_ctx": 16384}},
+                timeout=180,
+            )
+            print(f"  Pre-warmed judge {judge_model}", flush=True)
+        except Exception as e:
+            print(f"  WARN: gen-evict / judge-warmup step failed: {e}", flush=True)
+
     print(f"\nPhase 2b: Judging with {judge_model} ({n_answered} items)...", flush=True)
     checkpoint_counter = 0
 
